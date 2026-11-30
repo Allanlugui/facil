@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { PERMISSIONS } from "@shared/permissions";
 import { themeLabel } from "@shared/themes";
 import { apiErrorMessage, apiGet, apiPatch, apiPost, fieldErrors } from "../lib/api";
@@ -209,13 +209,10 @@ const ADMIN_LINKS = [
 
 export function SettingsPage() {
   const { section } = useParams();
-  const { can, canAny } = useSession();
+  const { can } = useSession();
 
   const canViewSettings = can(PERMISSIONS.SETTINGS_VIEW);
   const settingsSection = SETTINGS_SECTIONS.find((entry) => entry.id === section);
-  const canSeeAdministration = ADMIN_LINKS.some((entry) =>
-    "anyOf" in entry ? canAny(entry.anyOf) : can(entry.permission),
-  );
 
   const navItems = [
     { id: "inicio", label: "Visão geral", href: "/configuracoes" },
@@ -224,26 +221,15 @@ export function SettingsPage() {
       label: entry.label,
       href: `/configuracoes/${entry.id}`,
     })),
-    ...(canSeeAdministration || canViewSettings
-      ? [{ id: "administracao", label: "Administração", href: "/configuracoes/administracao" }]
-      : []),
   ];
 
   let body: ReactNode;
   if (!section) {
     body = <OverviewSection />;
   } else if (section === "administracao") {
-    body = (
-      <div>
-        <PageHeader
-          title="Administração"
-          description="Acesso às áreas administrativas do sistema."
-          backTo="/configuracoes"
-          backLabel="Voltar às configurações"
-        />
-        <AdministrationSection />
-      </div>
-    );
+    // Aba removida em 30/11/2026 (era idêntica à visão geral): a URL antiga
+    // redireciona para não quebrar favoritos e links profundos.
+    body = <Navigate to="/configuracoes" replace />;
   } else if (!settingsSection) {
     body = (
       <Card>
@@ -390,14 +376,6 @@ function OverviewSection() {
       ) : null}
 
       {!canViewSettings && !canAnyAdmin ? <RestrictedCard /> : null}
-    </div>
-  );
-}
-
-function AdministrationSection() {
-  return (
-    <div className="space-y-6">
-      <OverviewSection />
     </div>
   );
 }

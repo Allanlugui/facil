@@ -190,3 +190,8 @@ A vigésima entrega foi publicada na versão **0.12.1**, em 30/11/2026:
 - Manifest standalone + metas mobile; ícones 180/256 existentes.
 - Sem service worker: ícone 512 e offline ficam para a Fase 2.
 - **Sem mudança de API/banco.** Complemento mobile: subiu o **patch**.
+
+A vigésima primeira entrega foi publicada na versão **0.12.2**, em 30/11/2026:
+**Remove aba "Administração" duplicada (patch)**.
+- A aba repetia a "Visão geral" (mesmo componente); removida, URL antiga redireciona.
+- **Sem mudança de API/banco.** Correção de interface: subiu o **patch**.

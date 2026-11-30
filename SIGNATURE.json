@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.12.1",
+    "version": "0.12.2",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-11-30T20:02:31-03:00",
-    "treeHash": "5ec2ba2c4d51f711730d10aa18607db503bf57d92182def02f8f09a0c466b399",
+    "signedAt": "2026-11-30T20:36:14-03:00",
+    "treeHash": "01df903ca20a794a811ee90c4f1d3b594e34a442cf12f997418baf8dc99f977c",
     "fileCount": 217
   },
-  "signature": "oUs50T6agufgHcuTChZxBztiw7XJGPjU/td9hmeTKzMbjfWLnp3XKIP7V2n/tB4kbOZUp0tDVomyhRXJ0XJaBA==",
+  "signature": "H3i4dJiSipm2b7qJ6A0MlBbQq77LgD98y1D5QW0U4JPKxeEarhC6Djq0TKwdOyvYPEoFE/yD+unABLBI9ALeCg==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "edbd5392eb4f45f3a28012eae25834d8c1e22fc06b33b78dcdbc6f157e2604d8",
-      "bytes": 40471
+      "sha256": "cd22044dab340cd4fa74213f8c6ac036c1ceaccc744e06701ed22e87a1303296",
+      "bytes": 40836
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "45affe50a7957bbb01eb50b1c7aad136e6657bbb2ec813f766ef13ed43c5cc1a",
-      "bytes": 20219
+      "sha256": "4b8d5b48d7be7fe1882a442637eb7795fa29483d7dc50892f284281f2f591556",
+      "bytes": 20257
     },
     {
       "path": "branding/README.md",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "cf87cf7c98bbb04d31ca9c76677d9f21c77e469c76ec4b6b2b2ad2f2374a9e8c",
-      "bytes": 12631
+      "sha256": "06149c08004d3d226d49ee136ddc12ccad1e552c6de8e7478ff985771380e2e0",
+      "bytes": 12929
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -309,12 +309,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "4e4395f3172f45eab7f2e59f4c5e6485735e1114c886d439b54f2c3736e57909",
+      "sha256": "52e8256af6b282d73b17027a2903ee949ecbd7ee1b13536bf644990266260351",
       "bytes": 193388
     },
     {
       "path": "package.json",
-      "sha256": "e0486f8271a2b700c8855ddcc1ac4f7ef6957880b2684a24e8244c56564bb570",
+      "sha256": "954a18924d5c8e6506571fb52f4872be0ab71477688bf2776b6a9a198d44bb5e",
       "bytes": 1862
     },
     {
@@ -549,8 +549,8 @@
     },
     {
       "path": "src/client/pages/settings.tsx",
-      "sha256": "6280a57406208311619c867e21e8f52b6235095ebbe740ba2f6645ec269848c5",
-      "bytes": 32214
+      "sha256": "58450e834f598b5f6a3ac68755d4b4e75a31bd1742d102925c7d10c19176db08",
+      "bytes": 31704
     },
     {
       "path": "src/client/pages/setup.tsx",

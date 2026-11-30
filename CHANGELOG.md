@@ -3,6 +3,14 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.12.2] — 2026-11-30
+
+**Remove aba "Administração" duplicada em Configurações**
+
+- A aba mostrava exatamente o mesmo conteúdo da "Visão geral" (`AdministrationSection` só renderizava `OverviewSection`).
+- Aba removida; a URL antiga `/configuracoes/administracao` redireciona para `/configuracoes` (favoritos preservados).
+- Sem mudança de API/banco.
+
 ## [0.12.1] — 2026-11-30
 
 **PWA instalável Fase 1 (manifest, sem service worker)**
