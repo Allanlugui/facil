@@ -548,6 +548,12 @@ Frontend (React Router 7, SPA com chunks por página):
       69×178); build do cliente OK. Publicado em produção (Worker v0.9.0).
       Detalhes em `memory/DECISOES.md` (D-63).
 
+## MELHORIA MOBILE — PWA Fase 2 (pendente, sem prioridade declarada)
+
+- [ ] Ícone 512×512 (maskable de preferência) para o prompt automático de instalação no Android.
+- [ ] Service worker + offline básico (só estáticos, nunca `/api`).
+- [ ] Bottom nav mobile + safe-area + alvos 44px (alternativa/complemento avaliado em 30/11/2026).
+
 ## Regras permanentes de execução
 
 - Nunca declarar pronto sem: funcional + validado + limpo + rastreável + sem resíduos conhecidos.

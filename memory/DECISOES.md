@@ -1194,3 +1194,20 @@
 - **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
   `verify` OK, release **0.10.2** publicada (commit `a321f57`, tag `v0.10.2`).
   Sem mudança de API/banco.
+
+## D-68 — PWA instalável Fase 1: manifest, sem service worker (30/11/2026) — VALIDADO
+
+- **Contexto:** pedido do titular — melhoria no "aplicativo mobile". O Facil é
+  web responsivo sem manifest: nenhum celular oferece instalação na home.
+- **Decisão:** Fase 1 só com estático, sem tocar no Worker: `manifest.webmanifest`
+  (standalone, pt-BR, theme `#0f766e`, ícones 180 + 256 já existentes) em
+  `src/client/public/` + link/metas em `src/client/index.html`
+  (`mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style`,
+  `apple-mobile-web-app-title`). CSP já liberava `manifest-src 'self'`.
+- **Limite honesto:** sem ícone 512 não há prompt automático no Android
+  (pendente Fase 2, junto com service worker/offline e bottom nav); iOS
+  "Adicionar à Tela de Início" funciona via `apple-touch-icon`.
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.12.1** publicada (commit `aeb9947`, tag `v0.12.1`,
+  tree `5ec2ba2c…`, Worker `8e49ec2c`, produção em 0.12.1 nos dois endpoints).
+  Sem mudança de API/banco.
