@@ -184,3 +184,9 @@ A décima nona entrega foi publicada na versão **0.12.0**, em 28/11/2026:
 - Jogo de ícones do menu refeito no mesmo traço (`1.6`): medidor, recibo, prancheta-check, templo, ticket/chave/carrinho/pacote refinados, boia e ajustes.
 - Tooltip no recolhido: hover no ícone exibe o nome; `aria-label` para acessibilidade.
 - **Sem mudança de API/banco.** Funcionalidade nova: subiu o **minor**.
+
+A vigésima entrega foi publicada na versão **0.12.1**, em 30/11/2026:
+**PWA instalável Fase 1 — manifest (patch)**.
+- Manifest standalone + metas mobile; ícones 180/256 existentes.
+- Sem service worker: ícone 512 e offline ficam para a Fase 2.
+- **Sem mudança de API/banco.** Complemento mobile: subiu o **patch**.

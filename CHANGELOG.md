@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.12.1] — 2026-11-30
+
+**PWA instalável Fase 1 (manifest, sem service worker)**
+
+- `manifest.webmanifest` (standalone, pt-BR, theme `#0f766e`, ícones 180 + 256).
+- `index.html`: link do manifest + `mobile-web-app-capable` + status bar iOS.
+- Sem SW nesta fase: prompt automático no Android exige ícone 512 (pendente Fase 2); iOS "Adicionar à Tela de Início" funciona.
+- Sem mudança de API/banco.
+
 ## [0.12.0] — 2026-11-28
 
 **Ícones novos + tooltip no modo recolhido**
