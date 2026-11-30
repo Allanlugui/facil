@@ -1211,3 +1211,17 @@
   `verify` OK, release **0.12.1** publicada (commit `aeb9947`, tag `v0.12.1`,
   tree `5ec2ba2c…`, Worker `8e49ec2c`, produção em 0.12.1 nos dois endpoints).
   Sem mudança de API/banco.
+
+## D-69 — Remove aba "Administração" duplicada em Configurações (30/11/2026) — VALIDADO
+
+- **Contexto:** relato do titular — as abas "Visão geral" e "Administração"
+  mostravam as mesmas informações. Causa: `AdministrationSection`
+  (`settings.tsx`) só retornava `<OverviewSection />`, conteúdo idêntico.
+- **Decisão:** aba removida do `navItems`; `section === "administracao"` agora
+  renderiza `<Navigate to="/configuracoes" replace />` (favoritos e links
+  profundos preservados). Componente morto apagado, `canAny` removido do
+  `SettingsPage` (só o `OverviewSection` usa).
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.12.2** publicada (commit `b16e920`, tag `v0.12.2`,
+  tree `01df903c…`, Worker `b1f08557`, produção em 0.12.2). Sem mudança de
+  API/banco.
