@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.12.2",
+    "version": "0.13.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-11-30T20:36:14-03:00",
-    "treeHash": "01df903ca20a794a811ee90c4f1d3b594e34a442cf12f997418baf8dc99f977c",
+    "signedAt": "2026-11-30T20:51:32-03:00",
+    "treeHash": "9c3dfc86eb456afcda09a0dc914d2b9ea5dca52f6facdb25257c1ae66b1c0d94",
     "fileCount": 217
   },
-  "signature": "H3i4dJiSipm2b7qJ6A0MlBbQq77LgD98y1D5QW0U4JPKxeEarhC6Djq0TKwdOyvYPEoFE/yD+unABLBI9ALeCg==",
+  "signature": "FWy+wKerPoimTjYO6xi6dCOINPguTQBurVKg9yqMwtlvnRafMt6AYb5exTfiTRUhBdBRFDifyapGfEr4Go20AQ==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "cd22044dab340cd4fa74213f8c6ac036c1ceaccc744e06701ed22e87a1303296",
-      "bytes": 40836
+      "sha256": "ca42e9b3761d61ec160ef7ceed00298eba4cf3f2c3d8b3b57686eb74077b43ca",
+      "bytes": 41424
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "4b8d5b48d7be7fe1882a442637eb7795fa29483d7dc50892f284281f2f591556",
-      "bytes": 20257
+      "sha256": "e76569d888ec5da9b569e4fb2abfb5b15a10ad18fc1c22b84926acd95a8ce400",
+      "bytes": 20276
     },
     {
       "path": "branding/README.md",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "06149c08004d3d226d49ee136ddc12ccad1e552c6de8e7478ff985771380e2e0",
-      "bytes": 12929
+      "sha256": "07f0c6cfe0d6ac7f9c2bb52d7ec19493b792e5c9ec792fe4ee732ccbd7e92d28",
+      "bytes": 13401
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -309,12 +309,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "52e8256af6b282d73b17027a2903ee949ecbd7ee1b13536bf644990266260351",
+      "sha256": "8f639b5b72ebe97fe5081c9511a73909ea98911ffec0bcfe998a4cf43732979c",
       "bytes": 193388
     },
     {
       "path": "package.json",
-      "sha256": "954a18924d5c8e6506571fb52f4872be0ab71477688bf2776b6a9a198d44bb5e",
+      "sha256": "c4bb6807a873bfefdf34ea9b8cc15eed70617051466fa8496b2f854e8a58a14b",
       "bytes": 1862
     },
     {
@@ -354,8 +354,8 @@
     },
     {
       "path": "src/client/app/guards.tsx",
-      "sha256": "88e414b8a018a76a8304cba1d7ac0c153b79384ff3144b27a0d493f2fd5d51e3",
-      "bytes": 2359
+      "sha256": "bfe7c55ceed2ae09af87b692607e3f3ec61ecc46ce1e3b05c41db517410fb39a",
+      "bytes": 2331
     },
     {
       "path": "src/client/app/layout.tsx",
@@ -439,8 +439,8 @@
     },
     {
       "path": "src/client/lib/ui.tsx",
-      "sha256": "7dd6c8c92c51e3eeea44befc7b35dcf8f30da710b79259ba3d9ac75dd5f087eb",
-      "bytes": 31057
+      "sha256": "ff27382364e39f686ae567409cf52fc845cdba2163038287929e0a09d5d7caf4",
+      "bytes": 33235
     },
     {
       "path": "src/client/lib/version.tsx",
@@ -489,8 +489,8 @@
     },
     {
       "path": "src/client/pages/dashboard.tsx",
-      "sha256": "60c6bd7eb15212159ea85cd43cd325dc646bbf3e3871eadee908f79b2ae2e060",
-      "bytes": 59935
+      "sha256": "917533f6bebbdecd9e60cbc3d547259e92d19cbe18bf99a510537dbbff3b353f",
+      "bytes": 59757
     },
     {
       "path": "src/client/pages/data-subject-requests.tsx",
@@ -644,8 +644,8 @@
     },
     {
       "path": "src/client/styles.css",
-      "sha256": "ecf945576a05d970f90f92480509325f9dc8cceefe852dcf7eaf3766e7f2ee80",
-      "bytes": 23407
+      "sha256": "8c4d1980104e3b4001a7755df7dd3d885024f1d54e6ecd7d9c9220474a668dc1",
+      "bytes": 24315
     },
     {
       "path": "src/shared/assets.ts",
@@ -664,8 +664,8 @@
     },
     {
       "path": "src/shared/themes.ts",
-      "sha256": "fa46263949ad0238ddfa2a4f7bb5450759f3e0563553ff0f4c4f36c22758bb95",
-      "bytes": 2067
+      "sha256": "cf9573b1b3b5fb07701a45daebe6bd1c9151d251ed1cc51ab4eb0a6af4cf2462",
+      "bytes": 2070
     },
     {
       "path": "src/shared/types.ts",

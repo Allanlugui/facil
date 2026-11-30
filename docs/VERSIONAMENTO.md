@@ -195,3 +195,10 @@ A vigésima primeira entrega foi publicada na versão **0.12.2**, em 30/11/2026:
 **Remove aba "Administração" duplicada (patch)**.
 - A aba repetia a "Visão geral" (mesmo componente); removida, URL antiga redireciona.
 - **Sem mudança de API/banco.** Correção de interface: subiu o **patch**.
+
+A vigésima segunda entrega foi publicada na versão **0.13.0**, em 30/11/2026:
+**Kit corporate — ícones + tokens + skeleton (minor)**.
+- 13 ícones do ui-kit (base Lucide), 16 customs do Facil preservados, API `className` em todos.
+- Tema Corporativo com tokens corporate-finance (teal/navy, cantos mínimos, traço 2).
+- Skeleton nos painéis e na guarda (fim do spinner genérico nesses pontos).
+- **Sem mudança de API/banco.** Nova identidade: subiu o **minor**.

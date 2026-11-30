@@ -52,6 +52,40 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Skeleton (kit loading pack, adaptado): ocupa o espaco do conteudo final
+   com shimmer nas cores do tema; sem animacao em `prefers-reduced-motion`. */
+.facil-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--color-slate-200);
+  border-radius: var(--radius-lg);
+}
+.facil-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 25%,
+    rgb(255 255 255 / 0.45) 50%,
+    transparent 75%
+  );
+  animation: facil-shimmer 1.5s ease-in-out infinite;
+}
+@keyframes facil-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .facil-skeleton::after {
+    animation: none;
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Temas (F-18)                                                               */
 /*                                                                            */
@@ -116,42 +150,44 @@ body {
   --icon-linejoin: round;
 }
 
-/* Azul sóbrio, cantos retos e traço firme. */
+/* Corporativo: paleta do kit corporate-finance (navy + teal), cantos
+   minimos e traco sharp. Brand teal = escala teal do kit
+   (teal #0D9488, teal-light #14B8A6); slate = escala slate padrão. */
 [data-theme="corporativo"] {
-  --color-brand-50: #eff6ff;
-  --color-brand-100: #dbeafe;
-  --color-brand-200: #bfdbfe;
-  --color-brand-300: #93c5fd;
-  --color-brand-400: #60a5fa;
-  --color-brand-500: #3b82f6;
-  --color-brand-600: #2563eb;
-  --color-brand-700: #1d4ed8;
-  --color-brand-800: #1e40af;
-  --color-brand-900: #1e3a8a;
+  --color-brand-50: #f0fdfa;
+  --color-brand-100: #ccfbf1;
+  --color-brand-200: #99f6e4;
+  --color-brand-300: #5eead4;
+  --color-brand-400: #2dd4bf;
+  --color-brand-500: #14b8a6;
+  --color-brand-600: #0d9488;
+  --color-brand-700: #0f766e;
+  --color-brand-800: #115e59;
+  --color-brand-900: #134e4a;
 
-  --color-slate-50: #fafafa;
-  --color-slate-100: #f4f4f5;
-  --color-slate-200: #e4e4e7;
-  --color-slate-300: #d4d4d8;
-  --color-slate-400: #a1a1aa;
-  --color-slate-500: #71717a;
-  --color-slate-600: #52525b;
-  --color-slate-700: #3f3f46;
-  --color-slate-800: #27272a;
-  --color-slate-900: #18181b;
-  --color-slate-950: #09090b;
+  --color-slate-50: #f8fafc;
+  --color-slate-100: #f1f5f9;
+  --color-slate-200: #e2e8f0;
+  --color-slate-300: #cbd5e1;
+  --color-slate-400: #94a3b8;
+  --color-slate-500: #64748b;
+  --color-slate-600: #475569;
+  --color-slate-700: #334155;
+  --color-slate-800: #1e293b;
+  --color-slate-900: #0f172a;
+  --color-slate-950: #020617;
 
   --color-surface: #ffffff;
-  --color-overlay: rgb(15 23 42 / 0.45);
+  --color-overlay: rgb(11 29 58 / 0.45);
 
   --font-sans:
     "IBM Plex Sans", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
 
-  --radius-lg: 0.25rem;
-  --radius-xl: 0.375rem;
-  --radius-2xl: 0.5rem;
+  --radius-lg: 0.5rem;
+  --radius-xl: 0.75rem;
+  --radius-2xl: 1rem;
 
-  --icon-stroke: 1.8;
+  --icon-stroke: 2;
   --icon-linecap: butt;
   --icon-linejoin: miter;
 }

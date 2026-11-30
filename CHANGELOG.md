@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.13.0] — 2026-11-30
+
+**Kit corporate aplicado (ícones + tokens + skeleton)**
+
+- **Ícones (13 do ui-kit):** close, search, setas, cart, users, bell, menu, plus, download, check, message, send. 16 customs preservados (gauge, ticket, wrench, chart, shield, palette, paperclip, boia, sliders...). Todos os 29 aceitam `className`.
+- **Tokens corporate-finance no tema Corporativo:** brand teal (era azul), slate padrão, cantos mínimos, traço 2 sharp.
+- **Skeleton** nos 6 painéis + tela de guarda (era spinner genérico).
+- Sem mudança de API/banco. Reversão: tag `pre-uikit`.
+
 ## [0.12.2] — 2026-11-30
 
 **Remove aba "Administração" duplicada em Configurações**

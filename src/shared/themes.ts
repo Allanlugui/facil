@@ -33,8 +33,8 @@ export const THEMES: readonly ThemeDefinition[] = [
   {
     id: "corporativo",
     label: "Corporativo",
-    description: "Azul, cantos retos e traço firme. Sóbrio para o dia a dia.",
-    themeColor: "#1d4ed8",
+    description: "Navy com teal do kit corporate, cantos mínimos e traço sharp.",
+    themeColor: "#0f766e",
   },
   {
     id: "escuro",

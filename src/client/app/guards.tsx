@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { useSession } from "../lib/session";
 import { Logo, useDarkSurface } from "../lib/brand";
-import { LoadingBlock, EmptyState, Button } from "../lib/ui";
+import { Skeleton, EmptyState, Button } from "../lib/ui";
 
 /**
  * Guardas de navegação.
@@ -17,7 +17,7 @@ export function FullPageLoading() {
     <div className="flex min-h-full flex-col items-center justify-center gap-4 p-6">
       <Logo dark={dark} className="h-11 w-auto" />
       <div className="w-full max-w-sm">
-        <LoadingBlock label="Carregando o Facil..." />
+        <Skeleton lines={3} />
       </div>
     </div>
   );

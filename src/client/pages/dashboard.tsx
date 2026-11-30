@@ -33,8 +33,8 @@ import {
   Dot,
   EmptyState,
   ErrorBlock,
-  LoadingBlock,
   PageHeader,
+  Skeleton,
   Stat,
   type Tone,
 } from "../lib/ui";
@@ -534,7 +534,7 @@ function OverviewHome() {
   const { can, user, app } = useSession();
   const state = useDashboardData();
 
-  if (state.loading && !state.data) return <LoadingBlock label="Carregando o painel..." />;
+  if (state.loading && !state.data) return <Skeleton lines={6} />;
   if (state.error && !state.data) return <ErrorBlock message={state.error} onRetry={state.reload} />;
 
   const summary = state.data?.summary;
@@ -866,7 +866,7 @@ function TechHome() {
   const { user, app } = useSession();
   const state = useDashboardData();
 
-  if (state.loading && !state.data) return <LoadingBlock label="Carregando suas ordens..." />;
+  if (state.loading && !state.data) return <Skeleton lines={5} />;
   if (state.error && !state.data) return <ErrorBlock message={state.error} onRetry={state.reload} />;
 
   const summary = state.data?.summary;
@@ -1115,7 +1115,7 @@ function MyTicketsHome(props: {
   const { user, app } = useSession();
   const state = useDashboardData();
 
-  if (state.loading && !state.data) return <LoadingBlock label="Carregando seus chamados..." />;
+  if (state.loading && !state.data) return <Skeleton lines={5} />;
   if (state.error && !state.data) return <ErrorBlock message={state.error} onRetry={state.reload} />;
 
   const summary = state.data?.summary;
@@ -1217,7 +1217,7 @@ function BuyerHome() {
   const { user, app } = useSession();
   const state = useDashboardData();
 
-  if (state.loading && !state.data) return <LoadingBlock label="Carregando suas compras..." />;
+  if (state.loading && !state.data) return <Skeleton lines={5} />;
   if (state.error && !state.data) return <ErrorBlock message={state.error} onRetry={state.reload} />;
 
   const summary = state.data?.summary;
@@ -1365,7 +1365,7 @@ function StockHome() {
   const { can, user, app } = useSession();
   const state = useDashboardData();
 
-  if (state.loading && !state.data) return <LoadingBlock label="Carregando o estoque..." />;
+  if (state.loading && !state.data) return <Skeleton lines={5} />;
   if (state.error && !state.data) return <ErrorBlock message={state.error} onRetry={state.reload} />;
 
   const summary = state.data?.summary;
@@ -1506,7 +1506,7 @@ function CleaningHome() {
   const state = useDashboardData();
 
   if (state.loading && !state.data) {
-    return <LoadingBlock label="Carregando a rotina da limpeza..." />;
+    return <Skeleton lines={4} />;
   }
   if (state.error && !state.data) return <ErrorBlock message={state.error} onRetry={state.reload} />;
 
