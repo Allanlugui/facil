@@ -1225,3 +1225,22 @@
   `verify` OK, release **0.12.2** publicada (commit `b16e920`, tag `v0.12.2`,
   tree `01df903c…`, Worker `b1f08557`, produção em 0.12.2). Sem mudança de
   API/banco.
+
+## D-70 — Kit corporate aplicado: ícones + tokens + skeleton (30/11/2026) — VALIDADO
+
+- **Contexto:** pedido do titular — aplicar o ui-kit próprio (`D:\DEV\Opencode\ui-kit`,
+  436 itens: 49 ícones, 4 temas, blocos, loading, motion, sons). Auditoria prévia:
+  13 ícones do Facil têm equivalente 1:1 no kit; 16 são customs sem equivalente
+  (gauge, ticket, wrench, chart, shield, palette, paperclip, boia, sliders...);
+  2 pares divergem em sentido (chevron-right vs chevron-down; help boia vs
+  help-circle) e foram preservados; Corporativo do Facil era azul, kit é teal/navy.
+- **Decisão (Fase A+B, sons fora):** (A) 13 paths trocados pelos oficiais do kit,
+  customs mantidos, `className` em todos os 29; (B) tokens corporate-finance no
+  tema Corporativo (brand teal, slate padrão, radius 4/8/12/16, traço 2) +
+  `Skeleton` (CSS shimmer + componente) nos 6 painéis e na guarda. Sons
+  recusados (app corporativo; acessibilidade/ambiente). Serifada do kit e blocos
+  HTML→React ficam como pendentes.
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.13.0** publicada (commit `db00739`, tag `v0.13.0`,
+  tree `9c3dfc86…`, Worker `4f17c8c2`, produção em 0.13.0). Rede de segurança:
+  tag `pre-uikit` no estado 0.12.2. Sem mudança de API/banco.
