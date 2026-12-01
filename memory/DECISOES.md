@@ -1259,3 +1259,16 @@
   `verify` OK, release **0.13.0** publicada (commit `db00739`, tag `v0.13.0`,
   tree `9c3dfc86…`, Worker `4f17c8c2`, produção em 0.13.0). Rede de segurança:
   tag `pre-uikit` no estado 0.12.2. Sem mudança de API/banco.
+
+## D-72 — Menu lateral no kit corporate (30/11/2026) — VALIDADO
+
+- **Contexto:** pedido do titular após aprovar a Fase A+B — trocar também os
+  ícones do menu lateral pela biblioteca corporate.
+- **Decisão:** 9 itens com paths oficiais do kit (home, pasta, arquivo, lista,
+  cadeado, envelope, engrenagem ×2, ajuda). Boia do Suporte sai (vira
+  ajuda-padrão; restaurável sob pedido). Gauge fica só no card Estrutura.
+  `HomeIcon` novo para os painéis; `DashboardIcon` preservado.
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.14.0** publicada (commit `6019235`, tag `v0.14.0`,
+  tree `8c028c36…`, Worker `77589fee`, produção em 0.14.0). Sem mudança de
+  API/banco.
