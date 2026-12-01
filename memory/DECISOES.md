@@ -1272,3 +1272,20 @@
   `verify` OK, release **0.14.0** publicada (commit `6019235`, tag `v0.14.0`,
   tree `8c028c36…`, Worker `77589fee`, produção em 0.14.0). Sem mudança de
   API/banco.
+
+## D-73 — Auditoria total dos ícones com Lucide oficial (30/11/2026) — VALIDADO
+
+- **Contexto:** titular pediu revisão de TODOS os ícones (não só Estoque/
+  Consumo) com referência externa antes de escolher. Pesquisa no Lucide oficial
+  (ISC, mesma licença do kit).
+- **Decisão:** 12 paths oficiais adotados — menu: galpão (`warehouse`),
+  pacote com baixa (`package-minus`), templo (`landmark`), bilhete (`ticket`),
+  chave (`wrench`); Configurações/cartões: pacote (`package`), rede (`network`),
+  etiquetas (`tags`), paleta, clipe, gráfico-coluna, escudo-check, sair, refresh.
+  Novos: `PackageIcon`, `StructureIcon`, `TagsIcon`. Gauge removido (sem uso).
+  Incidente: script trocou clipe/avião entre si — detectado em revisão e
+  corrigido antes do release.
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.14.1** publicada (commit `3c1728f`, tag `v0.14.1`,
+  tree `7458325a…`, Worker `c5f6286f`, produção em 0.14.1). Sem mudança de
+  API/banco.
