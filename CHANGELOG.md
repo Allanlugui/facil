@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.14.1] — 2026-11-30
+
+**Auditoria total dos ícones (pesquisa Lucide oficial)**
+
+- Menu: Estoque vira galpão (`warehouse`), Consumo vira pacote com baixa (`package-minus`), Patrimônio vira templo oficial (`landmark`), Chamados vira bilhete (`ticket`), Ordens vira chave oficial (`wrench`); Inventário/lista e demais mantidos.
+- Configurações e cartões: Catálogo vira pacote (`package`), Estrutura vira rede (`network`), Categorias vira etiquetas (`tags`), Aparência/Anexos/Relatórios/Auditoria/Controle/Sair/Atualizar nas versões oficiais (`palette`, `paperclip`, `chart-column`, `shield-check`, `log-out`, `refresh-cw`).
+- Gauge removido (sem uso); `HomeIcon`, `PackageIcon`, `StructureIcon`, `TagsIcon` novos.
+- Sem mudança de API ou de banco. Reversão: tag `pre-uikit`.
+
 ## [0.14.0] — 2026-11-30
 
 **Menu lateral no kit corporate**

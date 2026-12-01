@@ -213,7 +213,7 @@ A vigésima quarta entrega foi publicada na versão **0.13.2**, em 30/11/2026:
 - Abas removidas, "Voltar ao painel" removido, regra `/` com `no-store`.
 - **Sem mudança de API/banco.** Limpeza de interface: subiu o **patch**.
 
-A vigésima quinta entrega foi publicada na versão **0.14.0**, em 30/11/2026:
-**Menu lateral no kit corporate (minor)**.
-- 9 itens com paths oficiais do kit; customs restantes documentados.
-- **Sem mudança de API/banco.** Nova identidade: subiu o **minor**.
+A vigésima sexta entrega foi publicada na versão **0.14.1**, em 30/11/2026:
+**Correção dos ícones da sidebar (patch)**.
+- 4 ajustes por feedback do titular; restante mantido.
+- **Sem mudança de API/banco.** Correção de interface: subiu o **patch**.
