@@ -476,9 +476,17 @@ export function EmptyState({
 
 export function LoadingBlock({ label = "Carregando..." }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-surface px-4 py-6 text-sm text-slate-500">
-      <Spinner />
-      {label}
+    <div
+      className="rounded-xl border border-slate-200 bg-surface p-4"
+      role="status"
+      aria-label={label}
+    >
+      <div className="space-y-2" aria-hidden>
+        <div className="facil-skeleton h-4" style={{ width: "45%" }} />
+        <div className="facil-skeleton h-4" />
+        <div className="facil-skeleton h-4" style={{ width: "70%" }} />
+      </div>
+      <p className="mt-2 text-xs text-slate-500">{label}</p>
     </div>
   );
 }

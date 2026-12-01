@@ -227,3 +227,8 @@ A vigésima nona entrega foi publicada na versão **0.15.2**, em 01/12/2026:
 **Progresso no upload (patch)**.
 - XHR com percentual + barra nos 5 pontos de envio.
 - **Sem mudança de API/banco.** Melhoria de feedback: subiu o **patch**.
+
+A trigésima entrega foi publicada na versão **0.15.3**, em 01/12/2026:
+**Skeleton em tudo (patch)**.
+- `LoadingBlock` com shimmer; spinner só em botões.
+- **Sem mudança de API/banco.** Padronização visual: subiu o **patch**.

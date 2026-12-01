@@ -3,6 +3,13 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.15.3] — 2026-12-01
+
+**Skeleton em tudo**
+
+- `LoadingBlock` vira skeleton (barras shimmer + rótulo): vale nos ~60 pontos de uma vez; spinner fica só nos botões.
+- Sem mudança de API ou de banco.
+
 ## [0.15.2] — 2026-12-01
 
 **Progresso no envio de anexos**
