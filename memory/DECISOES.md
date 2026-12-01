@@ -1304,3 +1304,17 @@
   `verify` OK, release **0.15.0** publicada (commit `7c2f983`, tag `v0.15.0`,
   tree `4c7a985e…`, Worker `2bb1f278`, produção em 0.15.0; manifest + `sw.js`
   conferidos servidos). Sem mudança de API/banco.
+
+## D-75 — Progresso no envio de anexos (01/12/2026) — VALIDADO
+
+- **Contexto:** pedido do titular — upload sem feedback (só spinner), arquivos
+  de até 20 MB no escuro.
+- **Decisão:** `apiUploadProgress` via XHR com percentual (fetch não expõe
+  progresso); `apiUpload` delega (zero mudança para os demais); `ProgressBar`
+  acessível (`role="progressbar"`); barra nos 5 pontos — cards de anexos
+  (chamado/OS), foto do checklist (botão + barra no item) e composer do chat
+  (hook repassa `onProgress`, sem mudar assinatura obrigatória).
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.15.2** publicada (commit `6fd7867`, tag `v0.15.2`,
+  tree `04b3bdd6…`, Worker `a52082fb`, produção em 0.15.2). Sem mudança de
+  API/banco.
