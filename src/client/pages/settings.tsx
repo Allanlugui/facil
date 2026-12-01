@@ -214,15 +214,8 @@ export function SettingsPage() {
   const canViewSettings = can(PERMISSIONS.SETTINGS_VIEW);
   const settingsSection = SETTINGS_SECTIONS.find((entry) => entry.id === section);
 
-  const navItems = [
-    { id: "inicio", label: "Visão geral", href: "/configuracoes" },
-    ...SETTINGS_SECTIONS.filter(() => canViewSettings).map((entry) => ({
-      id: entry.id as string,
-      label: entry.label,
-      href: `/configuracoes/${entry.id}`,
-    })),
-  ];
-
+  // Sem barra de abas desde 30/11/2026 (duplicava os cards da visão geral):
+  // a navegação das seções é só pelos cards; cada seção volta por backLink.
   let body: ReactNode;
   if (!section) {
     body = <OverviewSection />;
@@ -289,30 +282,7 @@ export function SettingsPage() {
       <PageHeader
         title="Configurações"
         description="Regras do sistema, aparência e áreas administrativas em um só lugar."
-        backTo="/"
-        backLabel="Voltar ao painel"
       />
-
-      <div className="mb-4 flex gap-1 overflow-x-auto border-b border-slate-200 pb-px" role="tablist">
-        {navItems.map((item) => {
-          const active = (item.id === "inicio" && !section) || item.id === section;
-          return (
-            <Link
-              key={item.id}
-              to={item.href}
-              role="tab"
-              aria-selected={active}
-              className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium transition ${
-                active
-                  ? "border-brand-700 text-brand-800"
-                  : "border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700"
-              }`}
-            >
-              {item.label}
-            </Link>
-          );
-        })}
-      </div>
 
       {body}
     </div>
