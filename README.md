@@ -7,7 +7,7 @@ e adjudicação, relatórios, usuários/permissões e auditoria.
 **Autor:** Allan Luiz Silveira Lima (Allanlugui)  
 **Licença:** proprietária, todos os direitos reservados (ver `LICENSE`).  
 **Assinatura:** cada release é assinada com Ed25519 (ver `docs/ASSINATURA.md`).  
-**Versão atual:** `0.13.0` (kit corporate: 13 ícones do ui-kit + tokens navy/teal no tema Corporativo + skeleton nos painéis; a 0.12.2 remove aba duplicada; a 0.12.1 PWA Fase 1 manifest; a 0.12.0 ícones novos + tooltip; a 0.11.5 símbolo puro 28px; a 0.11.4 nova coreografia; a 0.11.3 logo sem distorção; a 0.11.2 brand só-logo 24px; a 0.11.1 fechar espelha abrir; a 0.11.0 volta + sidebar colapsável; a 0.10.5 fix dialogs mobile; a 0.10.4 notificações responsivas; a 0.10.3 cascata; a 0.10.2 mobile; a 0.10.1 versão visível; a 0.10.0 motion; a 0.9.0 LGPD; a 0.8.0 Patrimônio).
+**Versão atual:** `0.13.1` (shell fora do cache; a 0.13.0 kit corporate; a 0.12.2 remove aba duplicada; a 0.12.1 PWA Fase 1 manifest; a 0.12.0 ícones novos + tooltip; a 0.11.5 símbolo puro 28px; a 0.11.4 nova coreografia; a 0.11.3 logo sem distorção; a 0.11.2 brand só-logo 24px; a 0.11.1 fechar espelha abrir; a 0.11.0 volta + sidebar colapsável; a 0.10.5 fix dialogs mobile; a 0.10.4 notificações responsivas; a 0.10.3 cascata; a 0.10.2 mobile; a 0.10.1 versão visível; a 0.10.0 motion; a 0.9.0 LGPD; a 0.8.0 Patrimônio).
 
 > A autoria é registrada apenas pelo nome. CPF e e-mail pessoal do autor não são
 > armazenados nem exibidos pelo sistema, pela documentação ou pelo repositório.

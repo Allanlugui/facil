@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.13.0",
+    "version": "0.13.1",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-11-30T20:51:32-03:00",
-    "treeHash": "9c3dfc86eb456afcda09a0dc914d2b9ea5dca52f6facdb25257c1ae66b1c0d94",
+    "signedAt": "2026-11-30T21:05:39-03:00",
+    "treeHash": "0424bf25db339e01cacca5bd02403204af7b548ea3e93caaf22c71f4109cbb4a",
     "fileCount": 217
   },
-  "signature": "FWy+wKerPoimTjYO6xi6dCOINPguTQBurVKg9yqMwtlvnRafMt6AYb5exTfiTRUhBdBRFDifyapGfEr4Go20AQ==",
+  "signature": "PoQ9egfCTMAYVZrcqgPPawyj6zQ6gquVuA6YukcdGc1B+jDYAxXx4F2B9lRQwjYWLhfkJlP9jbLfs7CfB3FpAA==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "ca42e9b3761d61ec160ef7ceed00298eba4cf3f2c3d8b3b57686eb74077b43ca",
-      "bytes": 41424
+      "sha256": "fc36a072b04636c12dbfbccf76b6cbec8c7a2c725da3829bfc695b87447d936b",
+      "bytes": 41681
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "e76569d888ec5da9b569e4fb2abfb5b15a10ad18fc1c22b84926acd95a8ce400",
-      "bytes": 20276
+      "sha256": "ffff862b02988d60141853a26c19cb0413eb6a518ff652cc7239bce130747753",
+      "bytes": 20221
     },
     {
       "path": "branding/README.md",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "07f0c6cfe0d6ac7f9c2bb52d7ec19493b792e5c9ec792fe4ee732ccbd7e92d28",
-      "bytes": 13401
+      "sha256": "5d83e7230960543e54f13997041de7f9e516d5f24e054b660d8b9a14e765e12e",
+      "bytes": 13655
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -309,12 +309,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "8f639b5b72ebe97fe5081c9511a73909ea98911ffec0bcfe998a4cf43732979c",
+      "sha256": "7f90789e289be27f19b0c720d2d3da74b67f2941586675fb1d9d60218bfb6b52",
       "bytes": 193388
     },
     {
       "path": "package.json",
-      "sha256": "c4bb6807a873bfefdf34ea9b8cc15eed70617051466fa8496b2f854e8a58a14b",
+      "sha256": "97fef0f349cf8b85821e2755d8c5407ec1846e9ba4ba4d566ffe9145712f74bd",
       "bytes": 1862
     },
     {
@@ -594,8 +594,8 @@
     },
     {
       "path": "src/client/public/_headers",
-      "sha256": "e7a184315115be88707cef79adcac7078ace74ff79423188cadda076c88470bb",
-      "bytes": 863
+      "sha256": "98fe7053fbbe129caaa98be5cd0455f3c554a235d85f44cb189ce85b6c46e29d",
+      "bytes": 1136
     },
     {
       "path": "src/client/public/branding/apple-touch-icon.png",

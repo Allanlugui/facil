@@ -14,3 +14,14 @@
 
 /build-info.json
   Cache-Control: no-store
+
+# Shell do app (nomes sem hash): nunca cachear — senão o PWA instalado
+# segue abrindo o pacote velho com a versão nova no rodapé (P-29).
+/index.html
+  Cache-Control: no-store
+
+/manifest.webmanifest
+  Cache-Control: no-store
+
+/theme-boot.js
+  Cache-Control: no-store

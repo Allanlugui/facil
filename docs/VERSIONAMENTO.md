@@ -202,3 +202,8 @@ A vigésima segunda entrega foi publicada na versão **0.13.0**, em 30/11/2026:
 - Tema Corporativo com tokens corporate-finance (teal/navy, cantos mínimos, traço 2).
 - Skeleton nos painéis e na guarda (fim do spinner genérico nesses pontos).
 - **Sem mudança de API/banco.** Nova identidade: subiu o **minor**.
+
+A vigésima terceira entrega foi publicada na versão **0.13.1**, em 30/11/2026:
+**Shell fora do cache (patch)**.
+- `index.html`, manifest e `theme-boot.js` com `no-store` (P-29).
+- **Sem mudança de API/banco.** Correção de cache: subiu o **patch**.

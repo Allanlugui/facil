@@ -3,6 +3,13 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.13.1] — 2026-11-30
+
+**Shell fora do cache (P-29)**
+
+- `index.html`, `manifest.webmanifest` e `theme-boot.js` com `no-store`: o PWA instalado parava de abrir o pacote velho (rodapé novo, ícones antigos).
+- Sem mudança visual, de API ou de banco.
+
 ## [0.13.0] — 2026-11-30
 
 **Kit corporate aplicado (ícones + tokens + skeleton)**
