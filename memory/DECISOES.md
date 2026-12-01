@@ -1289,3 +1289,18 @@
   `verify` OK, release **0.14.1** publicada (commit `3c1728f`, tag `v0.14.1`,
   tree `7458325a…`, Worker `c5f6286f`, produção em 0.14.1). Sem mudança de
   API/banco.
+
+## D-74 — PWA Fase 2: instalável + offline básico (30/11/2026) — VALIDADO
+
+- **Contexto:** fechar o ciclo mobile — prompt de instalação no Android exigia
+  ícone 512, e não havia shell offline.
+- **Decisão:** ícones 192/512/maskable gerados do `apple-touch-icon` via ffmpeg
+  (fundo branco, símbolo centralizado com margem de segurança); `sw.js` mínimo
+  (`facil-shell-v1`: navegação rede-primeiro + fallback; resto cache-primeiro;
+  `/api/*`, build-info e o SW fora); manifest completo; registro com falha
+  silenciosa. Offline total NÃO prometido: sem rede a API falha e as telas
+  mostram os estados de erro existentes.
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.15.0** publicada (commit `7c2f983`, tag `v0.15.0`,
+  tree `4c7a985e…`, Worker `2bb1f278`, produção em 0.15.0; manifest + `sw.js`
+  conferidos servidos). Sem mudança de API/banco.
