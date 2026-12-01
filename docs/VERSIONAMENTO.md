@@ -217,3 +217,8 @@ A vigésima sétima entrega foi publicada na versão **0.15.0**, em 30/11/2026:
 **PWA Fase 2 — instalável + offline (minor)**.
 - Ícones 192/512/maskable, `sw.js` com escopo mínimo, manifest completo.
 - **Sem mudança de API/banco.** Capacidade nova: subiu o **minor**.
+
+A vigésima oitava entrega foi publicada na versão **0.15.1**, em 30/11/2026:
+**Offline de verdade (patch)**.
+- Precache total no build + tela de erro amigável nas rotas.
+- **Sem mudança de API/banco.** Correção offline: subiu o **patch**.

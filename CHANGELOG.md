@@ -3,6 +3,14 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.15.1] — 2026-11-30
+
+**Offline de verdade (P-30)**
+
+- `sw.js` com precache total injetado no build (shell + todos os chunks com hash): primeira visita offline abre qualquer tela.
+- `RouteErrorBoundary` em todas as rotas-mãe: chunk que falhar vira tela "Sem conexão" com "Tentar de novo" — nunca mais tela branca em inglês.
+- Sem mudança de API ou de banco.
+
 ## [0.15.0] — 2026-11-30
 
 **PWA Fase 2: instalável + offline básico**

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Navigate, useLocation } from "react-router-dom";
+import { Navigate, useLocation, useRouteError } from "react-router-dom";
 import { useSession } from "../lib/session";
 import { Logo, useDarkSurface } from "../lib/brand";
 import { Skeleton, EmptyState, Button } from "../lib/ui";
@@ -18,6 +18,38 @@ export function FullPageLoading() {
       <Logo dark={dark} className="h-11 w-auto" />
       <div className="w-full max-w-sm">
         <Skeleton lines={3} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Tela de erro de rota (P-30): chunk não baixou (offline na primeira visita)
+ * ou render quebrou. Nunca tela branca: explica e oferece nova tentativa.
+ */
+export function RouteErrorBoundary() {
+  const error = useRouteError();
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const offline =
+    (typeof navigator !== "undefined" && !navigator.onLine) ||
+    /failed to fetch|dynamically|import\(\)|network|offline/i.test(message);
+
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center gap-4 p-6">
+      <div className="w-full max-w-sm">
+        <EmptyState
+          title={offline ? "Sem conexão" : "Algo deu errado"}
+          description={
+            offline
+              ? "Não foi possível carregar esta tela offline. Volte quando estiver com internet e toque abaixo."
+              : "A tela não carregou. Toque abaixo para tentar de novo."
+          }
+          action={
+            <Button variant="secondary" onClick={() => window.location.reload()}>
+              Tentar de novo
+            </Button>
+          }
+        />
       </div>
     </div>
   );

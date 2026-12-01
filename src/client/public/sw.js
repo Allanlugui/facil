@@ -6,7 +6,9 @@
  * - `/api/*`, `/build-info.json` e o proprio `/sw.js`: NUNCA passam pelo SW.
  */
 const SHELL = "facil-shell-v1";
-const CORE = ["/", "/index.html", "/manifest.webmanifest"];
+// Lista injetada no build (`scripts/inject-sw-precache.mjs`): shell + todos
+// os chunks com hash. Em dev (sem injeção), cai para o mínimo.
+const CORE = ["__PRECACHE_ASSETS__"];
 const BYPASS = ["/sw.js", "/build-info.json"];
 
 self.addEventListener("install", (event) => {

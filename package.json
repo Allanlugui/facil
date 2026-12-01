@@ -1,6 +1,6 @@
 {
   "name": "facil",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "private": true,
   "type": "module",
   "description": "Plataforma Unificada de Gestao de Facilities - estoque, consumo, inventario, manutencao, compras, permissoes e auditoria.",
@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "dev:client": "vite",
-    "build": "vite build",
+    "build": "vite build && node scripts/inject-sw-precache.mjs",
     "check": "npm run typecheck && npm run lint && npm run check:api && npm run test",
     "check:api": "node scripts/check-api-paths.mjs",
     "typecheck": "tsc -p tsconfig.worker.json --noEmit && tsc -p tsconfig.client.json --noEmit",

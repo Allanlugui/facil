@@ -2,7 +2,7 @@ import { Suspense, lazy, type ReactNode } from "react";
 import { createBrowserRouter } from "react-router-dom";
 import { PERMISSIONS } from "@shared/permissions";
 import { useSession } from "../lib/session";
-import { FullPageLoading, PermissionGate, RequireAnonymous, RequireSession } from "./guards";
+import { FullPageLoading, PermissionGate, RequireAnonymous, RequireSession, RouteErrorBoundary } from "./guards";
 import { AppShell } from "./layout";
 
 /**
@@ -82,9 +82,10 @@ function SetupRoute() {
 }
 
 export const router = createBrowserRouter([
-  { path: "/setup", element: <SetupRoute /> },
+  { path: "/setup", element: <SetupRoute />, errorElement: <RouteErrorBoundary /> },
   {
     path: "/login",
+    errorElement: <RouteErrorBoundary />,
     element: (
       <RequireAnonymous>
         <Suspense fallback={<FullPageLoading />}>
@@ -95,6 +96,7 @@ export const router = createBrowserRouter([
   },
   {
     path: "/trocar-senha",
+    errorElement: <RouteErrorBoundary />,
     element: (
       <RequireSession>
         <Suspense fallback={<FullPageLoading />}>
@@ -107,14 +109,17 @@ export const router = createBrowserRouter([
     // Canal público de suporte: funciona sem sessão (quem perdeu a senha chega
     // por aqui) e continua válido para quem já está logado.
     path: "/suporte",
+    errorElement: <RouteErrorBoundary />,
     element: page(<SupportPublicPage />),
   },
   {
     path: "/suporte/acompanhar/:token",
+    errorElement: <RouteErrorBoundary />,
     element: page(<SupportTrackPage />),
   },
   {
     path: "/",
+    errorElement: <RouteErrorBoundary />,
     element: (
       <RequireSession>
         <AppShell />
