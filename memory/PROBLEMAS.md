@@ -489,3 +489,22 @@
 - **Validação:** typecheck, lint, check:api 69×178, build, **204/204**, `verify`
   OK, release **0.10.5** publicada (commit `d501f48`, tag `v0.10.5`, Worker
   `f3629266`).
+
+## P-29 — PWA instalado abria o pacote velho (rodapé novo, ícones antigos) (RESOLVIDO em 30/11/2026) — VALIDADO
+
+- **Sintoma (relato do usuário):** após a 0.13.0, o rodapé mostrava `v0.13.0`
+  mas os ícones eram os antigos — "parece que só mudou a versão".
+- **Causa raiz:** o `_headers` só blindava `/assets/*` (imutável, com hash) e
+  `/build-info.json` (`no-store`). O `index.html` (sem hash) ia para o cache
+  (`public, max-age=0, must-revalidate`) — o PWA instalado seguia abrindo o
+  shell velho que apontava para os bundles velhos, enquanto o `/build-info.json`
+  fresco já dizia 0.13.0. Medido em produção: `/` e `/index.html` com
+  `max-age=0` contra `no-store` nos demais.
+- **Correção (release 0.13.1):** `Cache-Control: no-store` em `/index.html`,
+  `/manifest.webmanifest` e `/theme-boot.js` (os 3 servidos sem hash).
+  Pendente: regra `/` dedicada (o `not_found_handling: single-page-application`
+  serve o shell no path `/`, onde a regra `/index.html` pode não casar).
+- **Validação:** typecheck, lint, check:api 69×178, build, **204/204**, `verify`
+  OK, release **0.13.1** publicada (commit `8018737`, tag `v0.13.1`, Worker
+  `f83931c8`); headers conferidos em produção (`no-store` nos 3; `/` ainda em
+  `max-age=0` — ver pendência acima).
