@@ -1318,3 +1318,14 @@
   `verify` OK, release **0.15.2** publicada (commit `6fd7867`, tag `v0.15.2`,
   tree `04b3bdd6…`, Worker `a52082fb`, produção em 0.15.2). Sem mudança de
   API/banco.
+
+## D-76 — Skeleton em tudo (01/12/2026) — VALIDADO
+
+- **Contexto:** titular aprovou o skeleton e recusou o wizard; pediu a troca nos
+  pontos restantes.
+- **Decisão:** `LoadingBlock` redesenhado (shimmer + rótulo) em vez de ~60
+  edições; spinner mantido só em botões (feedback de ação).
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.15.3** publicada (commit `a3d651e`, tag `v0.15.3`,
+  tree `6ac7b8c8…`, Worker `5b60c9b9`, produção em 0.15.3). Sem mudança de
+  API/banco.
