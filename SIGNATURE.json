@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.14.1",
+    "version": "0.15.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-11-30T22:11:28-03:00",
-    "treeHash": "7458325aa974bc3bb0b9d371e04cd3cea572ed3413ba4ae3555810959ff731bf",
-    "fileCount": 217
+    "signedAt": "2026-11-30T22:29:54-03:00",
+    "treeHash": "4c7a985e1c3efe1e3ee23c24cf29ff10e7ec798fdc872c710b20e15c01bd829a",
+    "fileCount": 221
   },
-  "signature": "kqEyNxnZYst/YnbTIRzcwJA+Yt60YvBErwIDGx5HsQKxhMwnHD/VUTyV6AHT6zHfwTn2k0GryZG2M/qwxzz1AA==",
+  "signature": "jdxSDMgIfzbe+d7HVBWhnpyLXennAoR6Ms/5lkfgqxayUNxU2DEcMbVVC4Tzkz7Yv99mzLUqs6VIBUXAWmJwBQ==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "4fadef4fc0ebe5472e68cc9610e123df04536ca745f10a6a60f7d5a18d0e0557",
-      "bytes": 43321
+      "sha256": "993ed50b6dd205a46774638f20423bb164eac159b8e1d67fd0fd37d233b49dae",
+      "bytes": 43702
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "244568dee06abc2389076ce3269fc5743cf5c59cd54fff647c7988b7bd4d9ad6",
-      "bytes": 20233
+      "sha256": "8df101601a95ec8984225f7b352e7dee8f8fbc9e5dac31cf3e7892db9d38194c",
+      "bytes": 20274
     },
     {
       "path": "branding/README.md",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "7f4b7d3c9a25c0abf40b528f61c565ce6afba22f3ea42a68152d86680e0a0f8d",
-      "bytes": 14206
+      "sha256": "c6edf0475b0ce1e3fe73cb1cc41f1730a83c792e0241e52598956c226193d927",
+      "bytes": 14223
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -309,12 +309,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "92b1785e4dc902f10b89445d23686253678d22da006a7da32d5f7e69a18846d5",
+      "sha256": "37a271224e8df24ea1ef65703d17dee6781790a32ea588c9ccf8ed5d1eb5fd55",
       "bytes": 193388
     },
     {
       "path": "package.json",
-      "sha256": "80cf8e95b41451d4d1fe2eaef60c2c83bd5594f82c8fdb1e9c66830fc8a89924",
+      "sha256": "d6d1319aac07649b45d40653d759658e2b441affc27ffafe8c0d379ceb1e6665",
       "bytes": 1862
     },
     {
@@ -449,8 +449,8 @@
     },
     {
       "path": "src/client/main.tsx",
-      "sha256": "8685ef8369d61a17dc4dfa6e438bceb0fabe1ae717fb1d4aff627693aa56f359",
-      "bytes": 754
+      "sha256": "614d6a64bb890643a3462e6c862425520f3ff90c2f374127ed96e1ed62048424",
+      "bytes": 983
     },
     {
       "path": "src/client/pages/assets.tsx",
@@ -594,8 +594,8 @@
     },
     {
       "path": "src/client/public/_headers",
-      "sha256": "547f147bdbb4ac5a9b67b919295334b2defb2e8ff3064ef86faaf40f7a04b624",
-      "bytes": 1165
+      "sha256": "e41594261bd7debe6b883ceef72c3bcfb10b8ce6ccf52cc09de60ea691935738",
+      "bytes": 1199
     },
     {
       "path": "src/client/public/branding/apple-touch-icon.png",
@@ -618,6 +618,21 @@
       "bytes": 15197
     },
     {
+      "path": "src/client/public/branding/icon-192.png",
+      "sha256": "557f110a5200a2a88278421ba12a34a5a7f14b73e3b0fbbdd34c823436b17ede",
+      "bytes": 9357
+    },
+    {
+      "path": "src/client/public/branding/icon-512-maskable.png",
+      "sha256": "e529badece60b37b29ff65ef9ea3bd73ccd8c0d7a2858ab73c9ebc39a15b4d6b",
+      "bytes": 33621
+    },
+    {
+      "path": "src/client/public/branding/icon-512.png",
+      "sha256": "92914f85bf3df826993cefc460a19717c216b4cd6b5f58e2711ad54b32518d51",
+      "bytes": 45425
+    },
+    {
       "path": "src/client/public/branding/login-bg.webp",
       "sha256": "eea4b0fc24a291156816e47cf72a648511c3f9c1cc868c16e497b46c8c40d5af",
       "bytes": 66970
@@ -634,8 +649,13 @@
     },
     {
       "path": "src/client/public/manifest.webmanifest",
-      "sha256": "8d282967881d3622c0eac4d9ebe3353d6fba4d3264390b1b49cb87ad915ec152",
-      "bytes": 605
+      "sha256": "99e672e77ecdd4ece1878cee83c2bb6eb472131042df84be74168da8b2f0f2b5",
+      "bytes": 1003
+    },
+    {
+      "path": "src/client/public/sw.js",
+      "sha256": "a0b068a266710cb1999e6349243d67827e96b4be7a481251069f1bdcfc403c01",
+      "bytes": 1852
     },
     {
       "path": "src/client/public/theme-boot.js",

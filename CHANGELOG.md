@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.15.0] — 2026-11-30
+
+**PWA Fase 2: instalável + offline básico**
+
+- Ícones 192 e 512 (+ maskable com zona de segurança) gerados do símbolo via ffmpeg.
+- `sw.js`: navegação rede-primeiro com fallback ao shell; assets em cache; `/api/*` nunca interceptado.
+- Manifest completo (180/256/192/512/maskable).
+- Sem mudança de API ou de banco. Reversão: tag `pre-uikit`.
+
 ## [0.14.1] — 2026-11-30
 
 **Auditoria total dos ícones (pesquisa Lucide oficial)**

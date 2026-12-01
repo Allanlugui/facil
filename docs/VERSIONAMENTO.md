@@ -213,7 +213,7 @@ A vigésima quarta entrega foi publicada na versão **0.13.2**, em 30/11/2026:
 - Abas removidas, "Voltar ao painel" removido, regra `/` com `no-store`.
 - **Sem mudança de API/banco.** Limpeza de interface: subiu o **patch**.
 
-A vigésima sexta entrega foi publicada na versão **0.14.1**, em 30/11/2026:
-**Correção dos ícones da sidebar (patch)**.
-- 4 ajustes por feedback do titular; restante mantido.
-- **Sem mudança de API/banco.** Correção de interface: subiu o **patch**.
+A vigésima sétima entrega foi publicada na versão **0.15.0**, em 30/11/2026:
+**PWA Fase 2 — instalável + offline (minor)**.
+- Ícones 192/512/maskable, `sw.js` com escopo mínimo, manifest completo.
+- **Sem mudança de API/banco.** Capacidade nova: subiu o **minor**.

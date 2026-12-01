@@ -22,3 +22,10 @@ createRoot(rootElement).render(
     </ToastProvider>
   </StrictMode>,
 );
+
+// PWA Fase 2: shell offline. Falha silenciosa — sem SW o app segue online.
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
