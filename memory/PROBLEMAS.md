@@ -517,3 +517,21 @@
 - **Validação:** headers conferidos em produção (`no-store` nos 5: `/`,
   `/index.html`, `/build-info.json`, `/manifest.webmanifest`, `/theme-boot.js`);
   release **0.13.2** (commit `1f4f3cd`, tag `v0.13.2`, Worker `d65b1a9f`).
+
+## P-30 — Tela branca em inglês no modo avião (RESOLVIDO em 30/11/2026) — VALIDADO
+
+- **Sintoma (print do titular, modo avião):** `Unexpected Application Error! Failed
+  to fetch dynamically imported module: .../assets/login-*.js` + aviso de
+  `ErrorBoundary` do React Router.
+- **Causa raiz:** o SW só cacheava o shell; o chunk da rota (`login-*`, com hash
+  novo a cada release) nunca tinha sido baixado → `import()` falhava offline e,
+  sem `errorElement`, o Router estourava a tela branca.
+- **Correção (release 0.15.1, duas camadas):** (1) precache total injetado no
+  build (`scripts/inject-sw-precache.mjs`: shell + 36 chunks listados no `sw.js`
+  do `dist`); (2) `RouteErrorBoundary` (`guards.tsx`) nas 5 rotas-mãe
+  (`/`, `/login`, `/trocar-senha`, `/suporte`, `/suporte/acompanhar/:token`):
+  falha de chunk vira "Sem conexão" + "Tentar de novo".
+- **Validação:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, `sw.js` servido com precache + bypass `/api`; produção em 0.15.1
+  (commit `322538d`, tag `v0.15.1`, Worker `804502c9`). Teste de campo (modo
+  avião no aparelho) pendente do titular.
