@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.13.2] — 2026-11-30
+
+**Configurações sem duplicação + `/` fora do cache**
+
+- Barra de abas removida (duplicava os cards); navegação só pelos cards, volta por "Voltar às configurações" em cada seção.
+- "Voltar ao painel" removido do cabeçalho (o menu lateral já leva ao painel).
+- Regra `/` com `no-store` (P-29 complemento: o SPA serve o shell no path `/`).
+- Sem mudança de API ou de banco.
+
 ## [0.13.1] — 2026-11-30
 
 **Shell fora do cache (P-29)**

@@ -17,6 +17,9 @@
 
 # Shell do app (nomes sem hash): nunca cachear — senão o PWA instalado
 # segue abrindo o pacote velho com a versão nova no rodapé (P-29).
+/
+  Cache-Control: no-store
+
 /index.html
   Cache-Control: no-store
 

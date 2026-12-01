@@ -207,3 +207,8 @@ A vigésima terceira entrega foi publicada na versão **0.13.1**, em 30/11/2026:
 **Shell fora do cache (patch)**.
 - `index.html`, manifest e `theme-boot.js` com `no-store` (P-29).
 - **Sem mudança de API/banco.** Correção de cache: subiu o **patch**.
+
+A vigésima quarta entrega foi publicada na versão **0.13.2**, em 30/11/2026:
+**Configurações sem duplicação + `/` fora do cache (patch)**.
+- Abas removidas, "Voltar ao painel" removido, regra `/` com `no-store`.
+- **Sem mudança de API/banco.** Limpeza de interface: subiu o **patch**.
