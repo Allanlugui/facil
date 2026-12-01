@@ -10,7 +10,7 @@ import {
   type Priority,
   type WorkOrderStatus,
 } from "@shared/types";
-import { apiDelete, apiErrorMessage, apiGet, apiPatch, apiPost, apiUpload, ApiError } from "../lib/api";
+import { apiDelete, apiErrorMessage, apiGet, apiPatch, apiPost, apiUploadProgress, ApiError } from "../lib/api";
 import { CameraCaptureDialog } from "../lib/camera";
 import { AttachmentsCard } from "../lib/attachments-card";
 import {
@@ -40,6 +40,7 @@ import {
   LoadingBlock,
   PageHeader,
   Pagination,
+  ProgressBar,
   SearchInput,
   Select,
   Table,
@@ -910,6 +911,7 @@ function ChecklistCard({
   const [adding, setAdding] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [photoItemId, setPhotoItemId] = useState<string | null>(null);
   const [removingItem, setRemovingItem] = useState<ChecklistItem | null>(null);
   const [removingPhoto, setRemovingPhoto] = useState<ChecklistPhoto | null>(null);
@@ -971,12 +973,13 @@ function ChecklistCard({
   const uploadPhoto = async (file: File, itemId: string) => {
     if (!itemId) return;
     setUploadingId(itemId);
+    setUploadPct(0);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("entityType", "work_order_checklist_item");
       form.append("entityId", itemId);
-      await apiUpload("/api/attachments", form);
+      await apiUploadProgress("/api/attachments", form, setUploadPct);
       toast.success("Foto capturada e anexada à etapa.");
       setPhotoItemId(null);
       onChanged();
@@ -984,6 +987,7 @@ function ChecklistCard({
       toast.error(apiErrorMessage(error));
     } finally {
       setUploadingId(null);
+      setUploadPct(null);
     }
   };
 
@@ -1104,6 +1108,11 @@ function ChecklistCard({
                         ))}
                       </ul>
                     ) : null}
+                    {uploadingId === item.id && uploadPct !== null ? (
+                      <div className="mt-2 max-w-xs">
+                        <ProgressBar value={uploadPct} label="Enviando foto" />
+                      </div>
+                    ) : null}
                   </div>
 
                   {editable ? (
@@ -1114,7 +1123,9 @@ function ChecklistCard({
                         disabled={uploadingId !== null}
                         onClick={() => setPhotoItemId(item.id)}
                       >
-                        {uploadingId === item.id ? "Enviando..." : "Tirar foto"}
+                        {uploadingId === item.id
+                          ? `Enviando${uploadPct !== null ? ` ${uploadPct}%` : "..."}`
+                          : "Tirar foto"}
                       </Button>
                       <Button
                         variant="ghost"

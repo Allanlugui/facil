@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PERMISSIONS } from "@shared/permissions";
-import { apiDelete, apiErrorMessage, apiGet, apiPatch, apiPost, apiUpload } from "../lib/api";
+import { apiDelete, apiErrorMessage, apiGet, apiPatch, apiPost, apiUploadProgress } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { useSession } from "../lib/session";
@@ -879,11 +879,14 @@ export function SupportThreadPage() {
     }
   };
 
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
+
   const { messages: threadMessages, sendMessage } = useOptimisticChat({
     messages: state.data?.messages ?? EMPTY_MESSAGES,
     authorType: staff ? "staff" : "requester",
     authorName: user?.name ?? (staff ? "Suporte" : "Você"),
-    send: async (text, files) => {
+    onProgress: setUploadPct,
+    send: async (text, files, onProgress) => {
       const path = `/api/support/requests/${id}/messages`;
       let created: { id: string };
       if (files.length === 0) {
@@ -892,7 +895,7 @@ export function SupportThreadPage() {
         const form = new FormData();
         form.set("body", text);
         for (const file of files) form.append("files", file);
-        created = await apiUpload<{ id: string }>(path, form);
+        created = await apiUploadProgress<{ id: string }>(path, form, onProgress);
       }
       state.reload();
       return created;
@@ -1024,6 +1027,7 @@ export function SupportThreadPage() {
               limits={limits}
               onSend={sendMessage}
               onTyping={realtime.notifyTyping}
+              uploadProgress={uploadPct}
             />
           )}
         </ChatThread>

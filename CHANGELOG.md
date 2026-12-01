@@ -3,6 +3,14 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.15.2] — 2026-12-01
+
+**Progresso no envio de anexos**
+
+- `apiUploadProgress` via XHR (0–100) + `ProgressBar` acessível.
+- Barra nos cards de anexos (chamado/OS), na foto do checklist e no chat.
+- Sem mudança de API ou de banco.
+
 ## [0.15.1] — 2026-11-30
 
 **Offline de verdade (P-30)**

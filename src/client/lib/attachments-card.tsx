@@ -10,7 +10,7 @@
 
 import { useRef, useState } from "react";
 import { PERMISSIONS } from "@shared/permissions";
-import { apiDelete, apiErrorMessage, apiGet, apiUpload } from "../lib/api";
+import { apiDelete, apiErrorMessage, apiGet, apiUploadProgress } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { formatBytes, formatDateTime } from "../lib/format";
 import { useSession } from "../lib/session";
@@ -20,6 +20,7 @@ import {
   Dialog,
   ErrorBlock,
   LoadingBlock,
+  ProgressBar,
   useToast,
 } from "../lib/ui";
 
@@ -52,6 +53,7 @@ export function AttachmentsCard({
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [removing, setRemoving] = useState<AttachmentItem | null>(null);
   const [removeLoading, setRemoveLoading] = useState(false);
 
@@ -68,18 +70,20 @@ export function AttachmentsCard({
 
   const upload = async (file: File) => {
     setUploading(true);
+    setUploadPct(0);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("entityType", entityType);
       form.append("entityId", entityId);
-      await apiUpload("/api/attachments", form);
+      await apiUploadProgress("/api/attachments", form, setUploadPct);
       toast.success("Anexo enviado.");
       state.reload();
     } catch (cause) {
       toast.error(apiErrorMessage(cause));
     } finally {
       setUploading(false);
+      setUploadPct(null);
       if (inputRef.current) inputRef.current.value = "";
     }
   };
@@ -134,6 +138,9 @@ export function AttachmentsCard({
       }
     >
       {state.loading && !state.data ? <LoadingBlock label="Carregando anexos..." /> : null}
+      {uploadPct !== null ? (
+        <ProgressBar value={uploadPct} label="Enviando anexo" />
+      ) : null}
       {state.error ? <ErrorBlock message={state.error} onRetry={state.reload} /> : null}
       {state.data && items.length === 0 ? (
         <p className="text-sm text-slate-500">Nenhum anexo neste registro.</p>

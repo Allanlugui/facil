@@ -9,7 +9,7 @@ import {
   type Priority,
   type TicketStatus,
 } from "@shared/types";
-import { apiDelete, apiErrorMessage, apiGet, apiPost, apiUpload } from "../lib/api";
+import { apiDelete, apiErrorMessage, apiGet, apiPost, apiUploadProgress } from "../lib/api";
 import { PRIORITY_TONE, entityName, formatBytes, formatDateTime, formatQuantity, plural } from "../lib/format";
 import { useAsync, useDebounced } from "../lib/hooks";
 import {
@@ -33,6 +33,7 @@ import {
   LoadingBlock,
   PageHeader,
   Pagination,
+  ProgressBar,
   SearchInput,
   Select,
   Table,
@@ -763,6 +764,7 @@ function AttachmentsCard({ ticketId }: { ticketId: string }) {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [removing, setRemoving] = useState<TicketAttachment | null>(null);
   const [removeLoading, setRemoveLoading] = useState(false);
 
@@ -781,18 +783,20 @@ function AttachmentsCard({ ticketId }: { ticketId: string }) {
 
   const upload = async (file: File) => {
     setUploading(true);
+    setUploadPct(0);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("entityType", "ticket");
       form.append("entityId", ticketId);
-      await apiUpload("/api/attachments", form);
+      await apiUploadProgress("/api/attachments", form, setUploadPct);
       toast.success("Anexo enviado.");
       state.reload();
     } catch (cause) {
       toast.error(apiErrorMessage(cause));
     } finally {
       setUploading(false);
+      setUploadPct(null);
       if (inputRef.current) inputRef.current.value = "";
     }
   };
@@ -846,6 +850,9 @@ function AttachmentsCard({ ticketId }: { ticketId: string }) {
       }
     >
       {state.loading && !state.data ? <LoadingBlock label="Carregando anexos..." /> : null}
+      {uploadPct !== null ? (
+        <ProgressBar value={uploadPct} label="Enviando anexo" />
+      ) : null}
       {state.error ? <ErrorBlock message={state.error} onRetry={state.reload} /> : null}
       {state.data && items.length === 0 ? (
         <p className="text-sm text-slate-500">Nenhum anexo neste chamado.</p>

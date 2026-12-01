@@ -22,6 +22,7 @@ import {
   ChatIcon,
   CloseIcon,
   PaperclipIcon,
+  ProgressBar,
   SendIcon,
   Spinner,
   Textarea,
@@ -79,11 +80,14 @@ export function useOptimisticChat({
   authorType,
   authorName,
   send,
+  onProgress,
 }: {
   messages: SupportMessage[];
   authorType: "requester" | "staff";
   authorName: string;
-  send: (text: string, files: File[]) => Promise<{ id: string }>;
+  send: (text: string, files: File[], onProgress?: (percent: number) => void) => Promise<{ id: string }>;
+  /** Repassa o progresso do upload (0–100, null ao fim) para o composer. */
+  onProgress?: (percent: number | null) => void;
 }) {
   const [pending, setPending] = useState<ChatMessageView[]>([]);
   const counter = useRef(0);
@@ -116,7 +120,8 @@ export function useOptimisticChat({
       };
       setPending((current) => [...current, optimistic]);
       try {
-        const created = await send(text, files);
+        onProgress?.(0);
+        const created = await send(text, files, (percent) => onProgress?.(percent));
         setPending((current) =>
           current.map((message) =>
             message.id === tempId ? { ...message, id: created.id, sending: false } : message,
@@ -125,9 +130,11 @@ export function useOptimisticChat({
       } catch (error) {
         setPending((current) => current.filter((message) => message.id !== tempId));
         throw error;
+      } finally {
+        onProgress?.(null);
       }
     },
-    [authorName, authorType, send],
+    [authorName, authorType, onProgress, send],
   );
 
   const merged = useMemo(() => {
@@ -605,6 +612,7 @@ export function MessageComposer({
   limits,
   onSend,
   onTyping,
+  uploadProgress,
 }: {
   placeholder: string;
   hint?: string;
@@ -612,6 +620,8 @@ export function MessageComposer({
   onSend: (text: string, files: File[]) => Promise<void>;
   /** Avisa a sala de que há texto sendo digitado (limitado pelo hook). */
   onTyping?: () => void;
+  /** Progresso do upload (0–100) vindo da página; null = sem envio. */
+  uploadProgress?: number | null;
 }) {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -722,6 +732,10 @@ export function MessageComposer({
         className="hidden"
         onChange={(event) => pickFiles(event.target.files)}
       />
+
+      {sending && uploadProgress !== null && uploadProgress !== undefined ? (
+        <ProgressBar value={uploadProgress} label="Enviando mensagem" />
+      ) : null}
 
       <Textarea
         rows={2}

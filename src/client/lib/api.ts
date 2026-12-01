@@ -96,7 +96,60 @@ export const apiDelete = <T>(path: string): Promise<T> => request<T>("DELETE", p
 
 /** Upload de arquivo (multipart) -- usado pelos anexos. */
 export const apiUpload = <T>(path: string, form: FormData): Promise<T> =>
-  request<T>("POST", path, form);
+  apiUploadProgress<T>(path, form);
+
+/**
+ * Upload com progresso (0–100). Usa XHR porque o `fetch` não expõe o
+ * progresso de envio; comportamento de erro igual ao `request`.
+ */
+export function apiUploadProgress<T>(
+  path: string,
+  form: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", path);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.min(99, Math.round((event.loaded / event.total) * 100)));
+      }
+    };
+    xhr.onload = () => {
+      let parsed: unknown = null;
+      try {
+        parsed = xhr.responseText.length > 0 ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        parsed = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        if (onProgress) onProgress(100);
+        resolve(parsed as T);
+        return;
+      }
+      const error = (parsed as ApiErrorBody | null)?.error;
+      reject(
+        new ApiError(
+          xhr.status,
+          error ?? {
+            code: "UNKNOWN",
+            message: `Falha no envio (HTTP ${xhr.status}).`,
+          },
+        ),
+      );
+    };
+    xhr.onerror = () => {
+      reject(
+        new ApiError(0, {
+          code: "NETWORK_ERROR",
+          message: "Sem conexão. Verifique a internet e tente de novo.",
+        }),
+      );
+    };
+    xhr.send(form);
+  });
+}
 
 /** Mensagem pronta para o usuário a partir de qualquer erro capturado. */
 export function apiErrorMessage(error: unknown): string {

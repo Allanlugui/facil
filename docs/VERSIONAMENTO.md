@@ -222,3 +222,8 @@ A vigésima oitava entrega foi publicada na versão **0.15.1**, em 30/11/2026:
 **Offline de verdade (patch)**.
 - Precache total no build + tela de erro amigável nas rotas.
 - **Sem mudança de API/banco.** Correção offline: subiu o **patch**.
+
+A vigésima nona entrega foi publicada na versão **0.15.2**, em 01/12/2026:
+**Progresso no upload (patch)**.
+- XHR com percentual + barra nos 5 pontos de envio.
+- **Sem mudança de API/banco.** Melhoria de feedback: subiu o **patch**.

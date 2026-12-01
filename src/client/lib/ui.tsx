@@ -507,6 +507,34 @@ export function Skeleton({ lines = 4, className = "" }: { lines?: number; classN
   );
 }
 
+/**
+ * Barra de progresso de envio (0–100). Usada nos uploads de anexos e fotos;
+ * o valor vem do `apiUploadProgress`. Acessível via `role="progressbar"`.
+ */
+export function ProgressBar({ value, label }: { value: number; label?: string }) {
+  const percent = Math.max(0, Math.min(100, Math.round(value)));
+  return (
+    <div className="space-y-1">
+      <div
+        role="progressbar"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        aria-label={label ?? `Enviando: ${percent}%`}
+        className="h-2 overflow-hidden rounded-full bg-slate-200"
+      >
+        <div
+          className="h-full rounded-full bg-brand-600 transition-[width]"
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+      <p className="text-xs tabular-nums text-slate-500">
+        {label ?? "Enviando"} · {percent}%
+      </p>
+    </div>
+  );
+}
+
 export function ErrorBlock({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
     <Alert tone="red" title="Não foi possível carregar">
