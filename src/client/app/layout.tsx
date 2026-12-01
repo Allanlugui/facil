@@ -16,9 +16,9 @@ import {
   ChevronIcon,
   ClipboardIcon,
   CloseIcon,
-  DashboardIcon,
   GearIcon,
   HelpIcon,
+  HomeIcon,
   LogoutIcon,
   MenuIcon,
   Spinner,
@@ -38,7 +38,7 @@ interface NavItem {
 }
 
 const OPERATION_NAV: NavItem[] = [
-  { to: "/", label: "Painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <DashboardIcon />, end: true },
+  { to: "/", label: "Painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/estoque", label: "Estoque", permission: PERMISSIONS.STOCK_VIEW, icon: <BoxIcon /> },
   { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
   { to: "/inventario", label: "Inventário", permission: PERMISSIONS.INVENTORY_VIEW, icon: <BoxesIcon /> },
@@ -54,7 +54,7 @@ const OPERATION_NAV: NavItem[] = [
  * chamados, material —, sem inventário nem compras na frente.
  */
 const TECH_NAV: NavItem[] = [
-  { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <DashboardIcon />, end: true },
+  { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/chamados", label: "Chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },
   { to: "/ordens", label: "Ordens de serviço", permission: PERMISSIONS.WORKORDERS_VIEW, icon: <WrenchIcon /> },
   { to: "/estoque", label: "Estoque", permission: PERMISSIONS.STOCK_VIEW, icon: <BoxIcon /> },
@@ -65,21 +65,21 @@ const TECH_NAV: NavItem[] = [
 
 /** Menu do solicitante (F-20): só o que ele faz — abrir e acompanhar chamados. */
 const REQUESTER_NAV: NavItem[] = [
-  { to: "/", label: "Início", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <DashboardIcon />, end: true },
+  { to: "/", label: "Início", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/chamados", label: "Meus chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },
   { to: "/ajuda", label: "Suporte", icon: <HelpIcon /> },
 ];
 
 /** Menu do comprador (F-20 fase 2): compras e recebimentos na frente. */
 const BUYER_NAV: NavItem[] = [
-  { to: "/", label: "Início", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <DashboardIcon />, end: true },
+  { to: "/", label: "Início", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/compras", label: "Compras", permission: PERMISSIONS.PURCHASES_VIEW, icon: <CartIcon /> },
   { to: "/ajuda", label: "Suporte", icon: <HelpIcon /> },
 ];
 
 /** Menu do estoque (F-20 fase 2): saldos, consumo e inventário na frente. */
 const STOCK_NAV: NavItem[] = [
-  { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <DashboardIcon />, end: true },
+  { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/estoque", label: "Estoque", permission: PERMISSIONS.STOCK_VIEW, icon: <BoxIcon /> },
   { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
   { to: "/inventario", label: "Inventário", permission: PERMISSIONS.INVENTORY_VIEW, icon: <BoxesIcon /> },
@@ -91,7 +91,7 @@ const STOCK_NAV: NavItem[] = [
 
 /** Menu da limpeza (F-20 fase 2): consumo, inventário (líder) e chamados. */
 const CLEANING_NAV: NavItem[] = [
-  { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <DashboardIcon />, end: true },
+  { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
   { to: "/inventario", label: "Inventário", permission: PERMISSIONS.INVENTORY_VIEW, icon: <BoxesIcon /> },
   { to: "/patrimonio", label: "Patrimônio", permission: PERMISSIONS.ASSETS_VIEW, icon: <TagIcon /> },
@@ -101,7 +101,7 @@ const CLEANING_NAV: NavItem[] = [
 
 /** Menu da recepção (F-20 fase 2 + D-30): chamados do posto e consumo dos itens usados. */
 const RECEPTION_NAV: NavItem[] = [
-  { to: "/", label: "Início", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <DashboardIcon />, end: true },
+  { to: "/", label: "Início", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
   { to: "/patrimonio", label: "Patrimônio", permission: PERMISSIONS.ASSETS_VIEW, icon: <TagIcon /> },
   { to: "/chamados", label: "Chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },

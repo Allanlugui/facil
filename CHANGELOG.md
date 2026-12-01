@@ -3,6 +3,14 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.14.0] — 2026-11-30
+
+**Menu lateral no kit corporate**
+
+- Painel vira home; Estoque pasta; Consumo arquivo; Inventário lista; Patrimônio cadeado; Chamados envelope; Ordens engrenagem; Suporte ajuda; Configurações engrenagem do kit.
+- Customs restantes: gauge (card Estrutura), gráfico, escudo, paleta, clipe, refresh, sair, chevron.
+- Sem mudança de API ou de banco. Reversão: tag `pre-uikit` + `cherry-pick c534e76`.
+
 ## [0.13.2] — 2026-11-30
 
 **Configurações sem duplicação + `/` fora do cache**

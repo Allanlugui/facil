@@ -858,12 +858,18 @@ export const SearchIcon = ({ className }: { className?: string }) =>
 export const HelpIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="12" r="3.5" />
-      <path d="m5.7 5.7 3.5 3.5" />
-      <path d="m14.8 14.8 3.5 3.5" />
-      <path d="m14.8 9.2 3.5-3.5" />
-      <path d="m5.7 18.3 3.5-3.5" />
+      <circle cx="12" cy="12" r="10" />
+      <path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5" />
+      <path d="M12 17h.01" />
+    </>,
+    className,
+  );
+
+export const HomeIcon = ({ className = "size-5" }: { className?: string }) =>
+  icon(
+    <>
+      <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" />
+      <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
     </>,
     className,
   );
@@ -880,9 +886,7 @@ export const DashboardIcon = ({ className = "size-5" }: { className?: string }) 
 export const BoxIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <path d="m21 8-9-5-9 5v8l9 5 9-5Z" />
-      <path d="m3 8 9 5 9-5" />
-      <path d="M12 13v8" />
+      <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h16z" />
     </>,
     className,
   );
@@ -890,12 +894,8 @@ export const BoxIcon = ({ className = "size-5" }: { className?: string }) =>
 export const TagIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <path d="M3 21h18" />
-      <path d="M6 21v-8" />
-      <path d="M10 21v-8" />
-      <path d="M14 21v-8" />
-      <path d="M18 21v-8" />
-      <path d="m12 3 9 5H3Z" />
+      <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
     </>,
     className,
   );
@@ -924,10 +924,8 @@ export const ChevronIcon = ({ className = "size-4" }: { className?: string }) =>
 export const ClipboardIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
-      <path d="M8 7h8" />
-      <path d="M8 11h8" />
-      <path d="M8 15h5" />
+      <path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" />
+      <path d="M14 2v5a1 1 0 0 0 1 1h5" />
     </>,
     className,
   );
@@ -935,10 +933,8 @@ export const ClipboardIcon = ({ className = "size-5" }: { className?: string }) 
 export const TicketIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-      <path d="M13 5v2" />
-      <path d="M13 11v2" />
-      <path d="M13 17v2" />
+      <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+      <rect x="2" y="4" width="20" height="16" rx="2" />
     </>,
     className,
   );
@@ -946,7 +942,8 @@ export const TicketIcon = ({ className = "size-5" }: { className?: string }) =>
 export const WrenchIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76Z" />
+      <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+      <circle cx="12" cy="12" r="3" />
     </>,
     className,
   );
@@ -995,15 +992,8 @@ export const ShieldIcon = ({ className = "size-5" }: { className?: string }) =>
 export const GearIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <path d="M21 4h-7" />
-      <path d="M10 4H3" />
-      <path d="M21 12h-9" />
-      <path d="M8 12H3" />
-      <path d="M21 20h-5" />
-      <path d="M12 20H3" />
-      <path d="M14 2v4" />
-      <path d="M8 10v4" />
-      <path d="M16 18v4" />
+      <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" />
+      <circle cx="12" cy="12" r="3" />
     </>,
     className,
   );
@@ -1020,9 +1010,12 @@ export const BellIcon = ({ className }: { className?: string }) =>
 export const BoxesIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
     <>
-      <rect x="8" y="2" width="8" height="4" rx="1" />
-      <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-      <path d="m9 14 2 2 4-4" />
+      <path d="M3 5h.01" />
+      <path d="M3 12h.01" />
+      <path d="M3 19h.01" />
+      <path d="M8 5h13" />
+      <path d="M8 12h13" />
+      <path d="M8 19h13" />
     </>,
     className,
   );
