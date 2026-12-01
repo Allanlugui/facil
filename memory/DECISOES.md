@@ -1226,6 +1226,21 @@
   tree `01df903c…`, Worker `b1f08557`, produção em 0.12.2). Sem mudança de
   API/banco.
 
+## D-71 — Configurações: sem abas, sem "Voltar ao painel" (30/11/2026) — VALIDADO
+
+- **Contexto:** relato do titular — a barra de abas (Visão geral, Aparência,
+  Geral...) duplicava os cards da visão geral, e o "Voltar ao painel" no
+  cabeçalho era redundante com o menu lateral.
+- **Decisão:** abas removidas (navegação só pelos cards; URLs das seções
+  intactas; cada seção mantém "Voltar às configurações"); `backTo="/"` removido
+  do `PageHeader` de Configurações. Commit isolado `c534e76` (só `settings.tsx`,
+  arquivo intocado pelo kit) para reaplicação sobre a 0.12.2 se o kit for
+  revertido (`git checkout pre-uikit` + `cherry-pick c534e76`).
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**,
+  `verify` OK, release **0.13.2** publicada (release commit `1f4f3cd`, tag
+  `v0.13.2`, tree `6559e93d…`, Worker `d65b1a9f`, produção em 0.13.2).
+  Sem mudança de API/banco.
+
 ## D-70 — Kit corporate aplicado: ícones + tokens + skeleton (30/11/2026) — VALIDADO
 
 - **Contexto:** pedido do titular — aplicar o ui-kit próprio (`D:\DEV\Opencode\ui-kit`,

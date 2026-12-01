@@ -508,3 +508,12 @@
   OK, release **0.13.1** publicada (commit `8018737`, tag `v0.13.1`, Worker
   `f83931c8`); headers conferidos em produção (`no-store` nos 3; `/` ainda em
   `max-age=0` — ver pendência acima).
+
+## P-29b — `/` servia o shell com cache (complemento, RESOLVIDO em 30/11/2026) — VALIDADO
+
+- **Causa:** a regra `/index.html` não casava no path `/` (o SPA serve o shell
+  na raiz). Medido: `/` com `max-age=0` enquanto os demais já estavam `no-store`.
+- **Correção (release 0.13.2):** regra `/` com `no-store` no `_headers`.
+- **Validação:** headers conferidos em produção (`no-store` nos 5: `/`,
+  `/index.html`, `/build-info.json`, `/manifest.webmanifest`, `/theme-boot.js`);
+  release **0.13.2** (commit `1f4f3cd`, tag `v0.13.2`, Worker `d65b1a9f`).
