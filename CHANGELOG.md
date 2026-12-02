@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.15.5] — 2026-12-01
+
+**Logo ocupando todo o cabeçalho do menu**
+
+- A marca completa passou de 104×32 para 196×67: ocupa a largura entre o respiro esquerdo e o botão de recolher (12 + 196 + 8 + 28 + 12 = 256px).
+- Cabeçalho fixo em 88px nas duas larguras — o menu não pula ao recolher; a gaveta mobile usa a mesma marca grande.
+- Símbolo recolhido continua 32×32; a troca animada da 0.15.4 não mudou.
+- Sem mudança de API ou de banco.
+
 ## [0.15.4] — 2026-12-01
 
 **Logo do menu: marca completa ↔ símbolo, com motion**

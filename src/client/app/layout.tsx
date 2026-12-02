@@ -261,7 +261,7 @@ export function AppShell() {
     <div className="flex h-full overflow-hidden bg-slate-50">
       {/* Menu lateral fixo a partir de lg — colapsável */}
       <aside className={sidebarClasses}>
-        <div className="flex items-center justify-between px-3 py-2">
+        <div className="facil-sidebar-head">
           <Brand collapsed={sidebarCollapsed} />
           <button
             type="button"
@@ -310,7 +310,7 @@ export function AppShell() {
             onClick={closeSidebar}
           />
           <div className="facil-drawer-in absolute inset-y-0 left-0 flex w-72 max-w-[85%] flex-col bg-surface shadow-xl">
-            <div className="flex items-center justify-between pr-2">
+            <div className="flex items-center justify-between gap-1 py-2.5 pl-4 pr-2">
               <Brand />
               <button
                 type="button"
@@ -427,7 +427,7 @@ function Brand({ collapsed = false }: { collapsed?: boolean }) {
   return (
     <Link
       to="/"
-      className={`flex items-center justify-start px-4 py-4 brand-link${collapsed ? " is-collapsed" : ""}`}
+      className={`flex items-center justify-start brand-link${collapsed ? " is-collapsed" : ""}`}
       aria-label="Facil - Página inicial"
       title="Facil"
     >

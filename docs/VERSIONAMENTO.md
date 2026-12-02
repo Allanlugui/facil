@@ -238,3 +238,8 @@ A trigésima primeira entrega foi publicada na versão **0.15.4**, em 01/12/2026
 - Símbolo próprio (claro/escuro) para o menu recolhido; marca completa no aberto.
 - Troca sincronizada com a coreografia da barra; drawer mobile intacto.
 - **Sem mudança de API/banco.** Ajuste de interface: subiu o **patch**.
+
+A trigésima segunda entrega foi publicada na versão **0.15.5**, em 01/12/2026:
+**Marca em toda a largura do cabeçalho (patch)**.
+- Logo completa de 104×32 para 196×67; cabeçalho fixo em 88px; gaveta mobile com a mesma marca.
+- **Sem mudança de API/banco.** Ajuste de interface: subiu o **patch**.
