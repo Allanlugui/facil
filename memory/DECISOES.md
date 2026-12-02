@@ -1329,3 +1329,21 @@
   `verify` OK, release **0.15.3** publicada (commit `a3d651e`, tag `v0.15.3`,
   tree `6ac7b8c8…`, Worker `5b60c9b9`, produção em 0.15.3). Sem mudança de
   API/banco.
+
+## D-77 — Logo do menu: marca ↔ símbolo e cabeçalho preenchido (01/12/2026) — VALIDADO
+
+- **Contexto:** o titular pediu a marca completa no menu aberto e um símbolo no
+  recolhido; depois apontou o espaço vazio à direita da marca no cabeçalho.
+- **Decisão:** dois recortes quadrados da própria marca (`logo-mark.webp` claro e
+  `logo-mark-dark.webp` escuro) em vez de recortar o logo horizontal por CSS;
+  `Brand` recebe `collapsed`. O slot mede **196×67** aberto (12 + 196 + 8 + 28 +
+  12 = 256px) e **32×32** recolhido; cabeçalho fixo em **88px** para o menu não
+  pular; gaveta mobile usa a mesma marca grande. A troca segue a coreografia da
+  barra (150ms labels → 350ms barra → 500ms símbolo) e `prefers-reduced-motion`
+  zera os delays.
+- **Evidência:** typecheck + lint + check:api 69×178 + build verdes; **204/204**;
+  assinatura de 224 arquivos, tree `fd54bb5c…`, `verify` OK. Releases **0.15.4**
+  (commit `6aa9d80`, tag `v0.15.4`, Worker `2369d17e`) e **0.15.5** (commit
+  `71d9a9d`, tag `v0.15.5`, Worker `bd2171c9`), produção em 0.15.5 confirmada
+  em `/build-info.json`. Validação Playwright em 1280×800 e 390×844, temas claro
+  e Noturno, sem overflow no cabeçalho. Sem mudança de API/banco.
