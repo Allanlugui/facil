@@ -37,6 +37,7 @@ ou apagado.
 | `marca.png` (2048×2048) | `favicon.png` (64 px) e `apple-touch-icon.png` (180 px) | Recorte do símbolo **da variante invertida**, sobre fundo `#252525` (a versão transparente some em aba clara). Ver D-38. |
 | `capa.jpg` (2752×1536) | `cover.webp` (1920 px) e `cover-mobile.webp` | Pré-corte em faixa com a marca centralizada, para o `object-fit: cover` não cortar o logo em telas largas; a bolinha laranja embutida na arte foi removida por preenchimento do fundo local. Ver D-38. |
 | `login-fundo.jpg` (2752×1536) | `login-bg.webp` (1920 px) | Conversão para WebP. |
+| `logo.webp` / `logo-dark.webp` (processados) | `logo-mark.webp` e `logo-mark-dark.webp` (240×240) | Recorte quadrado do círculo "Corp" no início de cada variante, com transparência preservada. É o símbolo do menu lateral recolhido (0.15.4). |
 | `splash.png` (1536×2752) | — (não usado) | A tela de abertura passou a ser **HTML** (logo + spinner + "Carregando...", com `prefers-reduced-motion`), porque a arte vertical trazia a bolinha embutida. Ver D-38. |
 
 Observação: `logo-escuro.png` **não é mais usado** — o logo do tema escuro é a variante invertida

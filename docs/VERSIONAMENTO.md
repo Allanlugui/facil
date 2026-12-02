@@ -232,3 +232,9 @@ A trigésima entrega foi publicada na versão **0.15.3**, em 01/12/2026:
 **Skeleton em tudo (patch)**.
 - `LoadingBlock` com shimmer; spinner só em botões.
 - **Sem mudança de API/banco.** Padronização visual: subiu o **patch**.
+
+A trigésima primeira entrega foi publicada na versão **0.15.4**, em 01/12/2026:
+**Logo do menu com motion (patch)**.
+- Símbolo próprio (claro/escuro) para o menu recolhido; marca completa no aberto.
+- Troca sincronizada com a coreografia da barra; drawer mobile intacto.
+- **Sem mudança de API/banco.** Ajuste de interface: subiu o **patch**.

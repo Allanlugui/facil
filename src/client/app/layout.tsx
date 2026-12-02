@@ -5,7 +5,7 @@ import type { Paginated } from "@shared/types";
 import { apiGet, apiPost, apiDelete, apiErrorMessage } from "../lib/api";
 import { formatRelative } from "../lib/format";
 import { useSession } from "../lib/session";
-import { Logo, useDarkSurface } from "../lib/brand";
+import { Logo, LogoMark, useDarkSurface } from "../lib/brand";
 import { useAppVersion } from "../lib/version";
 import {
   BellIcon,
@@ -262,7 +262,7 @@ export function AppShell() {
       {/* Menu lateral fixo a partir de lg — colapsável */}
       <aside className={sidebarClasses}>
         <div className="flex items-center justify-between px-3 py-2">
-          <Brand />
+          <Brand collapsed={sidebarCollapsed} />
           <button
             type="button"
             onClick={() => setSidebarCollapsed((prev) => !prev)}
@@ -422,12 +422,18 @@ export function AppShell() {
   );
 }
 
-function Brand() {
+function Brand({ collapsed = false }: { collapsed?: boolean }) {
   const dark = useDarkSurface();
   return (
-    <Link to="/" className="flex items-center justify-start px-4 py-4 brand-link" aria-label="Facil - Página inicial" title="Facil">
-      <span className="brand-logo flex-shrink-0" aria-hidden="true">
-        <Logo dark={dark} className="h-8 w-auto max-w-full object-contain object-left" />
+    <Link
+      to="/"
+      className={`flex items-center justify-start px-4 py-4 brand-link${collapsed ? " is-collapsed" : ""}`}
+      aria-label="Facil - Página inicial"
+      title="Facil"
+    >
+      <span className="brand-swap" aria-hidden="true">
+        <Logo dark={dark} className="brand-logo-full" />
+        <LogoMark dark={dark} className="brand-logo-mark" />
       </span>
     </Link>
   );

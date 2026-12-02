@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.15.3",
+    "version": "0.15.4",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-11-30T23:34:52-03:00",
-    "treeHash": "6ac7b8c832eb31fb515a98e955026b172e488adebd941c9cdf3388512f11925c",
-    "fileCount": 222
+    "signedAt": "2026-12-01T21:21:54-03:00",
+    "treeHash": "9994c826edccbb49ebad121854f5f077b62dbe8c31eef41a97b80e4d26a9f664",
+    "fileCount": 224
   },
-  "signature": "Ruloeg/h7EtWdmhWTXU0QVJMSJZ3ukbVzJhaB1vm3YB0i5ozbg6dl6D/4VCvhN9ZEv4WngFbdecfgLGI+kNVCg==",
+  "signature": "9Mo0/t8+JWud481YkX3D/1+xfmlmtgZ2XRSD58XG3lrXI8FSyktw05UrMGKqFbtSOg/X5VpQDIh/iaAGQxljDg==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "6276d087d2104b64836a9257a03b3c1ca385be508375d8e82928ed89c2cbeb50",
-      "bytes": 44520
+      "sha256": "2aa2db8f88d0754c7a5c45b5d29e53975d69f621c07ffcbf01eaf31a0fabf3be",
+      "bytes": 45099
     },
     {
       "path": "LICENSE",
@@ -59,13 +59,13 @@
     },
     {
       "path": "README.md",
-      "sha256": "ed56a02cb39abd81e630f7f96a3710a373c807cfa84c17092206e48c4707c476",
-      "bytes": 20265
+      "sha256": "76d9577eaf479c8ac4ec6be735ab0dab3c32a0e9239da65176409cd7be0e3c03",
+      "bytes": 20328
     },
     {
       "path": "branding/README.md",
-      "sha256": "9839ead3700ad39e4ae6636cd36213e6c50f2f28d53de4a78c1cba38254782c1",
-      "bytes": 3785
+      "sha256": "7b3f90d722b70007cc8a2aa25ea72a7334b6e20ea97c7b0c69b9931d45068940",
+      "bytes": 4036
     },
     {
       "path": "branding/capa.jpg",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "10149ea7048d701d0fd4d26f0ecc3e08008ad670c5ab17e4f92b35d6ec4d01bf",
-      "bytes": 14939
+      "sha256": "b3cecca50c38043eec89c3b112dd5c3ec132add7f428594bf726c0a49125f1c2",
+      "bytes": 15288
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -309,12 +309,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "c1aa50b13e34d2deb8b54889adbde8ee01f3845e571b11baf88e4323d37c800f",
+      "sha256": "7d177b5c9585e428e54bc4e82f4420a0bc0a4170b77705e0e52b8a240c79b51f",
       "bytes": 193388
     },
     {
       "path": "package.json",
-      "sha256": "5f3311adb50177136e557129820be7ec417caad2bcbb230695a1dc33b20c946e",
+      "sha256": "28f08a0bbaeb7a9a375a91150ea45ba811b228fef5ff2cbe6a8b6d8c9c44aad3",
       "bytes": 1901
     },
     {
@@ -364,8 +364,8 @@
     },
     {
       "path": "src/client/app/layout.tsx",
-      "sha256": "7c25e45474e6f51803ba9d8786b8fa31e754b7512ed29174d599537b5b431d9e",
-      "bytes": 25279
+      "sha256": "8743fe94d68b20b534cd0a60e5be4113c6f8c83310fe946d24c843dae6f35fce",
+      "bytes": 25444
     },
     {
       "path": "src/client/app/router.tsx",
@@ -389,8 +389,8 @@
     },
     {
       "path": "src/client/lib/brand.tsx",
-      "sha256": "94b5464eb37850da2694487948a1d1ed621dbee216316847b265e0d0cb7f48bb",
-      "bytes": 1229
+      "sha256": "809860ce120bd79e0ffce93cebd21e88200adcf10945b99567edc1b63fffc86c",
+      "bytes": 1858
     },
     {
       "path": "src/client/lib/camera.tsx",
@@ -648,6 +648,16 @@
       "bytes": 12164
     },
     {
+      "path": "src/client/public/branding/logo-mark-dark.webp",
+      "sha256": "b7ec56c43c7b955ccc4f8d34262ee1a4f3dc586f1e3df7f72abeeaa12f4cbd23",
+      "bytes": 4840
+    },
+    {
+      "path": "src/client/public/branding/logo-mark.webp",
+      "sha256": "9312959a342e5f9d87ca23336cc3ff382e5e4a45b40682e67b081377058678b9",
+      "bytes": 4834
+    },
+    {
       "path": "src/client/public/branding/logo.webp",
       "sha256": "7d54e275d060947182bb154bd71d79307366d2a02741ee3c0e0c37089915dfa6",
       "bytes": 11738
@@ -669,8 +679,8 @@
     },
     {
       "path": "src/client/styles.css",
-      "sha256": "8c4d1980104e3b4001a7755df7dd3d885024f1d54e6ecd7d9c9220474a668dc1",
-      "bytes": 24315
+      "sha256": "a71ac33ccf8d000d029baddfaadcef4470ed875c47288b10aa426b1d262cea1d",
+      "bytes": 25060
     },
     {
       "path": "src/shared/assets.ts",

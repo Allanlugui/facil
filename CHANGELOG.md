@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.15.4] — 2026-12-01
+
+**Logo do menu: marca completa ↔ símbolo, com motion**
+
+- Símbolo quadrado próprio (`logo-mark.webp` claro / `logo-mark-dark.webp` escuro), recortado da marca oficial — em vez de recortar o logo horizontal por CSS.
+- Menu aberto mostra a marca completa; recolhido mostra o símbolo. A troca acompanha a coreografia da barra: some com os labels (150 ms), a barra fecha (350 ms) e o símbolo entra a 500 ms, como os ícones.
+- Drawer mobile sempre com a marca completa; `prefers-reduced-motion` troca na hora.
+- Sem mudança de API ou de banco.
+
 ## [0.15.3] — 2026-12-01
 
 **Skeleton em tudo**
