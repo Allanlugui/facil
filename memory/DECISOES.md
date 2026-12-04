@@ -1366,4 +1366,5 @@
   assinatura de 224 arquivos, tree `e62da63a…`, `verify` OK; release **0.15.6**
   (commit `b9f5339`, tag `v0.15.6`, Worker `71a20990`), produção em 0.15.6
   confirmada em `/build-info.json` e `Permissions-Policy: camera=(self)` no
-  HTML e na API. Sem mudança de API/banco.
+  HTML e na API. Confirmado em aparelho real pelo titular (03/12/2026). Sem
+  mudança de API/banco.
