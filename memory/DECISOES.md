@@ -1347,3 +1347,23 @@
   `71d9a9d`, tag `v0.15.5`, Worker `bd2171c9`), produção em 0.15.5 confirmada
   em `/build-info.json`. Validação Playwright em 1280×800 e 390×844, temas claro
   e Noturno, sem overflow no cabeçalho. Sem mudança de API/banco.
+
+## D-78 — Câmera da execução liberada (03/12/2026) — VALIDADO
+
+- **Contexto:** as fotos antes/durante/depois da OS existiam no checklist, mas o
+  app nunca pedia a câmera — a permissão chegava negada por padrão.
+- **Causa raiz:** `Permissions-Policy: camera=()` no Worker (`src/worker/index.ts`)
+  e nos `_headers` bloqueava `getUserMedia` para qualquer origem, inclusive a
+  própria; o navegador nem exibia o prompt.
+- **Decisão:** `camera=(self)` nas duas camadas (microfone e localização seguem
+  bloqueados) + cobertura no teste de segurança. O diálogo `CameraCaptureDialog`
+  continua pedindo a câmera ao abrir e agora orienta: permissão negada (cadeado
+  na barra de endereço), câmera em uso (`NotReadableError`) e HTTP simples
+  (captura exige HTTPS).
+- **Evidência:** fluxo completo validado no Playwright local (abrir diálogo →
+  capturar JPEG → upload → anexo na etapa) e estados concedido/negado em
+  390×844; typecheck + lint + check:api 69×178 + build verdes; **204/204**;
+  assinatura de 224 arquivos, tree `e62da63a…`, `verify` OK; release **0.15.6**
+  (commit `b9f5339`, tag `v0.15.6`, Worker `71a20990`), produção em 0.15.6
+  confirmada em `/build-info.json` e `Permissions-Policy: camera=(self)` no
+  HTML e na API. Sem mudança de API/banco.
