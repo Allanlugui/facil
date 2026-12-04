@@ -44,7 +44,7 @@ export function CameraCaptureDialog({
 
     if (!navigator.mediaDevices?.getUserMedia) {
       setError(
-        "Este navegador não oferece câmera para captura no aplicativo. Abra a ordem em um celular ou em um navegador atualizado.",
+        "A captura exige uma conexão segura (HTTPS) e um navegador atualizado. Abra o sistema pelo endereço oficial — em HTTP simples a câmera não é liberada pelo navegador.",
       );
       return;
     }
@@ -75,10 +75,12 @@ export function CameraCaptureDialog({
         const name = cause instanceof Error ? cause.name : "";
         setError(
           name === "NotAllowedError" || name === "SecurityError"
-            ? "Permissão de câmera negada. Autorize o acesso à câmera nas configurações do navegador para registrar a foto da execução."
+            ? "Permissão de câmera negada. Toque no ícone de cadeado (ou de câmera) na barra de endereço, libere a câmera para este site e toque em “Tirar foto” novamente."
             : name === "NotFoundError" || name === "OverconstrainedError"
               ? "Nenhuma câmera disponível neste aparelho — registre a foto pelo celular."
-              : "Não foi possível abrir a câmera neste aparelho.",
+              : name === "NotReadableError" || name === "TrackStartError"
+                ? "A câmera está em uso por outro aplicativo. Feche-o e tente novamente."
+                : "Não foi possível abrir a câmera neste aparelho.",
         );
       });
 

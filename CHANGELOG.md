@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.15.6] — 2026-12-03
+
+**Câmera da execução liberada**
+
+- Causa raiz: o cabeçalho `Permissions-Policy: camera=()` bloqueava a câmera para qualquer origem — o navegador nem chegava a pedir permissão. Agora `camera=(self)` no Worker e nos `_headers`; microfone e localização continuam bloqueados.
+- O diálogo “Tirar foto” pede a câmera ao abrir (`getUserMedia`), captura o quadro em JPEG e anexa à etapa do checklist (antes/durante/depois).
+- Permissão negada ou contexto inseguro (HTTP) agora geram orientação clara no diálogo, em vez de falha silenciosa.
+- Teste de segurança cobre o novo `Permissions-Policy`. Sem mudança de banco.
+
 ## [0.15.5] — 2026-12-01
 
 **Logo ocupando todo o cabeçalho do menu**

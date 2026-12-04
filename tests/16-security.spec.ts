@@ -28,6 +28,13 @@ describe("16: segurança HTTP", () => {
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     expect(response.headers.get("strict-transport-security")).toContain("max-age=31536000");
     expect(response.headers.get("cache-control")).toBe("no-store");
+    // A captura de foto da execução usa getUserMedia: a política precisa
+    // liberar a câmera para a própria origem (0.15.6), sem abrir microfone
+    // nem localização.
+    const permissions = response.headers.get("permissions-policy") ?? "";
+    expect(permissions).toContain("camera=(self)");
+    expect(permissions).toContain("microphone=()");
+    expect(permissions).toContain("geolocation=()");
   });
 
   it("bloqueia escrita com Origin de outro host e aceita o mesmo host", async () => {

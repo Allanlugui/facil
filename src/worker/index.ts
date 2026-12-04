@@ -74,7 +74,7 @@ app.use("*", async (c, next) => {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("X-Frame-Options", "DENY");
   c.header("Referrer-Policy", "no-referrer");
-  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  c.header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()");
   c.header("Cross-Origin-Opener-Policy", "same-origin");
   c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   c.header("X-Request-Id", c.get("requestId"));

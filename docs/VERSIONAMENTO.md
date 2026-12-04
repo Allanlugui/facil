@@ -239,6 +239,12 @@ A trigésima primeira entrega foi publicada na versão **0.15.4**, em 01/12/2026
 - Troca sincronizada com a coreografia da barra; drawer mobile intacto.
 - **Sem mudança de API/banco.** Ajuste de interface: subiu o **patch**.
 
+A trigésima terceira entrega foi publicada na versão **0.15.6**, em 03/12/2026:
+**Câmera da execução (patch)**.
+- `Permissions-Policy: camera=(self)` libera a captura na própria origem; microfone e localização seguem bloqueados.
+- Diálogo pede a câmera ao abrir, captura em JPEG e anexa à etapa; mensagens claras para permissão negada ou HTTP.
+- **Sem mudança de API/banco.** Correção de comportamento: subiu o **patch**.
+
 A trigésima segunda entrega foi publicada na versão **0.15.5**, em 01/12/2026:
 **Marca em toda a largura do cabeçalho (patch)**.
 - Logo completa de 104×32 para 196×67; cabeçalho fixo em 88px; gaveta mobile com a mesma marca.
