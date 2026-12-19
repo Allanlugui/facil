@@ -33,8 +33,10 @@ import {
   Field,
   Input,
   LoadingBlock,
+  OverflowMenu,
   PageHeader,
   Pagination,
+  PlusIcon,
   ProgressBar,
   SearchInput,
   Select,
@@ -571,6 +573,22 @@ export function TicketDetailPage() {
   const { ticket, comments, materials, workOrders, workOrderEvents, history } = state.data;
   const active = !["resolved", "closed", "cancelled", "converted"].includes(ticket.status);
   const canOpenOrders = can(PERMISSIONS.WORKORDERS_VIEW);
+  // Cabeçalho limpo (0.16.1): ação principal + secundária contextuais e o
+  // restante no menu ⋮. Atribuir mora na ficha; material, na própria seção.
+  const showGenerate =
+    can(PERMISSIONS.WORKORDERS_CREATE) && active && !ticket.workOrderId;
+  const showResolve = can(PERMISSIONS.TICKETS_RESOLVE) && active;
+  const overflowItems = [
+    ...(can(PERMISSIONS.TICKETS_CANCEL) && active
+      ? [
+          {
+            label: "Cancelar chamado",
+            danger: true,
+            onClick: () => setCancelling(true),
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div>
@@ -596,29 +614,18 @@ export function TicketDetailPage() {
         backLabel="Voltar aos chamados"
         actions={
           <>
-            {can(PERMISSIONS.TICKETS_ASSIGN) && active ? (
-              <Button variant="secondary" onClick={() => setAssigning(true)}>
-                {ticket.assigneeId ? "Alterar responsável" : "Atribuir"}
+            {showGenerate ? (
+              <Button onClick={() => setConverting(true)}>Gerar ordem de serviço</Button>
+            ) : null}
+            {showResolve ? (
+              <Button
+                variant={showGenerate ? "secondary" : "primary"}
+                onClick={() => setResolving(true)}
+              >
+                Resolver
               </Button>
             ) : null}
-            {can(PERMISSIONS.WORKORDERS_CREATE) && active && !ticket.workOrderId ? (
-              <Button variant="secondary" onClick={() => setConverting(true)}>
-                Gerar ordem de serviço
-              </Button>
-            ) : null}
-            {can(PERMISSIONS.WORKORDERS_MATERIAL) && active && !ticket.workOrderId ? (
-              <Button variant="secondary" onClick={() => setUsingMaterial(true)}>
-                Registrar material
-              </Button>
-            ) : null}
-            {can(PERMISSIONS.TICKETS_RESOLVE) && active ? (
-              <Button onClick={() => setResolving(true)}>Resolver</Button>
-            ) : null}
-            {can(PERMISSIONS.TICKETS_CANCEL) && active ? (
-              <Button variant="danger" onClick={() => setCancelling(true)}>
-                Cancelar
-              </Button>
-            ) : null}
+            <OverflowMenu items={overflowItems} label="Mais ações do chamado" />
           </>
         }
       />
@@ -675,7 +682,21 @@ export function TicketDetailPage() {
             </ul>
           </Card>
 
-          <Card title={`Material utilizado (${materials.length})`}>
+          <Card
+            title={`Material utilizado (${materials.length})`}
+            actions={
+              can(PERMISSIONS.WORKORDERS_MATERIAL) && active && !ticket.workOrderId ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<PlusIcon className="size-3.5" />}
+                  onClick={() => setUsingMaterial(true)}
+                >
+                  Adicionar
+                </Button>
+              ) : null
+            }
+          >
             {materials.length === 0 ? (
               <p className="text-sm text-slate-500">
                 Nenhum material registrado. O consumo de material gera movimentação de estoque vinculada.
@@ -708,7 +729,17 @@ export function TicketDetailPage() {
           <Card title="Ficha do chamado">
             <dl className="space-y-3 text-sm">
               <InfoRow label="Solicitante" value={ticket.requesterName} />
-              <InfoRow label="Responsável" value={ticket.assigneeName ?? "Sem responsável"} />
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Responsável</dt>
+                <dd className="mt-0.5 flex items-center justify-between gap-2 text-slate-800">
+                  <span className="min-w-0 truncate">{ticket.assigneeName ?? "Sem responsável"}</span>
+                  {can(PERMISSIONS.TICKETS_ASSIGN) && active ? (
+                    <Button variant="ghost" size="sm" onClick={() => setAssigning(true)}>
+                      {ticket.assigneeId ? "Alterar" : "Atribuir"}
+                    </Button>
+                  ) : null}
+                </dd>
+              </div>
               <InfoRow label="Local" value={ticket.locationDeleted ? entityName(ticket.locationName, true) : ticket.locationPath ?? ticket.locationName ?? "-"} />
               <InfoRow label="Aberto em" value={formatDateTime(ticket.createdAt)} />
               <InfoRow label="Atualizado em" value={formatDateTime(ticket.updatedAt)} />

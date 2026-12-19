@@ -38,8 +38,10 @@ import {
   Field,
   Input,
   LoadingBlock,
+  OverflowMenu,
   PageHeader,
   Pagination,
+  PlusIcon,
   ProgressBar,
   SearchInput,
   Select,
@@ -192,7 +194,21 @@ export function WorkOrdersPage() {
           </p>
           <p className="truncate text-xs text-slate-500">
             {row.locationDeleted ? entityName(row.locationName, true) : row.locationPath ?? row.locationName ?? "Sem local"}
-            {row.ticketCode ? ` · chamado ${row.ticketCode}` : ""}
+            {row.ticketCode && row.ticketId ? (
+              <>
+                {" · "}
+                <Link
+                  to={`/chamados/${row.ticketId}`}
+                  onClick={(event) => event.stopPropagation()}
+                  className="font-medium text-brand-700 hover:underline"
+                  aria-label={`Abrir chamado ${row.ticketCode}`}
+                >
+                  chamado {row.ticketCode}
+                </Link>
+              </>
+            ) : row.ticketCode ? (
+              ` · chamado ${row.ticketCode}`
+            ) : null}
           </p>
         </div>
       ),
@@ -566,6 +582,7 @@ export function WorkOrderDetailPage() {
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
   const [usingMaterial, setUsingMaterial] = useState(false);
   const [closing, setClosing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -589,6 +606,48 @@ export function WorkOrderDetailPage() {
   // F-10: a árvore pai/filha é informação de gestão (mesmo critério do painel).
   const isManagerView = user?.roleCode === "facilities_manager" || user?.roleCode === "admin";
 
+  // Cabeçalho limpo e contextual (0.16.1): ação principal conforme a situação
+  // (iniciar/concluir/retomar), secundária Pausar quando em andamento, e o
+  // restante no menu ⋮. Responsável mora na ficha; material, na seção.
+  const canExecuteNow = can(PERMISSIONS.WORKORDERS_EXECUTE) && active;
+  const canClose = can(PERMISSIONS.WORKORDERS_CLOSE) && active;
+  const showStart = canExecuteNow && (workOrder.status === "open" || workOrder.status === "planned");
+  const showPause = canExecuteNow && workOrder.status === "in_progress";
+  const showResume = canExecuteNow && workOrder.status === "waiting_material";
+  const showClosePrimary = canClose && workOrder.status === "in_progress";
+  const quickStatus = async (status: WorkOrderStatus, message: string) => {
+    setStatusBusy(true);
+    try {
+      await apiPost(`/api/workorders/${id}/status`, { status });
+      toast.success(message);
+      state.reload();
+    } catch (error) {
+      toast.error(apiErrorMessage(error));
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+  const overflowItems = [
+    ...(canExecuteNow
+      ? [{ label: "Editar OS", onClick: () => setEditing(true) }]
+      : []),
+    ...(canExecuteNow && transitions.length > 0
+      ? [{ label: "Mudar situação...", onClick: () => setChangingStatus(true) }]
+      : []),
+    ...(canClose && !showClosePrimary
+      ? [{ label: "Concluir OS", onClick: () => setClosing(true) }]
+      : []),
+    ...(can(PERMISSIONS.WORKORDERS_CANCEL) && active
+      ? [
+          {
+            label: "Cancelar OS",
+            danger: true,
+            onClick: () => setCancelling(true),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div>
       <PageHeader
@@ -609,34 +668,29 @@ export function WorkOrderDetailPage() {
         backLabel="Voltar às ordens"
         actions={
           <>
-            {can(PERMISSIONS.WORKORDERS_EXECUTE) && active ? (
-              <>
-                <Button variant="secondary" onClick={() => setAssigning(true)}>
-                  {workOrder.assigneeId ? "Trocar responsável" : "Atribuir"}
-                </Button>
-                <Button variant="secondary" onClick={() => setEditing(true)}>
-                  Editar
-                </Button>
-                {transitions.length > 0 ? (
-                  <Button variant="secondary" onClick={() => setChangingStatus(true)}>
-                    Mudar situação
-                  </Button>
-                ) : null}
-              </>
-            ) : null}
-            {can(PERMISSIONS.WORKORDERS_MATERIAL) && active ? (
-              <Button variant="secondary" onClick={() => setUsingMaterial(true)}>
-                Registrar material
+            {showStart ? (
+              <Button loading={statusBusy} onClick={() => void quickStatus("in_progress", "Ordem iniciada.")}>
+                Iniciar OS
               </Button>
             ) : null}
-            {can(PERMISSIONS.WORKORDERS_CLOSE) && active ? (
-              <Button onClick={() => setClosing(true)}>Concluir</Button>
-            ) : null}
-            {can(PERMISSIONS.WORKORDERS_CANCEL) && active ? (
-              <Button variant="danger" onClick={() => setCancelling(true)}>
-                Cancelar
+            {showResume ? (
+              <Button loading={statusBusy} onClick={() => void quickStatus("in_progress", "Execução retomada.")}>
+                Retomar execução
               </Button>
             ) : null}
+            {showClosePrimary ? (
+              <Button onClick={() => setClosing(true)}>Concluir OS</Button>
+            ) : null}
+            {showPause ? (
+              <Button
+                variant="secondary"
+                loading={statusBusy}
+                onClick={() => void quickStatus("waiting_material", "Ordem pausada.")}
+              >
+                Pausar
+              </Button>
+            ) : null}
+            <OverflowMenu items={overflowItems} label="Mais ações da ordem" />
           </>
         }
       />
@@ -661,7 +715,21 @@ export function WorkOrderDetailPage() {
             ) : null}
           </Card>
 
-          <Card title={`Material utilizado (${materials.length})`}>
+          <Card
+            title={`Material utilizado (${materials.length})`}
+            actions={
+              can(PERMISSIONS.WORKORDERS_MATERIAL) && active ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  icon={<PlusIcon className="size-3.5" />}
+                  onClick={() => setUsingMaterial(true)}
+                >
+                  Adicionar
+                </Button>
+              ) : null
+            }
+          >
             {materials.length === 0 ? (
               <p className="text-sm text-slate-500">
                 Nenhum material registrado. O consumo gera movimentação de estoque vinculada a ordem.
@@ -721,7 +789,34 @@ export function WorkOrderDetailPage() {
         <div className="space-y-5">
           <Card title="Ficha da ordem">
             <dl className="space-y-3 text-sm">
-              <InfoRow label="Responsável" value={workOrder.assigneeName ?? "Sem responsável"} />
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">Responsável</dt>
+                <dd className="mt-0.5 flex items-center justify-between gap-2 text-slate-800">
+                  <span className="min-w-0 truncate">{workOrder.assigneeName ?? "Sem responsável"}</span>
+                  {canExecuteNow ? (
+                    <Button variant="ghost" size="sm" onClick={() => setAssigning(true)}>
+                      {workOrder.assigneeId ? "Alterar" : "Atribuir"}
+                    </Button>
+                  ) : null}
+                </dd>
+              </div>
+              {workOrder.ticketCode && workOrder.ticketId ? (
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Chamado de origem
+                  </dt>
+                  <dd className="mt-0.5">
+                    <Link
+                      to={`/chamados/${workOrder.ticketId}`}
+                      className="block truncate font-medium text-brand-700 hover:underline"
+                      title={`${workOrder.ticketCode} · ${workOrder.ticketTitle ?? ""}`}
+                    >
+                      {workOrder.ticketCode}
+                      {workOrder.ticketTitle ? ` · ${workOrder.ticketTitle}` : ""}
+                    </Link>
+                  </dd>
+                </div>
+              ) : null}
               <InfoRow label="Local" value={workOrder.locationDeleted ? entityName(workOrder.locationName, true) : workOrder.locationPath ?? workOrder.locationName ?? "-"} />
               <InfoRow label="Criada por" value={`${workOrder.createdByName ?? "-"} em ${formatDateTime(workOrder.createdAt)}`} />
               <InfoRow label="Planejada para" value={workOrder.plannedAt ? formatDate(workOrder.plannedAt) : "-"} />

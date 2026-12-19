@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.16.1] — 2026-12-19
+
+**Cabeçalhos limpos nas telas de detalhe (chamado e OS)**
+
+- **Ações contextuais no cabeçalho**: chamado mostra Gerar OS (principal) + Resolver (secundário) e o resto no menu ⋮; OS mostra a ação conforme a situação (Iniciar OS → Concluir OS + Pausar → Retomar execução), com Editar/Mudar situação/Cancelar no ⋮. Novo componente reutilizável `OverflowMenu` (fecha ao clicar fora/Esc/escolher; some quando não há item).
+- **Ações junto ao conteúdo**: Atribuir/Alterar responsável saiu do cabeçalho para a ficha do registro; Registrar material virou "+ Adicionar" dentro da própria seção Material utilizado (chamado e OS). Nenhuma funcionalidade removida — mesmos diálogos, handlers e permissões.
+- **Atalho recíproco reforçado**: na ficha da OS, "Chamado de origem" vira link para o ticket; na lista de ordens, o código do chamado também é clicável. Espelha o cartão de execução do chamado (0.16.0).
+- Sem mudança de API, banco ou permissões; sem estados novos. Editar chamado/duplicar/imprimir não existem na UI atual e não foram inventados.
+
 ## [0.16.0] — 2026-12-19
 
 **Chamado acompanha a ordem de serviço — e se encerra sozinho**

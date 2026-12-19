@@ -256,3 +256,9 @@ A trigésima quarta entrega foi publicada na versão **0.16.0**, em 19/12/2026:
 - OS principal + filhas terminais ⇒ ticket `resolved` (ou `cancelled`) automático, com auditoria e aviso; filha aberta mantém `converted`.
 - Filtro "somente abertos" e painel incluem `converted` como aberto.
 - **Sem migration.** Funcionalidade nova: subiu o **minor**.
+
+A trigésima quinta entrega foi publicada na versão **0.16.1**, em 19/12/2026:
+**Cabeçalhos limpos nas telas de detalhe (patch)**.
+- Chamado: Gerar OS + Resolver no cabeçalho, Cancelar no menu ⋮; responsável na ficha; "+ Adicionar" na seção Material.
+- OS: ação contextual por situação (Iniciar/Concluir/Pausar/Retomar), Editar/Mudar situação/Cancelar no ⋮; responsável na ficha; "+ Adicionar" no Material; "Chamado de origem" clicável na ficha e na lista.
+- Componente `OverflowMenu` reutilizável em `lib/ui.tsx`. **Sem mudança de API/banco/permissões.** Reorganização de interface: subiu o **patch**.

@@ -179,6 +179,88 @@ export function Spinner({ className = "size-4" }: { className?: string }) {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Menu de ações complementares (⋮)                                           */
+/* -------------------------------------------------------------------------- */
+
+export interface OverflowMenuItem {
+  label: string;
+  onClick: () => void;
+  /** Item destrutivo (ex.: cancelar) — aparece em vermelho, separado. */
+  danger?: boolean;
+}
+
+/**
+ * Botão de três pontos + menu suspenso das ações complementares de uma tela
+ * de detalhe. Fecha ao clicar fora, ao apertar Esc e ao escolher um item.
+ * Sem itens, não renderiza nada (a barra fica vazia, nunca com botão morto).
+ */
+export function OverflowMenu({
+  items,
+  label = "Mais ações",
+}: {
+  items: OverflowMenuItem[];
+  label?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (event: MouseEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    return () => document.removeEventListener("mousedown", onOutside);
+  }, [open ]);
+
+  useEscape(() => setOpen(false), open);
+
+  if (items.length === 0) return null;
+
+  return (
+    <div className="relative" ref={ref}>
+      <Button
+        variant="secondary"
+        className="!px-2.5"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <DotsIcon />
+      </Button>
+      {open ? (
+        <div
+          role="menu"
+          aria-label={label}
+          className="facil-pop-in absolute right-0 z-40 mt-1 min-w-44 overflow-hidden rounded-xl border border-slate-200 bg-surface py-1 shadow-lg"
+        >
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className={`block w-full px-3 py-2 text-left text-sm transition-colors ${
+                item.danger
+                  ? "text-red-700 hover:bg-red-50"
+                  : "text-slate-700 hover:bg-slate-50"
+              }`}
+              onClick={() => {
+                setOpen(false);
+                item.onClick();
+              }}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
 /* Campos de formulário                                                       */
 /* -------------------------------------------------------------------------- */
 
@@ -988,6 +1070,16 @@ export const ArrowLeftIcon = ({ className = "size-4" }: { className?: string }) 
 
 export const ChevronIcon = ({ className = "size-4" }: { className?: string }) =>
   icon(<path d="m9 6 6 6-6 6" />, className);
+
+export const DotsIcon = ({ className = "size-4" }: { className?: string }) =>
+  icon(
+    <>
+      <circle cx="12" cy="5" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="12" cy="19" r="1" />
+    </>,
+    className,
+  );
 
 export const ClipboardIcon = ({ className = "size-5" }: { className?: string }) =>
   icon(
