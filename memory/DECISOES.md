@@ -1368,3 +1368,37 @@
   confirmada em `/build-info.json` e `Permissions-Policy: camera=(self)` no
   HTML e na API. Confirmado em aparelho real pelo titular (03/12/2026). Sem
   mudança de API/banco.
+
+## D-79 — Impressão, duplicação e Central de Documentos: plano em etapas (19/12/2026) — FASE 0 CONCLUÍDA
+
+- **Contexto:** o titular pediu (1) impressão profissional com PDFs salvos,
+  (2) duplicação inteligente de chamados/OS e (3) Central de Documentos
+  (consulta, depois administração), com backup antes de migrações, exclusão
+  consciente e permissões reais no backend. Roteiro em 4 entregas (A–D),
+  sem implementar tudo de uma vez.
+- **Auditoria (Fase 0):** `attachments` guarda metadados + binário no D1
+  (`storage='d1'`) ou chave R2 (`storage='r2'`, só suporte); hotlink/download
+  genérico exige permissão do módulo **e** visibilidade da entidade
+  (`assertEntityAccess`); delete hoje é físico, só dono ou `settings.manage`,
+  com auditoria `attachment.delete`. Limites: `attachments.max_bytes`
+  (padrão 20 MB) e allowlist de MIME em `src/worker/files.ts` (SVG/HTML fora).
+  **Não há** biblioteca de PDF nem `@media print` no projeto. Settings já tem
+  `company.name`/`company.timezone` (seção Geral) e seção Anexos — identidade
+  institucional nova entra como chaves `company.*` na mesma estrutura, sem
+  cadastro paralelo. Auditoria append-only em `audit_log`
+  (`entity_type`/`entity_id`) cobre geração/renomeação/exclusão futuras.
+- **Decisão de desenho (a validar na Etapa A):** PDF gerado no servidor a
+  partir de HTML próprio do Facil (não screenshot), com escape de todo texto
+  do usuário; binário salvo como anexo (`entity_type` ticket/work_order,
+  `application/pdf`) — reaproveita R2 futuro e a Central sem armazenamento
+  novo; comentários internos **nunca** entram no PDF do chamado. Duplicação:
+  campos operacionais copiáveis definidos por módulo; checklist renasce
+  desmarcado; origem registrada em auditoria (`ticket.duplicate`/
+  `work_order.duplicate` com `after.sourceId`), sem tocar o original.
+  Central (C): catálogo somente-leitura sobre `attachments` existente
+  (sem cópias), permissões novas `documents.view/download/...` validadas no
+  backend; (D) soft-delete (`deleted_at`) antes de qualquer exclusão física.
+- **Estado:** diagnóstico entregue ao titular em 19/12/2026; nenhuma
+  alteração estrutural feita nesta fase. Próxima etapa recomendada: A
+  (impressão/PDF de OS e chamado), com backup lógico do D1 antes da
+  migration de settings/permissões, se houver.
