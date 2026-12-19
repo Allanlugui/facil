@@ -20,6 +20,7 @@ import {
   useTicketCategories,
 } from "../lib/lookups";
 import { ProductPicker } from "../lib/product-picker";
+import { DocumentPrintDialog } from "../lib/document-print";
 import { useSession } from "../lib/session";
 import {
   Alert,
@@ -563,6 +564,8 @@ export function TicketDetailPage() {
   const [cancelling, setCancelling] = useState(false);
   const [converting, setConverting] = useState(false);
   const [usingMaterial, setUsingMaterial] = useState(false);
+  const [printingDoc, setPrintingDoc] = useState(false);
+  const [attachmentsRefresh, setAttachmentsRefresh] = useState(0);
 
   const state = useAsync(() => apiGet<TicketDetailResponse>(`/api/tickets/${id}`), [id]);
 
@@ -579,6 +582,7 @@ export function TicketDetailPage() {
     can(PERMISSIONS.WORKORDERS_CREATE) && active && !ticket.workOrderId;
   const showResolve = can(PERMISSIONS.TICKETS_RESOLVE) && active;
   const overflowItems = [
+    { label: "Imprimir / PDF", onClick: () => setPrintingDoc(true) },
     ...(can(PERMISSIONS.TICKETS_CANCEL) && active
       ? [
           {
@@ -752,7 +756,7 @@ export function TicketDetailPage() {
             </dl>
           </Card>
 
-          <AttachmentsCard ticketId={ticket.id} />
+          <AttachmentsCard key={`${ticket.id}-${attachmentsRefresh}`} ticketId={ticket.id} />
 
           <Card title="Histórico" description="Trilha de auditoria do chamado, em ordem cronológica.">
             <ol className="space-y-3">
@@ -824,6 +828,15 @@ export function TicketDetailPage() {
             setUsingMaterial(false);
             state.reload();
           }}
+        />
+      ) : null}
+
+      {printingDoc ? (
+        <DocumentPrintDialog
+          title={`Imprimir chamado ${ticket.code}`}
+          endpoint={`/api/documents/tickets/${ticket.id}`}
+          onClose={() => setPrintingDoc(false)}
+          onGenerated={() => setAttachmentsRefresh((value) => value + 1)}
         />
       ) : null}
     </div>

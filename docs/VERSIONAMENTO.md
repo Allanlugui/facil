@@ -262,3 +262,9 @@ A trigésima quinta entrega foi publicada na versão **0.16.1**, em 19/12/2026:
 - Chamado: Gerar OS + Resolver no cabeçalho, Cancelar no menu ⋮; responsável na ficha; "+ Adicionar" na seção Material.
 - OS: ação contextual por situação (Iniciar/Concluir/Pausar/Retomar), Editar/Mudar situação/Cancelar no ⋮; responsável na ficha; "+ Adicionar" no Material; "Chamado de origem" clicável na ficha e na lista.
 - Componente `OverflowMenu` reutilizável em `lib/ui.tsx`. **Sem mudança de API/banco/permissões.** Reorganização de interface: subiu o **patch**.
+
+A trigésima sexta entrega foi publicada na versão **0.17.0**, em 19/12/2026:
+**Impressão profissional em PDF — Etapa A (minor)**.
+- `POST /api/documents/tickets/:id` e `/api/documents/workorders/:id` geram PDF estruturado (pdf-lib), salvam como anexo e auditam `document.generate`; "Imprimir / PDF" no menu ⋮ das duas telas, com prévia, download e impressão.
+- Identidade institucional em Configurações › Geral (`company.legal_name/trade_name/cnpj/address/phone/email`, migration `0031` com backup prévio do D1); campo vazio é omitido.
+- Comentário interno só entra no PDF para `tickets.view_all`; geração respeita a visibilidade do registro. **Sem tabelas novas.** Funcionalidade nova: subiu o **minor**. Próximas: B duplicação, C/D Central de Documentos (D-79).

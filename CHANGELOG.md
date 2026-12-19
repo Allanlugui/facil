@@ -3,6 +3,16 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.17.0] — 2026-12-19
+
+**Impressão profissional em PDF (Etapa A) — chamado e OS**
+
+- **Geração real no servidor** (`src/worker/documents.ts`, pdf-lib): PDF estruturado com layout próprio — cabeçalho institucional, identificação, descrição, atendimento/execução, checklist, materiais, anexos, resultado/resolução, histórico e rodapé com paginação — nunca captura de tela. Endpoints `POST /api/documents/tickets/:id` e `/api/documents/workorders/:id` geram, **salvam a cópia como anexo do registro** e auditam (`document.generate`); prévia, download e impressão usam o download de anexos já existente.
+- **Menu ⋮ ganha "Imprimir / PDF"** nas duas telas de detalhe: diálogo com prévia embutida, Baixar PDF e Imprimir (`DocumentPrintDialog` compartilhado). O PDF gerado aparece na seção Anexos.
+- **Identidade institucional**: novas configurações `company.legal_name`, `company.trade_name`, `company.cnpj`, `company.address`, `company.phone`, `company.email` (Configurações › Geral, migration `0031` com backup prévio do D1) — campo vazio é omitido do documento; logo do sistema embutido quando o asset está disponível.
+- **Segurança**: mesma visibilidade da tela de origem (ticket: solicitante/responsável/`view_all` + escopo de local; OS: `workorders.view` + escopo); comentário interno só entra no PDF para `tickets.view_all`; todo texto do usuário é escapado/sanitizado para o PDF.
+- Testes: `23-documents.spec.ts` (3 cenários: chamado com interno oculto × gestão, permissão cruzada negada, OS com checklist/histórico/origem).
+
 ## [0.16.1] — 2026-12-19
 
 **Cabeçalhos limpos nas telas de detalhe (chamado e OS)**

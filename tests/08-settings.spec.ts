@@ -44,6 +44,12 @@ describe("configurações: efeito real na operação", () => {
     "mail.relay_secret": "",
     "mail.gmail_app_password": "",
     "ui.theme": "classico",
+    "company.legal_name": "",
+    "company.trade_name": "",
+    "company.cnpj": "",
+    "company.address": "",
+    "company.phone": "",
+    "company.email": "",
   };
 
   beforeEach(async () => {

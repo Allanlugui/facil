@@ -25,6 +25,7 @@ import {
 import { useAsync, useDebounced } from "../lib/hooks";
 import { useActiveUsers, useLocations, useOpenTickets } from "../lib/lookups";
 import { ProductPicker } from "../lib/product-picker";
+import { DocumentPrintDialog } from "../lib/document-print";
 import { useSession } from "../lib/session";
 import {
   Alert,
@@ -583,6 +584,8 @@ export function WorkOrderDetailPage() {
   const [assigning, setAssigning] = useState(false);
   const [changingStatus, setChangingStatus] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
+  const [printingDoc, setPrintingDoc] = useState(false);
+  const [attachmentsRefresh, setAttachmentsRefresh] = useState(0);
   const [usingMaterial, setUsingMaterial] = useState(false);
   const [closing, setClosing] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -628,6 +631,7 @@ export function WorkOrderDetailPage() {
     }
   };
   const overflowItems = [
+    { label: "Imprimir / PDF", onClick: () => setPrintingDoc(true) },
     ...(canExecuteNow
       ? [{ label: "Editar OS", onClick: () => setEditing(true) }]
       : []),
@@ -766,7 +770,7 @@ export function WorkOrderDetailPage() {
             onChanged={state.reload}
           />
 
-          <AttachmentsCard entityType="work_order" entityId={workOrder.id} />
+          <AttachmentsCard key={`${workOrder.id}-${attachmentsRefresh}`} entityType="work_order" entityId={workOrder.id} />
 
           <Card title="Eventos" description="Linha do tempo da execução registrada pela equipe.">
             <ol className="space-y-3">
@@ -966,6 +970,15 @@ export function WorkOrderDetailPage() {
             setCreatingChild(false);
             navigate(`/ordens/${childId}`);
           }}
+        />
+      ) : null}
+
+      {printingDoc ? (
+        <DocumentPrintDialog
+          title={`Imprimir ordem ${workOrder.code}`}
+          endpoint={`/api/documents/workorders/${workOrder.id}`}
+          onClose={() => setPrintingDoc(false)}
+          onGenerated={() => setAttachmentsRefresh((value) => value + 1)}
         />
       ) : null}
     </div>

@@ -48,6 +48,12 @@ export const SETTINGS_CATALOG: SettingDefinition[] = [
   },
   { key: "company.name", description: "Nome exibido no topo da aplicação", type: "string", section: "geral" },
   { key: "company.timezone", description: "Fuso horário de apresentação", type: "string", section: "geral" },
+  { key: "company.legal_name", description: "Razão social da empresa/instituição (documentos)", type: "string", section: "geral" },
+  { key: "company.trade_name", description: "Nome fantasia (documentos)", type: "string", section: "geral" },
+  { key: "company.cnpj", description: "CNPJ da empresa/instituição (documentos)", type: "string", section: "geral" },
+  { key: "company.address", description: "Endereço institucional (documentos)", type: "string", section: "geral" },
+  { key: "company.phone", description: "Telefone institucional (documentos)", type: "string", section: "geral" },
+  { key: "company.email", description: "E-mail institucional (documentos)", type: "string", section: "geral" },
   {
     key: "stock.allow_negative",
     description: "Permitir estoque negativo (não recomendado)",
@@ -287,7 +293,19 @@ function normalizeSettingValue(definition: SettingDefinition, raw: string): stri
     default: {
       // Credenciais e endereços de e-mail aceitam vazio de propósito: limpar o
       // valor desliga o canal sem exigir trocar o provedor.
-      const mayBeEmpty = ["mail.api_key", "mail.relay_url", "mail.relay_secret", "mail.gmail_app_password"];
+      const mayBeEmpty = [
+        "mail.api_key",
+        "mail.relay_url",
+        "mail.relay_secret",
+        "mail.gmail_app_password",
+        // Identidade institucional: campo vazio é omitido do documento.
+        "company.legal_name",
+        "company.trade_name",
+        "company.cnpj",
+        "company.address",
+        "company.phone",
+        "company.email",
+      ];
       if (value.length === 0 && !mayBeEmpty.includes(definition.key)) {
         throw badRequest(`A configuração ${definition.key} não pode ficar vazia.`);
       }
