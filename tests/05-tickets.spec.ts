@@ -364,6 +364,118 @@ describe("tickets: chamados, atendimento e conversão em OS", () => {
     expect(await countRows("SELECT COUNT(*) AS total FROM work_orders")).toBe(1);
   });
 
+  it("solicitante acompanha a OS e as filhas no chamado e o encerramento resolve sozinho (0.16.0)", async () => {
+    const técnico = await createTech("Técnico Silva", "tecnico@facil.test");
+    const manager = await createStaff("Gerente", "gerente@facil.test", managerRole);
+    const ana = await createRequester("Ana Solicitante", "ana@facil.test");
+    const ticket = await openTicket(ana, "Porta do depósito não fecha");
+
+    const converted = await técnico.api.post<{ workOrder: { id: string; code: string } }>(
+      `/api/tickets/${ticket.body.id}/convert`,
+      { assigneeId: técnico.id },
+    );
+    expect(converted.status).toBe(201);
+
+    const child = await admin.api.post<{ id?: string; code?: string }>("/api/workorders", {
+      title: "Trocar a dobradiça da porta do depósito",
+      parentWorkOrderId: converted.body.workOrder.id,
+      locationId: structure.roomId,
+      assigneeId: técnico.id,
+    });
+    expect(child.status).toBe(201);
+
+    const started = await técnico.api.post(`/api/workorders/${converted.body.workOrder.id}/status`, {
+      status: "in_progress",
+      body: "Em atendimento no local.",
+    });
+    expect(started.status).toBe(200);
+    const comment = await técnico.api.post(`/api/workorders/${converted.body.workOrder.id}/comments`, {
+      body: "Dobradiça emperrada; peça já separada.",
+    });
+    expect(comment.status).toBe(201);
+
+    // O solicitante enxerga principal + filha e a linha do tempo PELO chamado…
+    const detail = await ana.api.get<TicketDetail>(`/api/tickets/${ticket.body.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.workOrders.map((w) => w.code)).toEqual([
+      converted.body.workOrder.code,
+      child.body.code,
+    ]);
+    expect(detail.body.workOrders[1]?.parentCode).toBe(converted.body.workOrder.code);
+    expect(detail.body.workOrders[1]?.depth).toBe(1);
+    expect(
+      detail.body.workOrderEvents.some((e) => e.type === "comment" && e.body?.includes("Dobradiça")),
+    ).toBe(true);
+    expect(detail.body.workOrderEvents.some((e) => e.type === "status_change")).toBe(true);
+
+    // …mas continua sem acesso direto à tela/API de ordens (sem workorders.view).
+    const direct = await ana.api.get(`/api/workorders/${converted.body.workOrder.id}`);
+    expectError(direct, "FORBIDDEN");
+
+    // "Somente abertos" inclui o chamado convertido (ainda em execução).
+    const openList = await ana.api.get<{ items: Ticket[] }>("/api/tickets?open=true");
+    expect(openList.body.items.map((t) => t.id)).toContain(ticket.body.id);
+
+    // Fecha a principal com a filha ainda aberta: o chamado segue convertido.
+    const closedMain = await manager.api.post(`/api/workorders/${converted.body.workOrder.id}/close`, {
+      result: "Porta ajustada e testada.",
+    });
+    expect(closedMain.status).toBe(200);
+    const afterMain = await ana.api.get<TicketDetail>(`/api/tickets/${ticket.body.id}`);
+    expect(afterMain.body.ticket.status).toBe("converted");
+
+    // Fecha a filha: não resta execução aberta — o chamado resolve sozinho.
+    const closedChild = await manager.api.post(`/api/workorders/${child.body.id}/close`, {
+      result: "Dobradiça substituída.",
+    });
+    expect(closedChild.status).toBe(200);
+
+    const final = await ana.api.get<TicketDetail>(`/api/tickets/${ticket.body.id}`);
+    expect(final.body.ticket.status).toBe("resolved");
+    expect(final.body.ticket.resolution).toContain(converted.body.workOrder.code);
+    expect(final.body.ticket.resolution).toContain("Porta ajustada");
+    expect(final.body.ticket.resolvedBy).toBe(manager.id);
+    expect(final.body.ticket.resolvedAt).toBeTruthy();
+
+    expect(
+      await countRows("SELECT COUNT(*) AS total FROM audit_log WHERE entity_id = ? AND action = 'ticket.auto_resolve'", [
+        ticket.body.id,
+      ]),
+    ).toBe(1);
+    expect(
+      await countRows("SELECT COUNT(*) AS total FROM notifications WHERE user_id = ? AND type = 'ticket_resolved'", [
+        ana.id,
+      ]),
+    ).toBe(1);
+  });
+
+  it("cancelar a execução por completo cancela o chamado automaticamente (0.16.0)", async () => {
+    const técnico = await createTech("Técnico Silva", "tecnico@facil.test");
+    const manager = await createStaff("Gerente", "gerente@facil.test", managerRole);
+    const ana = await createRequester("Ana Solicitante", "ana@facil.test");
+    const ticket = await openTicket(ana, "Limpeza pesada da caixa d'água");
+
+    const converted = await técnico.api.post<{ workOrder: { id: string } }>(
+      `/api/tickets/${ticket.body.id}/convert`,
+      { assigneeId: técnico.id },
+    );
+    expect(converted.status).toBe(201);
+
+    const cancelled = await manager.api.post(`/api/workorders/${converted.body.workOrder.id}/cancel`, {
+      reason: "Serviço suspenso pelo condomínio",
+    });
+    expect(cancelled.status).toBe(200);
+
+    const detail = await ana.api.get<TicketDetail>(`/api/tickets/${ticket.body.id}`);
+    expect(detail.body.ticket.status).toBe("cancelled");
+    expect(detail.body.ticket.cancelReason).toContain("Serviço suspenso pelo condomínio");
+    expect(
+      await countRows("SELECT COUNT(*) AS total FROM audit_log WHERE entity_id = ? AND action = 'ticket.auto_cancel'", [
+        ticket.body.id,
+      ]),
+    ).toBe(1);
+  });
+
   it("recusa converter chamado resolvido ou cancelado", async () => {
     const técnico = await createTech("Técnico Silva", "tecnico@facil.test");
     const manager = await createStaff("Gerente", "gerente@facil.test", managerRole);
@@ -599,5 +711,23 @@ interface TicketDetail {
   ticket: Ticket;
   comments: { id: string; body: string; isInternal: boolean }[];
   materials: { movementId: string }[];
+  workOrders: {
+    id: string;
+    code: string;
+    title: string;
+    status: string;
+    parentWorkOrderId: string | null;
+    parentCode: string | null;
+    depth: number;
+    checklistCount: number;
+    checklistDoneCount: number;
+  }[];
+  workOrderEvents: {
+    id: string;
+    workOrderId: string;
+    workOrderCode: string;
+    type: string;
+    body: string | null;
+  }[];
   history: { id: string; action: string; actorName: string }[];
 }

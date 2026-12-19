@@ -512,7 +512,7 @@ router.post("/:id/status", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), as
   const timestampColumn = STATUS_TIMESTAMP_COLUMN[body.status];
   if (timestampColumn) update[timestampColumn] = ts;
 
-  await c.env.DB.batch([
+  const statements: D1PreparedStatement[] = [
     updateStatement(c.env.DB, "work_orders", id, update),
     insertStatement(c.env.DB, "work_order_events", {
       id: uuid(),
@@ -535,7 +535,24 @@ router.post("/:id/status", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), as
       reason: body.body ?? null,
       ...info,
     }),
-  ]);
+  ];
+
+  // 0.16.0: cancelar pelo atalho encerra o chamado do mesmo jeito que o
+  // endpoint de cancelamento (quando não resta execução aberta).
+  if (body.status === "cancelled") {
+    const sync = await planTicketSync(
+      c.env.DB,
+      id,
+      "cancelled",
+      body.body ?? `Ordem ${before.code} cancelada.`,
+      user,
+      ts,
+      info,
+    );
+    statements.push(...sync.statements);
+  }
+
+  await c.env.DB.batch(statements);
 
   return c.json({ ok: true, status: body.status });
 });
@@ -1026,17 +1043,21 @@ router.post("/:id/close", requirePermission(PERMISSIONS.WORKORDERS_CLOSE), async
     }),
   ];
 
-  const requesterId = await ticketRequesterId(c.env.DB, before.ticket_id);
-  if (requesterId && requesterId !== user.id) {
+  // 0.16.0: concluída a execução (principal + filhas terminais), o chamado
+  // de origem é resolvido automaticamente. Sem esse desfecho, o aviso ao
+  // solicitante aponta para o chamado (onde ele acompanha a execução).
+  const sync = await planTicketSync(c.env.DB, id, "done", body.result, user, ts, info);
+  statements.push(...sync.statements);
+  if (!sync.outcome && sync.requesterId && sync.requesterId !== user.id) {
     statements.push(
       notificationStatement(c.env.DB, {
-        userId: requesterId,
+        userId: sync.requesterId,
         type: "work_order_done",
         title: `Ordem de serviço ${before.code} concluída`,
         body: body.result,
-        link: `/ordens/${id}`,
-        entityType: "work_order",
-        entityId: id,
+        link: sync.ticketId ? `/chamados/${sync.ticketId}` : `/ordens/${id}`,
+        entityType: sync.ticketId ? "ticket" : "work_order",
+        entityId: sync.ticketId ?? id,
         createdAt: ts,
       }),
     );
@@ -1090,17 +1111,20 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.WORKORDERS_CANCEL), asy
     }),
   ];
 
-  const requesterId = await ticketRequesterId(c.env.DB, before.ticket_id);
-  if (requesterId && requesterId !== user.id) {
+  // 0.16.0: cancelada a execução por completo, o chamado de origem é
+  // cancelado automaticamente; senão o aviso aponta para o acompanhamento.
+  const sync = await planTicketSync(c.env.DB, id, "cancelled", body.reason, user, ts, info);
+  statements.push(...sync.statements);
+  if (!sync.outcome && sync.requesterId && sync.requesterId !== user.id) {
     statements.push(
       notificationStatement(c.env.DB, {
-        userId: requesterId,
+        userId: sync.requesterId,
         type: "work_order_cancelled",
         title: `Ordem de serviço ${before.code} cancelada`,
         body: body.reason,
-        link: `/ordens/${id}`,
-        entityType: "work_order",
-        entityId: id,
+        link: sync.ticketId ? `/chamados/${sync.ticketId}` : `/ordens/${id}`,
+        entityType: sync.ticketId ? "ticket" : "work_order",
+        entityId: sync.ticketId ?? id,
         createdAt: ts,
       }),
     );
@@ -1273,13 +1297,180 @@ async function assertUserActive(db: D1Database, userId: string): Promise<void> {
   if (user.is_active !== 1) throw badRequest("O usuário informado esta inativo.");
 }
 
-/** Solicitante do ticket de origem, quando a OS veio de um ticket. */
-async function ticketRequesterId(db: D1Database, ticketId: string | null): Promise<string | null> {
-  if (!ticketId) return null;
-  const row = await oneRow<{ requester_id: string }>(db, `SELECT requester_id FROM tickets WHERE id = ?`, [
-    ticketId,
-  ]);
-  return row?.requester_id ?? null;
+/** Resultado do plano de sincronização ticket ← OS (0.16.0). */
+interface TicketSyncPlan {
+  /** UPDATE do ticket + auditoria + aviso ao solicitante, quando aplicável. */
+  statements: D1PreparedStatement[];
+  /** Ticket de origem (para o link da notificação), quando a OS veio de um. */
+  ticketId: string | null;
+  ticketCode: string | null;
+  requesterId: string | null;
+  /** Desfecho aplicado ao ticket nesta chamada; `null` = continua convertido. */
+  outcome: "resolved" | "cancelled" | null;
+}
+
+/**
+ * Encerramento automático do chamado quando a execução termina (0.16.0).
+ *
+ * A OS que está fechando/cancelando pode ser a principal (a do ticket) ou uma
+ * filha. O ticket só muda de `converted` para `resolved`/`cancelled` quando a
+ * OS principal está terminal E não resta nenhuma OS da árvore em aberto —
+ * filha pendente mantém o chamado "convertido" e visível no acompanhamento.
+ * `nextStatus`/`terminalText` são o desfecho desta chamada (o UPDATE da OS
+ * ainda não foi aplicado quando o plano é montado).
+ */
+async function planTicketSync(
+  db: D1Database,
+  currentWorkOrderId: string,
+  nextStatus: "done" | "cancelled",
+  terminalText: string,
+  actor: AuthUser,
+  ts: string,
+  info: { ip: string | null; userAgent: string | null },
+): Promise<TicketSyncPlan> {
+  const empty: TicketSyncPlan = { statements: [], ticketId: null, ticketCode: null, requesterId: null, outcome: null };
+
+  const current = await oneRow<{ id: string; ticket_id: string | null; parent_work_order_id: string | null }>(
+    db,
+    `SELECT id, ticket_id, parent_work_order_id FROM work_orders WHERE id = ?`,
+    [currentWorkOrderId],
+  );
+  if (!current) return empty;
+
+  // Raiz da árvore: a OS dona do ticket. Filha sem ticket sobe até a pai;
+  // OS com ticket_id próprio é a raiz do seu chamado.
+  let root = current;
+  const seen = new Set<string>([current.id]);
+  while (!root.ticket_id && root.parent_work_order_id && !seen.has(root.parent_work_order_id)) {
+    const parent = await oneRow<{ id: string; ticket_id: string | null; parent_work_order_id: string | null }>(
+      db,
+      `SELECT id, ticket_id, parent_work_order_id FROM work_orders WHERE id = ?`,
+      [root.parent_work_order_id],
+    );
+    if (!parent) break;
+    seen.add(parent.id);
+    root = parent;
+  }
+  if (!root.ticket_id) return empty;
+
+  const ticket = await oneRow<{ id: string; code: string; status: string; requester_id: string }>(
+    db,
+    `SELECT id, code, status, requester_id FROM tickets WHERE id = ?`,
+    [root.ticket_id],
+  );
+  if (!ticket) return empty;
+  const base: TicketSyncPlan = {
+    statements: [],
+    ticketId: ticket.id,
+    ticketCode: ticket.code,
+    requesterId: ticket.requester_id,
+    outcome: null,
+  };
+  if (ticket.status !== "converted") return base;
+
+  const tree = await allRows<Record<string, unknown>>(
+    db,
+    `WITH RECURSIVE tree(id) AS (
+       SELECT id FROM work_orders WHERE id = ?
+       UNION ALL
+       SELECT w.id FROM work_orders w JOIN tree ON w.parent_work_order_id = tree.id
+     )
+     SELECT w.id, w.code, w.status, w.result, w.cancel_reason
+       FROM tree JOIN work_orders w ON w.id = tree.id`,
+    [root.id],
+  );
+  const effectiveStatus = (id: string, status: string) => (id === currentWorkOrderId ? nextStatus : status);
+  const stillOpen = tree.some((row) => !["done", "cancelled"].includes(effectiveStatus(String(row.id), String(row.status))));
+  if (stillOpen) return base;
+
+  const primary = tree.find((row) => String(row.id) === root.id);
+  if (!primary) return base;
+  const primaryStatus = effectiveStatus(root.id, String(primary.status));
+  const primaryCode = String(primary.code);
+  const isCurrentPrimary = root.id === currentWorkOrderId;
+
+  if (primaryStatus === "done") {
+    const resultText = isCurrentPrimary
+      ? terminalText
+      : primary.result
+        ? String(primary.result)
+        : `Ordem ${primaryCode} concluída.`;
+    const resolution = `Ordem ${primaryCode} concluída: ${resultText}`;
+    const statements: D1PreparedStatement[] = [
+      updateStatement(db, "tickets", ticket.id, {
+        status: "resolved",
+        resolution,
+        resolved_at: ts,
+        resolved_by: actor.id,
+        updated_at: ts,
+      }),
+      auditStatement(db, {
+        actor: { id: actor.id, name: actor.name },
+        module: "tickets",
+        action: "ticket.auto_resolve",
+        entityType: "ticket",
+        entityId: ticket.id,
+        before: { status: "converted" },
+        after: { status: "resolved", resolution, workOrderId: root.id, workOrderCode: primaryCode },
+        ...info,
+      }),
+    ];
+    if (ticket.requester_id !== actor.id) {
+      statements.push(
+        notificationStatement(db, {
+          userId: ticket.requester_id,
+          type: "ticket_resolved",
+          title: `Chamado ${ticket.code} resolvido`,
+          body: resolution,
+          link: `/chamados/${ticket.id}`,
+          entityType: "ticket",
+          entityId: ticket.id,
+          createdAt: ts,
+        }),
+      );
+    }
+    return { ...base, statements, outcome: "resolved" };
+  }
+
+  const cancelText = isCurrentPrimary
+    ? terminalText
+    : primary.cancel_reason
+      ? String(primary.cancel_reason)
+      : `Ordem ${primaryCode} cancelada.`;
+  const cancelReason = `Ordem ${primaryCode} cancelada: ${cancelText}`;
+  const statements: D1PreparedStatement[] = [
+    updateStatement(db, "tickets", ticket.id, {
+      status: "cancelled",
+      cancel_reason: cancelReason,
+      updated_at: ts,
+    }),
+    auditStatement(db, {
+      actor: { id: actor.id, name: actor.name },
+      module: "tickets",
+      action: "ticket.auto_cancel",
+      entityType: "ticket",
+      entityId: ticket.id,
+      before: { status: "converted" },
+      after: { status: "cancelled", cancelReason, workOrderId: root.id, workOrderCode: primaryCode },
+      reason: cancelReason,
+      ...info,
+    }),
+  ];
+  if (ticket.requester_id !== actor.id) {
+    statements.push(
+      notificationStatement(db, {
+        userId: ticket.requester_id,
+        type: "ticket_cancelled",
+        title: `Chamado ${ticket.code} cancelado`,
+        body: cancelReason,
+        link: `/chamados/${ticket.id}`,
+        entityType: "ticket",
+        entityId: ticket.id,
+        createdAt: ts,
+      }),
+    );
+  }
+  return { ...base, statements, outcome: "cancelled" };
 }
 
 async function assertLocationActive(db: D1Database, locationId: string): Promise<void> {

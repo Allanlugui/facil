@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.15.6",
+    "version": "0.16.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-03T21:48:33-03:00",
-    "treeHash": "e62da63a502a96a13209153eca0dbec49ec1d7b89afd14ded18026ac5cedd063",
+    "signedAt": "2026-12-19T17:34:10-03:00",
+    "treeHash": "a386cd989c6000dd257c79b3c70cc398e6acf57a94f2456fa229c1d443433c03",
     "fileCount": 224
   },
-  "signature": "G8QC7E4kAO5Js7T2DOE/oCHVqA4BNeDdLwQ2XKqyH67BVRGZy0y20+Mc9cx/SFOtQkdA8Jki6VN578gLzLXFBw==",
+  "signature": "/F1I5b95BYqO1+PLhAwFAvBsYzFI+/ikFPaFHyJXqubD9MCyVzoF0KofASHNgXLl4b3OuA7gmPQXYhHCNcdsDg==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "1814b4e71c300ba0a9798e0e76a2d37b5cf1eafd96fdf853e18f89275714ac03",
-      "bytes": 46215
+      "sha256": "3831d5640b9af12aded03668def16b65837057253517de709ed812851217ae72",
+      "bytes": 47527
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "0dd9276e5cc5105f572bad063fcc3e1cc8be1064ae76b42b4265576255e26003",
-      "bytes": 20376
+      "sha256": "d7c3c8dc931ebdbd1966ee2b6b1a88590c5a0364876050182fb1eb684d3b01a6",
+      "bytes": 20448
     },
     {
       "path": "branding/README.md",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "f7cb1577e54528547a19a11eb24d3d478d560807715bb83b69a2c178892cfa92",
-      "bytes": 16031
+      "sha256": "90d0ed8a4450cda50f3718864acb6c9c56265516adb562f4b8168fa1e2c160a0",
+      "bytes": 16686
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -309,12 +309,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "996653abb6ec1f4f59907d376fef1c952e53c15a7d759c106087e4cba7c19989",
+      "sha256": "376facb12f207202048c4398a021f76bab3c2e33a89f3c07cd0ad620cbe6e80a",
       "bytes": 193388
     },
     {
       "path": "package.json",
-      "sha256": "05fc1372bac4d6a0e1d3475749ce8695e8bb119860afc6360e3d07932c76609d",
+      "sha256": "3e900315b6c79830c446896d6c9df5ecb8dd99faa9d0821dbacaf17e3d75d36e",
       "bytes": 1901
     },
     {
@@ -584,8 +584,8 @@
     },
     {
       "path": "src/client/pages/tickets.tsx",
-      "sha256": "92eea28bb6ed16587b66bce77abc52c441aaf145169214344dc9f94ed798114d",
-      "bytes": 46427
+      "sha256": "b07a59e5d53d29afa5156c0d5b82ed7285a02595d046732c81d3fa6a13dd19bc",
+      "bytes": 56203
     },
     {
       "path": "src/client/pages/users.tsx",
@@ -839,8 +839,8 @@
     },
     {
       "path": "src/worker/routes/dashboard.ts",
-      "sha256": "6e78722ad0005506b7b53525acdbb8cccd9b2e09f323ca6f99982fbe27897d23",
-      "bytes": 23847
+      "sha256": "42f0e3873c1f67fc4d92cae56df0a10ccbd127f99454b866f33a9cb4da6ba5c9",
+      "bytes": 23883
     },
     {
       "path": "src/worker/routes/dpo.ts",
@@ -919,8 +919,8 @@
     },
     {
       "path": "src/worker/routes/tickets.ts",
-      "sha256": "e44cf8cf1b7d4f6e0bcfa1b23d80bbbfefc4a8d5cfd3bb447c798aa5c0a1fca7",
-      "bytes": 32883
+      "sha256": "6b397bbfeacba8a23c83fe845065cca9325f8ae292d1e64c2f57f7ff3c3aad7f",
+      "bytes": 37905
     },
     {
       "path": "src/worker/routes/users.ts",
@@ -929,8 +929,8 @@
     },
     {
       "path": "src/worker/routes/workorders.ts",
-      "sha256": "a2fe518f58f5da1fe78e667eb84c9ce20c8fe37915fbb0f4aa656e522b1a3861",
-      "bytes": 49724
+      "sha256": "601e38ba53be650bc317f11cc41d10c91250ccb1d066cde558befa4b6bf65faf",
+      "bytes": 56900
     },
     {
       "path": "src/worker/search.ts",
@@ -994,8 +994,8 @@
     },
     {
       "path": "tests/05-tickets.spec.ts",
-      "sha256": "8da5b9feb9e96d06d6bbc4bba9c4aae60830e0524524d1f0c0f6db28ee206379",
-      "bytes": 27233
+      "sha256": "b587eb7871f59794b0ad209f774f0e6a5f8a4f315dd3d90360dc3743bdff7b9c",
+      "bytes": 32886
     },
     {
       "path": "tests/06-workorders.spec.ts",

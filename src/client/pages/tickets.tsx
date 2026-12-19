@@ -5,9 +5,11 @@ import { PERMISSIONS } from "@shared/permissions";
 import {
   PRIORITY_LABEL,
   TICKET_STATUS_LABEL,
+  WORK_ORDER_STATUS_LABEL,
   type Paginated,
   type Priority,
   type TicketStatus,
+  type WorkOrderStatus,
 } from "@shared/types";
 import { apiDelete, apiErrorMessage, apiGet, apiPost, apiUploadProgress } from "../lib/api";
 import { PRIORITY_TONE, entityName, formatBytes, formatDateTime, formatQuantity, plural } from "../lib/format";
@@ -85,6 +87,40 @@ export interface TicketComment {
   createdAt: string;
 }
 
+/** Resumo de uma OS (principal ou filha) exibido no acompanhamento do chamado. */
+export interface TicketWorkOrderSummary {
+  id: string;
+  code: string;
+  title: string;
+  status: WorkOrderStatus;
+  priority: Priority;
+  parentWorkOrderId: string | null;
+  parentCode: string | null;
+  depth: number;
+  assigneeName: string | null;
+  plannedAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  result: string | null;
+  cancelReason: string | null;
+  checklistCount: number;
+  checklistDoneCount: number;
+  checklist: { label: string; done: boolean }[];
+}
+
+/** Evento da linha do tempo da execução (mesclado entre OS principal e filhas). */
+export interface TicketWorkOrderEvent {
+  id: string;
+  workOrderId: string;
+  workOrderCode: string;
+  type: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  body: string | null;
+  userName: string;
+  createdAt: string;
+}
+
 export interface MaterialUseRow {
   id: string;
   productId: string;
@@ -115,6 +151,16 @@ export const TICKET_STATUS_TONE: Record<TicketStatus, Tone> = {
   waiting_material: "amber",
   resolved: "green",
   converted: "violet",
+  cancelled: "slate",
+};
+
+/** Mesmos tons da tela de ordens de serviço. */
+export const WORK_ORDER_STATUS_TONE: Record<WorkOrderStatus, Tone> = {
+  open: "blue",
+  planned: "blue",
+  in_progress: "amber",
+  waiting_material: "amber",
+  done: "green",
   cancelled: "slate",
 };
 
@@ -191,7 +237,20 @@ export function TicketsPage() {
       cell: (row) => (
         <div className="flex flex-col items-start gap-1">
           <Badge tone={TICKET_STATUS_TONE[row.status]}>{TICKET_STATUS_LABEL[row.status]}</Badge>
-          {row.workOrderCode ? <Badge tone="violet">OS {row.workOrderCode}</Badge> : null}
+          {row.workOrderCode ? (
+            can(PERMISSIONS.WORKORDERS_VIEW) && row.workOrderId ? (
+              <Link
+                to={`/ordens/${row.workOrderId}`}
+                onClick={(event) => event.stopPropagation()}
+                className="hover:opacity-80"
+                aria-label={`Abrir ordem de serviço ${row.workOrderCode}`}
+              >
+                <Badge tone="violet">{row.workOrderCode}</Badge>
+              </Link>
+            ) : (
+              <Badge tone="violet">{row.workOrderCode}</Badge>
+            )
+          ) : null}
         </div>
       ),
     },
@@ -487,6 +546,8 @@ interface TicketDetailResponse {
   ticket: TicketRow;
   comments: TicketComment[];
   materials: MaterialUseRow[];
+  workOrders: TicketWorkOrderSummary[];
+  workOrderEvents: TicketWorkOrderEvent[];
   history: TicketHistoryEntry[];
 }
 
@@ -507,8 +568,9 @@ export function TicketDetailPage() {
   if (state.error && !state.data) return <ErrorBlock message={state.error} onRetry={state.reload} />;
   if (!state.data) return null;
 
-  const { ticket, comments, materials, history } = state.data;
+  const { ticket, comments, materials, workOrders, workOrderEvents, history } = state.data;
   const active = !["resolved", "closed", "cancelled", "converted"].includes(ticket.status);
+  const canOpenOrders = can(PERMISSIONS.WORKORDERS_VIEW);
 
   return (
     <div>
@@ -520,9 +582,13 @@ export function TicketDetailPage() {
             <Badge tone={PRIORITY_TONE[ticket.priority]}>Prioridade {PRIORITY_LABEL[ticket.priority]}</Badge>
             {ticket.categoryName ? <Badge tone="slate">{ticket.categoryName}</Badge> : null}
             {ticket.workOrderCode ? (
-              <Link to={`/ordens/${ticket.workOrderId}`} className="text-brand-700 hover:underline">
-                <Badge tone="violet">OS {ticket.workOrderCode}</Badge>
-              </Link>
+              canOpenOrders && ticket.workOrderId ? (
+                <Link to={`/ordens/${ticket.workOrderId}`} className="text-brand-700 hover:underline">
+                  <Badge tone="violet">{ticket.workOrderCode}</Badge>
+                </Link>
+              ) : (
+                <Badge tone="violet">{ticket.workOrderCode}</Badge>
+              )
             ) : null}
           </span>
         }
@@ -577,6 +643,14 @@ export function TicketDetailPage() {
               </div>
             ) : null}
           </Card>
+
+          {workOrders.length > 0 ? (
+            <WorkOrderExecutionCard
+              workOrders={workOrders}
+              events={workOrderEvents}
+              canOpenOrders={canOpenOrders}
+            />
+          ) : null}
 
           <Card title={`Comentários (${comments.length})`}>
             <CommentBox ticketId={ticket.id} onSaved={state.reload} />
@@ -638,6 +712,12 @@ export function TicketDetailPage() {
               <InfoRow label="Local" value={ticket.locationDeleted ? entityName(ticket.locationName, true) : ticket.locationPath ?? ticket.locationName ?? "-"} />
               <InfoRow label="Aberto em" value={formatDateTime(ticket.createdAt)} />
               <InfoRow label="Atualizado em" value={formatDateTime(ticket.updatedAt)} />
+              {ticket.workOrderCode ? (
+                <InfoRow
+                  label="Ordem de serviço"
+                  value={`${ticket.workOrderCode}${ticket.workOrderStatus ? ` · ${WORK_ORDER_STATUS_LABEL[ticket.workOrderStatus as WorkOrderStatus] ?? ticket.workOrderStatus}` : ""}`}
+                />
+              ) : null}
             </dl>
           </Card>
 
@@ -719,6 +799,178 @@ export function TicketDetailPage() {
   );
 }
 
+/**
+ * Acompanhamento da execução dentro do próprio chamado (0.16.0).
+ *
+ * Quem abriu o chamado nem sempre tem `workorders.view`: por isso a OS
+ * principal e as filhas são resumidas aqui (situação, responsável, checklist
+ * e linha do tempo). Quem tem a permissão ganha o atalho para a ordem
+ * completa; quem não tem acompanha tudo sem sair do chamado.
+ */
+function WorkOrderExecutionCard({
+  workOrders,
+  events,
+  canOpenOrders,
+}: {
+  workOrders: TicketWorkOrderSummary[];
+  events: TicketWorkOrderEvent[];
+  canOpenOrders: boolean;
+}) {
+  return (
+    <Card
+      title="Execução da ordem de serviço"
+      description="Este chamado virou ordem de serviço. Acompanhe a execução — inclusive as ordens filhas — aqui mesmo."
+    >
+      <div className="space-y-4">
+        {workOrders.map((wo) => {
+          const codeLabel = canOpenOrders ? (
+            <Link to={`/ordens/${wo.id}`} className="font-semibold text-brand-700 hover:underline">
+              {wo.code}
+            </Link>
+          ) : (
+            <span className="font-semibold text-slate-800">{wo.code}</span>
+          );
+          return (
+            <section
+              key={wo.id}
+              aria-label={`${wo.depth > 0 ? "Ordem filha" : "Ordem de serviço"} ${wo.code}`}
+              className={`rounded-lg border p-3 ${
+                wo.depth > 0 ? "ml-4 border-slate-200 bg-slate-50/60" : "border-slate-100"
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                {codeLabel}
+                <Badge tone={WORK_ORDER_STATUS_TONE[wo.status] ?? "slate"}>
+                  {WORK_ORDER_STATUS_LABEL[wo.status] ?? wo.status}
+                </Badge>
+                {wo.parentCode ? <Badge tone="slate">OS filha de {wo.parentCode}</Badge> : null}
+                {canOpenOrders ? (
+                  <Link
+                    to={`/ordens/${wo.id}`}
+                    className="text-xs font-medium text-brand-700 hover:underline"
+                  >
+                    Abrir ordem completa
+                  </Link>
+                ) : null}
+              </div>
+              <p className="mt-1 text-sm font-medium text-slate-800">{wo.title}</p>
+              <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-600 sm:grid-cols-3">
+                <div>
+                  <dt className="font-medium text-slate-500">Responsável</dt>
+                  <dd>{wo.assigneeName ?? "Sem responsável"}</dd>
+                </div>
+                <div>
+                  <dt className="font-medium text-slate-500">Prioridade</dt>
+                  <dd>{PRIORITY_LABEL[wo.priority] ?? wo.priority}</dd>
+                </div>
+                {wo.plannedAt ? (
+                  <div>
+                    <dt className="font-medium text-slate-500">Planejada para</dt>
+                    <dd>{formatDateTime(wo.plannedAt)}</dd>
+                  </div>
+                ) : null}
+                {wo.startedAt ? (
+                  <div>
+                    <dt className="font-medium text-slate-500">Iniciada em</dt>
+                    <dd>{formatDateTime(wo.startedAt)}</dd>
+                  </div>
+                ) : null}
+                {wo.finishedAt ? (
+                  <div>
+                    <dt className="font-medium text-slate-500">Concluída em</dt>
+                    <dd>{formatDateTime(wo.finishedAt)}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              {wo.result ? (
+                <p className="mt-2 whitespace-pre-wrap text-sm text-slate-700">
+                  <span className="font-medium">Resultado: </span>
+                  {wo.result}
+                </p>
+              ) : null}
+              {wo.cancelReason ? (
+                <p className="mt-2 whitespace-pre-wrap text-sm text-red-700">
+                  <span className="font-medium">Cancelamento: </span>
+                  {wo.cancelReason}
+                </p>
+              ) : null}
+              {wo.checklistCount > 0 ? (
+                <div className="mt-3 space-y-2">
+                  <ProgressBar
+                    value={(wo.checklistDoneCount / wo.checklistCount) * 100}
+                    label={`Checklist: ${wo.checklistDoneCount} de ${wo.checklistCount} etapas`}
+                  />
+                  <ul className="space-y-0.5 text-xs">
+                    {wo.checklist.map((item, index) => (
+                      <li
+                        key={`${wo.id}-${index}`}
+                        className={item.done ? "text-slate-400 line-through" : "text-slate-600"}
+                      >
+                        {item.done ? "Concluída — " : "Pendente — "}
+                        {item.label}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </section>
+          );
+        })}
+
+        <div className="border-t border-slate-100 pt-3">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Movimentações da execução
+          </p>
+          {events.length === 0 ? (
+            <p className="mt-2 text-sm text-slate-500">Nenhuma movimentação registrada ainda.</p>
+          ) : (
+            <ol className="mt-2 max-h-80 space-y-2 overflow-y-auto pr-1">
+              {events.map((event) => (
+                <li key={event.id} className="border-l-2 border-slate-200 pl-3">
+                  <p className="text-sm text-slate-700">{workOrderEventText(event)}</p>
+                  {event.body && event.type === "status_change" ? (
+                    <p className="mt-0.5 whitespace-pre-wrap text-xs text-slate-600">{event.body}</p>
+                  ) : null}
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    {event.workOrderCode} · {event.userName} · {formatDateTime(event.createdAt)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function workOrderEventText(event: TicketWorkOrderEvent): string {
+  if (event.type === "status_change") {
+    const from = event.fromStatus
+      ? (WORK_ORDER_STATUS_LABEL[event.fromStatus as WorkOrderStatus] ?? event.fromStatus)
+      : "";
+    const to = event.toStatus
+      ? (WORK_ORDER_STATUS_LABEL[event.toStatus as WorkOrderStatus] ?? event.toStatus)
+      : "";
+    return `Situação da ${event.workOrderCode}: ${from ? `${from} → ` : ""}${to}`;
+  }
+  if (event.body) return event.body;
+  switch (event.type) {
+    case "created":
+      return `${event.workOrderCode} criada`;
+    case "comment":
+      return "Atualização registrada na ordem";
+    case "assignment":
+      return `Responsável da ${event.workOrderCode} atualizado`;
+    case "checklist":
+      return `Checklist da ${event.workOrderCode} atualizado`;
+    case "material_use":
+      return `Material utilizado na ${event.workOrderCode}`;
+    default:
+      return event.type;
+  }
+}
+
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -736,6 +988,8 @@ function historyLabel(action: string): string {
     "ticket.resolve": "Chamado resolvido",
     "ticket.cancel": "Chamado cancelado",
     "ticket.convert": "Convertido em ordem de serviço",
+    "ticket.auto_resolve": "Resolvido automaticamente ao concluir a ordem de serviço",
+    "ticket.auto_cancel": "Cancelado automaticamente ao cancelar a ordem de serviço",
     "ticket.material": "Material registrado",
   };
   return labels[action] ?? action;

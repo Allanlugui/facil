@@ -117,9 +117,9 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
         ? oneRow<Record<string, number>>(
             c.env.DB,
             `SELECT
-               SUM(CASE WHEN t.status IN ('open','in_progress','waiting_material') THEN 1 ELSE 0 END) AS open_count,
+               SUM(CASE WHEN t.status IN ('open','in_progress','waiting_material','converted') THEN 1 ELSE 0 END) AS open_count,
                SUM(CASE WHEN t.status = 'open' THEN 1 ELSE 0 END) AS pending_count,
-               SUM(CASE WHEN t.priority IN ('high','urgent') AND t.status IN ('open','in_progress','waiting_material') THEN 1 ELSE 0 END) AS critical_count,
+               SUM(CASE WHEN t.priority IN ('high','urgent') AND t.status IN ('open','in_progress','waiting_material','converted') THEN 1 ELSE 0 END) AS critical_count,
                SUM(CASE WHEN t.status = 'resolved' AND t.resolved_at >= ? THEN 1 ELSE 0 END) AS resolved_30d
              FROM tickets t
             WHERE 1=1 ${ticketScope}`,
@@ -495,7 +495,7 @@ router.get("/alerts", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) =
       ? countRows(
           c.env.DB,
           `SELECT COUNT(*) FROM tickets t
-            WHERE t.status IN ('open','in_progress','waiting_material')
+            WHERE t.status IN ('open','in_progress','waiting_material','converted')
               AND t.priority IN ('high','urgent') ${ticketScope}`,
           ticketParams,
         )

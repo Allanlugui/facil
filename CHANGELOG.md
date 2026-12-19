@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.16.0] — 2026-12-19
+
+**Chamado acompanha a ordem de serviço — e se encerra sozinho**
+
+- **Acompanhamento no chamado**: ao converter um chamado em ordem de serviço, a tela do chamado ganha o cartão "Execução da ordem de serviço" com a OS principal e todas as filhas (situação, responsável, prioridade, datas, resultado/cancelamento, progresso do checklist) e a linha do tempo mesclada das movimentações. Quem tem `workorders.view` ganha atalho para a ordem completa; o solicitante — sem essa permissão — acompanha tudo sem sair do chamado (nada de API de ordens liberada: o payload continua preso à visibilidade do ticket).
+- **Encerramento automático**: quando a OS principal e todas as filhas estão concluídas, o chamado sai de `converted` para `resolved` sozinho (resultado da OS, auditoria `ticket.auto_resolve`, aviso ao solicitante); se a execução é cancelada por completo, o chamado vai para `cancelled` (`ticket.auto_cancel`). Filha ainda aberta mantém o chamado convertido e visível.
+- **Listas coerentes**: o filtro "somente abertos" e os contadores do painel passam a incluir `converted` (a execução continua aberta até terminar).
+- Testes: 2 cenários novos em `05-tickets.spec.ts` (acompanhamento com filha + auto-resolução; auto-cancelamento). Sem migration.
+
 ## [0.15.6] — 2026-12-03
 
 **Câmera da execução liberada**

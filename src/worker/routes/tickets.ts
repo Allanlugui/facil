@@ -167,7 +167,7 @@ router.get("/", requirePermission(PERMISSIONS.TICKETS_VIEW), async (c) => {
     clauses.push("t.status = ?");
     params.push(status);
   }
-  if (open) clauses.push("t.status IN ('open','in_progress','waiting_material')");
+  if (open) clauses.push("t.status IN ('open','in_progress','waiting_material','converted')");
   if (priority) {
     clauses.push("t.priority = ?");
     params.push(priority);
@@ -253,6 +253,14 @@ router.get("/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (c) => {
 
   const materials = await listMaterialUse(c.env.DB, "ticket", id);
 
+  // Execução da OS vinculada (0.16.0): quem abriu o chamado acompanha a OS e
+  // as filhas sem precisar de `workorders.view` — o acesso continua preso à
+  // visibilidade do ticket (`assertTicketVisible` acima), nunca à listagem de
+  // ordens. O payload vai enxuto (resumo + checklist + linha do tempo).
+  const execution = row.work_order_id
+    ? await fetchTicketExecution(c.env.DB, String(row.work_order_id))
+    : { workOrders: [], workOrderEvents: [] };
+
   const history = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT a.id, a.action, a.actor_name, a.after_json, a.created_at
@@ -275,6 +283,8 @@ router.get("/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (c) => {
         createdAt: String(cm.created_at),
       })),
     materials,
+    workOrders: execution.workOrders,
+    workOrderEvents: execution.workOrderEvents,
     history: history.map((h) => ({
       id: String(h.id),
       action: String(h.action),
@@ -862,6 +872,107 @@ function safeParse(value: unknown): unknown {
   } catch {
     return null;
   }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Execução da ordem de serviço vinculada ao chamado                          */
+/* -------------------------------------------------------------------------- */
+
+/** Árvore da OS a partir da raiz (a OS do ticket); filhas em qualquer nível. */
+const WORK_ORDER_TREE_CTE = `
+  WITH RECURSIVE tree(id, depth) AS (
+    SELECT id, 0 FROM work_orders WHERE id = ?
+    UNION ALL
+    SELECT w.id, tree.depth + 1
+      FROM work_orders w JOIN tree ON w.parent_work_order_id = tree.id
+  )`;
+
+/**
+ * Resumo da OS do ticket e de todas as suas filhas, com checklist e a linha
+ * do tempo mesclada. Só roda no detalhe do ticket: o solicitante (sem
+ * `workorders.view`) enxerga a execução pelo próprio chamado.
+ */
+async function fetchTicketExecution(db: D1Database, primaryId: string) {
+  const woRows = await allRows<Record<string, unknown>>(
+    db,
+    `${WORK_ORDER_TREE_CTE}
+     SELECT w.id, w.code, w.title, w.status, w.priority, w.parent_work_order_id,
+            pw.code AS parent_code, w.planned_at, w.started_at, w.finished_at,
+            w.result, w.cancel_reason, asg.name AS assignee_name, tree.depth,
+            (SELECT COUNT(*) FROM work_order_checklist_items ci WHERE ci.work_order_id = w.id) AS checklist_count,
+            (SELECT COUNT(*) FROM work_order_checklist_items ci
+              WHERE ci.work_order_id = w.id AND ci.is_done = 1) AS checklist_done_count
+       FROM tree
+       JOIN work_orders w ON w.id = tree.id
+       LEFT JOIN work_orders pw ON pw.id = w.parent_work_order_id
+       LEFT JOIN users asg ON asg.id = w.assignee_id
+      ORDER BY tree.depth ASC, w.created_at ASC, w.id ASC`,
+    [primaryId],
+  );
+  if (woRows.length === 0) return { workOrders: [], workOrderEvents: [] };
+
+  const checklistRows = await allRows<Record<string, unknown>>(
+    db,
+    `${WORK_ORDER_TREE_CTE}
+     SELECT ci.work_order_id, ci.label, ci.is_done
+       FROM work_order_checklist_items ci
+      WHERE ci.work_order_id IN (SELECT id FROM tree)
+      ORDER BY ci.sort_order ASC, ci.created_at ASC, ci.id ASC`,
+    [primaryId],
+  );
+  const checklistByWorkOrder = new Map<string, { label: string; done: boolean }[]>();
+  for (const item of checklistRows) {
+    const woId = String(item.work_order_id);
+    const list = checklistByWorkOrder.get(woId) ?? [];
+    list.push({ label: String(item.label), done: Number(item.is_done) === 1 });
+    checklistByWorkOrder.set(woId, list);
+  }
+
+  const eventRows = await allRows<Record<string, unknown>>(
+    db,
+    `${WORK_ORDER_TREE_CTE}
+     SELECT e.id, e.work_order_id, w.code AS work_order_code, e.type,
+            e.from_status, e.to_status, e.body, e.created_at, u.name AS user_name
+       FROM work_order_events e
+       JOIN work_orders w ON w.id = e.work_order_id
+       JOIN users u ON u.id = e.user_id
+      WHERE e.work_order_id IN (SELECT id FROM tree)
+      ORDER BY e.created_at ASC, e.id ASC`,
+    [primaryId],
+  );
+
+  return {
+    workOrders: woRows.map((row) => ({
+      id: String(row.id),
+      code: String(row.code),
+      title: String(row.title),
+      status: String(row.status),
+      priority: String(row.priority),
+      parentWorkOrderId: row.parent_work_order_id ? String(row.parent_work_order_id) : null,
+      parentCode: row.parent_code ? String(row.parent_code) : null,
+      depth: Number(row.depth ?? 0),
+      assigneeName: row.assignee_name ? String(row.assignee_name) : null,
+      plannedAt: row.planned_at ? String(row.planned_at) : null,
+      startedAt: row.started_at ? String(row.started_at) : null,
+      finishedAt: row.finished_at ? String(row.finished_at) : null,
+      result: row.result ? String(row.result) : null,
+      cancelReason: row.cancel_reason ? String(row.cancel_reason) : null,
+      checklistCount: Number(row.checklist_count ?? 0),
+      checklistDoneCount: Number(row.checklist_done_count ?? 0),
+      checklist: checklistByWorkOrder.get(String(row.id)) ?? [],
+    })),
+    workOrderEvents: eventRows.map((row) => ({
+      id: String(row.id),
+      workOrderId: String(row.work_order_id),
+      workOrderCode: String(row.work_order_code),
+      type: String(row.type),
+      fromStatus: row.from_status ? String(row.from_status) : null,
+      toStatus: row.to_status ? String(row.to_status) : null,
+      body: row.body ? String(row.body) : null,
+      userName: String(row.user_name),
+      createdAt: String(row.created_at),
+    })),
+  };
 }
 
 export function mapTicket(row: Record<string, unknown>) {

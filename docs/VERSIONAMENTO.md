@@ -249,3 +249,10 @@ A trigésima segunda entrega foi publicada na versão **0.15.5**, em 01/12/2026:
 **Marca em toda a largura do cabeçalho (patch)**.
 - Logo completa de 104×32 para 196×67; cabeçalho fixo em 88px; gaveta mobile com a mesma marca.
 - **Sem mudança de API/banco.** Ajuste de interface: subiu o **patch**.
+
+A trigésima quarta entrega foi publicada na versão **0.16.0**, em 19/12/2026:
+**Chamado acompanha a OS — e se encerra sozinho (minor)**.
+- Cartão de execução no detalhe do chamado: OS principal e filhas (situação, responsável, checklist, linha do tempo mesclada), preso à visibilidade do ticket — solicitante sem `workorders.view` acompanha sem abrir a API de ordens.
+- OS principal + filhas terminais ⇒ ticket `resolved` (ou `cancelled`) automático, com auditoria e aviso; filha aberta mantém `converted`.
+- Filtro "somente abertos" e painel incluem `converted` como aberto.
+- **Sem migration.** Funcionalidade nova: subiu o **minor**.
