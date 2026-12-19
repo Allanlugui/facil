@@ -236,6 +236,45 @@ class PdfBuilder {
     this.y -= 2;
   }
 
+  /** Tabela simples do documento operacional (cabeçalho + linhas divisórias). */
+  table(headers: string[], widths: number[], rows: string[][]): void {
+    const size = 9.5;
+    const drawRow = (cells: string[], isHeader: boolean) => {
+      const font = isHeader ? this.boldFont : this.regular;
+      const cellLines = cells.map((cell, i) => this.wrap(cell, font, size, (widths[i] ?? 0) - 8));
+      const height = Math.max(...cellLines.map((lines) => lines.length)) * size * 1.3 + 8;
+      this.ensure(height);
+      let x = MARGIN;
+      cells.forEach((_, i) => {
+        let cy = this.y;
+        for (const line of cellLines[i] ?? []) {
+          if (line) {
+            this.page.drawText(line, {
+              x: x + 4,
+              y: cy - size,
+              size,
+              font,
+              color: isHeader ? COLOR_TITLE : COLOR_BODY,
+            });
+          }
+          cy -= size * 1.3;
+        }
+        x += widths[i] ?? 0;
+      });
+      this.y -= height;
+      this.page.drawLine({
+        start: { x: MARGIN, y: this.y + 2 },
+        end: { x: PAGE_W - MARGIN, y: this.y + 2 },
+        thickness: 0.5,
+        color: COLOR_RULE,
+      });
+      this.y -= 4;
+    };
+    drawRow(headers, true);
+    for (const row of rows) drawRow(row, false);
+    this.y -= 2;
+  }
+
   header(args: {
     identity: Identity;
     logo: PDFImage | null;
@@ -465,13 +504,15 @@ async function attachmentRows(db: D1Database, entityType: string, entityId: stri
   );
 }
 
+/** PDFs gerados pelo próprio documento — nunca listados como anexo de si mesmos. */
+const GENERATED_PDF_PATTERN = /^(chamado|ordem)-[a-z0-9-]+\.pdf$/i;
+
 function drawAttachments(builder: PdfBuilder, rows: Record<string, unknown>[], timezone: string): void {
+  // Documento operacional: sem anexo relevante, a seção nem aparece.
+  const visible = rows.filter((row) => !GENERATED_PDF_PATTERN.test(String(row.filename)));
+  if (visible.length === 0) return;
   builder.section("Anexos e evidências");
-  if (rows.length === 0) {
-    builder.text("Nenhum anexo registrado neste registro.");
-    return;
-  }
-  for (const row of rows) {
+  for (const row of visible) {
     builder.bullet(
       `${String(row.filename)} (${String(row.mime_type)}, ${humanSize(Number(row.size_bytes))}) - ${String(row.uploaded_by_name)} em ${formatDateTimePdf(String(row.created_at), timezone)}`,
     );
@@ -483,37 +524,30 @@ function drawMaterials(
   items: Awaited<ReturnType<typeof listMaterialUse>>,
   timezone: string,
 ): void {
+  // Documento operacional: sem consumo, nenhuma seção vazia.
+  if (items.length === 0) return;
   builder.section("Materiais utilizados");
-  if (items.length === 0) {
-    builder.text("Nenhum material registrado.");
-    return;
-  }
+  const widths = [0.42, 0.12, 0.18, 0.28].map((f) => f * CONTENT_W);
+  builder.table(
+    ["Material", "Qtd.", "Unidade", "Retirado de"],
+    widths,
+    items.map((item) => [
+      item.productName,
+      formatQtyPdf(item.qtyMilli),
+      item.uomCode,
+      item.locationName ?? "-",
+    ]),
+  );
   for (const item of items) {
-    builder.bullet(
-      `${item.productName} - ${formatQtyPdf(item.qtyMilli)} ${item.uomCode}` +
-        `${item.locationName ? ` (retirado de ${item.locationName})` : ""}` +
-        ` por ${item.userName} em ${formatDateTimePdf(item.occurredAt, timezone)}` +
-        `${item.notes ? ` - ${item.notes}` : ""}`,
-    );
+    if (item.notes) {
+      builder.bullet(`${item.productName}: ${item.notes} (${item.userName}, ${formatDateTimePdf(item.occurredAt, timezone)})`);
+    }
   }
 }
 
 /* -------------------------------------------------------------------------- */
 /* Documento do chamado                                                       */
 /* -------------------------------------------------------------------------- */
-
-const TICKET_HISTORY_LABEL: Record<string, string> = {
-  "ticket.create": "Chamado criado",
-  "ticket.assign": "Responsável alterado",
-  "ticket.update": "Dados atualizados",
-  "ticket.resolve": "Atendimento registrado",
-  "ticket.cancel": "Chamado cancelado",
-  "ticket.convert": "Convertido em ordem de serviço",
-  "ticket.auto_resolve": "Resolvido ao concluir a ordem de serviço",
-  "ticket.auto_cancel": "Cancelado ao cancelar a ordem de serviço",
-  "ticket.comment": "Comentário publicado",
-  "document.generate": "Documento PDF gerado",
-};
 
 router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (c) => {
   const user = currentUser(c);
@@ -526,12 +560,13 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
             t.resolved_at, t.cancel_reason, t.created_at, t.updated_at,
             t.requester_id, t.assignee_id, t.location_id,
             c.name AS category_name,
-            l.name AS location_name, l.path AS location_path,
+            l.name AS location_name, l.path AS location_path, un.name AS unit_name,
             rq.name AS requester_name, asg.name AS assignee_name, rb.name AS resolved_by_name,
             wo.code AS work_order_code, wo.title AS work_order_title, wo.status AS work_order_status
        FROM tickets t
        LEFT JOIN ticket_categories c ON c.id = t.category_id
        LEFT JOIN locations l ON l.id = t.location_id
+       LEFT JOIN units un ON un.id = l.unit_id
        JOIN users rq ON rq.id = t.requester_id
        LEFT JOIN users asg ON asg.id = t.assignee_id
        LEFT JOIN users rb ON rb.id = t.resolved_by
@@ -567,12 +602,6 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
   );
   const materials = await listMaterialUse(c.env.DB, "ticket", id);
   const attachments = await attachmentRows(c.env.DB, "ticket", id);
-  const history = await allRows<Record<string, unknown>>(
-    c.env.DB,
-    `SELECT action, actor_name, created_at FROM audit_log
-      WHERE entity_type = 'ticket' AND entity_id = ? ORDER BY created_at ASC, id ASC`,
-    [id],
-  );
 
   const builder = new PdfBuilder();
   await builder.init();
@@ -590,7 +619,8 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
   builder.keyValue("Categoria", ticket.category_name ? String(ticket.category_name) : null);
   builder.keyValue("Prioridade", priorityLabel(String(ticket.priority)));
   builder.keyValue("Solicitante", String(ticket.requester_name));
-  builder.keyValue("Responsável", ticket.assignee_name ? String(ticket.assignee_name) : "Sem responsável");
+  builder.keyValue("Responsável", ticket.assignee_name ? String(ticket.assignee_name) : null);
+  builder.keyValue("Unidade", ticket.unit_name ? String(ticket.unit_name) : null);
   builder.keyValue(
     "Local",
     ticket.location_path ? String(ticket.location_path) : ticket.location_name ? String(ticket.location_name) : null,
@@ -601,27 +631,28 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
     builder.keyValue("Resolvido em", formatDateTimePdf(String(ticket.resolved_at), identity.timezone));
   }
 
-  builder.section("Descrição");
+  builder.section("Descrição da solicitação");
   builder.text(ticket.description ? String(ticket.description) : "Sem descrição registrada.");
 
-  builder.section("Atendimento");
-  if (visibleComments.length === 0) {
-    builder.text("Nenhum comentário registrado.");
-  }
-  for (const comment of visibleComments) {
-    const internal = Number(comment.is_internal) === 1;
-    builder.text(
-      `${String(comment.user_name)} em ${formatDateTimePdf(String(comment.created_at), identity.timezone)}${internal ? " (nota interna)" : ""}:`,
-      { size: 9.5, color: COLOR_MUTED, gapAfter: 1 },
-    );
-    builder.text(String(comment.body), { gapAfter: 6 });
-  }
-  if (ticket.work_order_code) {
-    builder.keyValue(
-      "Ordem de serviço vinculada",
-      `${String(ticket.work_order_code)} - ${String(ticket.work_order_title ?? "")}` +
-        ` (${WORK_ORDER_STATUS_LABEL[String(ticket.work_order_status) as WorkOrderStatus] ?? String(ticket.work_order_status)})`,
-    );
+  // Atendimento só aparece com conteúdo: comentários autorizados e o
+  // encaminhamento para a OS. Sem nenhum dos dois, a seção é omitida.
+  if (visibleComments.length > 0 || ticket.work_order_code) {
+    builder.section("Atendimento e encaminhamento");
+    for (const comment of visibleComments) {
+      const internal = Number(comment.is_internal) === 1;
+      builder.text(
+        `${String(comment.user_name)} em ${formatDateTimePdf(String(comment.created_at), identity.timezone)}${internal ? " (nota interna)" : ""}:`,
+        { size: 9.5, color: COLOR_MUTED, gapAfter: 1 },
+      );
+      builder.text(String(comment.body), { gapAfter: 6 });
+    }
+    if (ticket.work_order_code) {
+      builder.keyValue(
+        "Ordem de serviço vinculada",
+        `${String(ticket.work_order_code)} - ${String(ticket.work_order_title ?? "")}` +
+          ` (${WORK_ORDER_STATUS_LABEL[String(ticket.work_order_status) as WorkOrderStatus] ?? String(ticket.work_order_status)})`,
+      );
+    }
   }
 
   drawMaterials(builder, materials, identity.timezone);
@@ -639,17 +670,6 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
     if (ticket.cancel_reason) {
       builder.keyValue("Motivo do cancelamento", String(ticket.cancel_reason));
     }
-  }
-
-  builder.section("Histórico");
-  if (history.length === 0) {
-    builder.text("Sem eventos registrados.");
-  }
-  for (const entry of history) {
-    const action = String(entry.action);
-    builder.bullet(
-      `${TICKET_HISTORY_LABEL[action] ?? action} - ${String(entry.actor_name)} em ${formatDateTimePdf(String(entry.created_at), identity.timezone)}`,
-    );
   }
 
   builder.footer(
@@ -679,32 +699,6 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
 /* Documento da ordem de serviço                                              */
 /* -------------------------------------------------------------------------- */
 
-function workOrderEventLabel(event: {
-  type: string;
-  from_status: string | null;
-  to_status: string | null;
-  body: string | null;
-}): string {
-  const statusName = (value: string | null) =>
-    value ? (WORK_ORDER_STATUS_LABEL[value as WorkOrderStatus] ?? value) : "";
-  switch (event.type) {
-    case "created":
-      return event.body ?? "Ordem criada";
-    case "status_change":
-      return `Situação alterada${event.from_status ? ` de ${statusName(event.from_status)}` : ""}${event.to_status ? ` para ${statusName(event.to_status)}` : ""}`;
-    case "comment":
-      return event.body ?? "Comentário registrado";
-    case "assignment":
-      return event.body ?? "Responsável atualizado";
-    case "material_use":
-      return event.body ?? "Material registrado";
-    case "checklist":
-      return event.body ?? "Checklist atualizado";
-    default:
-      return event.body ?? event.type;
-  }
-}
-
 router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => {
   const user = currentUser(c);
   const id = c.req.param("id");
@@ -716,16 +710,19 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
             w.planned_at, w.started_at, w.finished_at, w.result, w.cancel_reason, w.notes,
             w.created_at, w.updated_at, w.location_id,
             c.name AS category_name,
-            l.name AS location_name, l.path AS location_path,
+            l.name AS location_name, l.path AS location_path, un.name AS unit_name,
             asg.name AS assignee_name, cb.name AS created_by_name,
             t.code AS ticket_code, t.title AS ticket_title, t.status AS ticket_status,
+            rq.name AS ticket_requester_name,
             pw.code AS parent_code, pw.title AS parent_title, pw.status AS parent_status
        FROM work_orders w
        LEFT JOIN ticket_categories c ON c.id = w.category_id
        LEFT JOIN locations l ON l.id = w.location_id
+       LEFT JOIN units un ON un.id = l.unit_id
        LEFT JOIN users asg ON asg.id = w.assignee_id
        JOIN users cb ON cb.id = w.created_by
        LEFT JOIN tickets t ON t.id = w.ticket_id
+       LEFT JOIN users rq ON rq.id = t.requester_id
        LEFT JOIN work_orders pw ON pw.id = w.parent_work_order_id
       WHERE w.id = ?`,
     [id],
@@ -766,13 +763,6 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
     list.push(String(photo.filename));
     photosByItem.set(itemId, list);
   }
-  const events = await allRows<Record<string, unknown>>(
-    c.env.DB,
-    `SELECT e.type, e.from_status, e.to_status, e.body, e.created_at, u.name AS user_name
-       FROM work_order_events e JOIN users u ON u.id = e.user_id
-      WHERE e.work_order_id = ? ORDER BY e.created_at ASC, e.id ASC`,
-    [id],
-  );
   const materials = await listMaterialUse(c.env.DB, "work_order", id);
   const attachments = await attachmentRows(c.env.DB, "work_order", id);
 
@@ -791,98 +781,98 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
   builder.keyValue("Título", String(wo.title));
   builder.keyValue("Categoria", wo.category_name ? String(wo.category_name) : null);
   builder.keyValue("Prioridade", priorityLabel(String(wo.priority)));
-  builder.keyValue("Responsável", wo.assignee_name ? String(wo.assignee_name) : "Sem responsável");
+  builder.keyValue("Solicitante", wo.ticket_requester_name ? String(wo.ticket_requester_name) : null);
+  builder.keyValue("Responsável", wo.assignee_name ? String(wo.assignee_name) : null);
+  builder.keyValue("Unidade", wo.unit_name ? String(wo.unit_name) : null);
   builder.keyValue(
     "Local de execução",
     wo.location_path ? String(wo.location_path) : wo.location_name ? String(wo.location_name) : null,
   );
-  if (wo.ticket_code) {
-    builder.keyValue(
-      "Chamado de origem",
-      `${String(wo.ticket_code)} - ${String(wo.ticket_title ?? "")}` +
-        ` (${TICKET_STATUS_LABEL[String(wo.ticket_status) as TicketStatus] ?? String(wo.ticket_status)})`,
-    );
-  }
-  if (wo.parent_code) {
-    builder.keyValue(
-      "OS pai",
-      `${String(wo.parent_code)} - ${String(wo.parent_title ?? "")}` +
-        ` (${WORK_ORDER_STATUS_LABEL[String(wo.parent_status) as WorkOrderStatus] ?? String(wo.parent_status)})`,
-    );
-  }
-  for (const child of children) {
-    builder.keyValue(
-      "OS filha",
-      `${String(child.code)} - ${String(child.title)} (${WORK_ORDER_STATUS_LABEL[String(child.status) as WorkOrderStatus] ?? String(child.status)})`,
-    );
-  }
   if (Number(wo.requires_material ?? 0) === 1) {
     builder.keyValue("Material", "Depende de material do estoque");
   }
+  // Relações de forma discreta: uma linha discreta por vínculo, sem virar
+  // o destaque do documento operacional.
+  const relations: string[] = [];
+  if (wo.ticket_code) {
+    relations.push(
+      `Registro relacionado: chamado ${String(wo.ticket_code)} - ${String(wo.ticket_title ?? "")} (${TICKET_STATUS_LABEL[String(wo.ticket_status) as TicketStatus] ?? String(wo.ticket_status)})`,
+    );
+  }
+  if (wo.parent_code) {
+    relations.push(
+      `OS pai: ${String(wo.parent_code)} - ${String(wo.parent_title ?? "")} (${WORK_ORDER_STATUS_LABEL[String(wo.parent_status) as WorkOrderStatus] ?? String(wo.parent_status)})`,
+    );
+  }
+  for (const child of children) {
+    relations.push(
+      `OS filha: ${String(child.code)} - ${String(child.title)} (${WORK_ORDER_STATUS_LABEL[String(child.status) as WorkOrderStatus] ?? String(child.status)})`,
+    );
+  }
+  for (const relation of relations) {
+    builder.text(relation, { size: 9, color: COLOR_MUTED, gapAfter: 1 });
+  }
 
-  builder.section("Descrição do serviço");
-  builder.text(wo.description ? String(wo.description) : "Sem descrição registrada.");
+  builder.section("Descrição e escopo do serviço");
+  builder.text(wo.description ? String(wo.description) : "Sem descrição registrada.", { size: 10.5 });
 
   builder.section("Planejamento e execução");
+  builder.text("Planejamento", { size: 10, bold: true, color: COLOR_MUTED, gapAfter: 2 });
   builder.keyValue("Criada em", formatDateTimePdf(String(wo.created_at), identity.timezone));
   builder.keyValue("Criada por", wo.created_by_name ? String(wo.created_by_name) : null);
   builder.keyValue("Planejada para", wo.planned_at ? formatDateTimePdf(String(wo.planned_at), identity.timezone) : null);
+  builder.text("Execução efetiva", { size: 10, bold: true, color: COLOR_MUTED, gapAfter: 2 });
   builder.keyValue("Iniciada em", wo.started_at ? formatDateTimePdf(String(wo.started_at), identity.timezone) : null);
   builder.keyValue("Finalizada em", wo.finished_at ? formatDateTimePdf(String(wo.finished_at), identity.timezone) : null);
 
-  builder.section("Checklist de execução");
-  if (checklist.length === 0) {
-    builder.text("Nenhuma etapa de checklist registrada.");
-  }
-  for (const item of checklist) {
-    const done = Number(item.is_done) === 1;
-    const situation = done
-      ? `Concluída${item.done_at ? ` em ${formatDateTimePdf(String(item.done_at), identity.timezone)}` : ""}${item.done_by_name ? ` por ${String(item.done_by_name)}` : ""}`
-      : "Pendente";
-    builder.bullet(`${String(item.label)} - ${situation}`);
-    if (item.notes) builder.text(String(item.notes), { size: 9.5, color: COLOR_MUTED, gapAfter: 2 });
-    const itemPhotos = photosByItem.get(String(item.id)) ?? [];
-    if (itemPhotos.length > 0) {
-      builder.text(`Evidências (${itemPhotos.length}): ${itemPhotos.join(", ")}`, {
-        size: 9,
-        color: COLOR_MUTED,
-        gapAfter: 2,
-      });
+  // Checklist operacional: situação ATUAL de cada etapa, sem o histórico de
+  // alterações. Sem etapas, a seção nem aparece.
+  if (checklist.length > 0) {
+    builder.section("Checklist de execução");
+    for (const item of checklist) {
+      const done = Number(item.is_done) === 1;
+      const situation = done
+        ? `Concluída${item.done_at ? ` em ${formatDateTimePdf(String(item.done_at), identity.timezone)}` : ""}${item.done_by_name ? ` por ${String(item.done_by_name)}` : ""}`
+        : "Pendente";
+      builder.bullet(`${String(item.label)} - ${situation}`);
+      if (item.notes) builder.text(String(item.notes), { size: 9.5, color: COLOR_MUTED, gapAfter: 2 });
+      const itemPhotos = photosByItem.get(String(item.id)) ?? [];
+      if (itemPhotos.length > 0) {
+        builder.text(`Evidências (${itemPhotos.length}): ${itemPhotos.join(", ")}`, {
+          size: 9,
+          color: COLOR_MUTED,
+          gapAfter: 2,
+        });
+      }
     }
   }
 
   drawMaterials(builder, materials, identity.timezone);
   drawAttachments(builder, attachments, identity.timezone);
 
-  builder.section("Resultado");
-  if (wo.result) {
-    builder.text(String(wo.result));
-  }
-  if (wo.cancel_reason) {
-    builder.keyValue("Cancelamento", String(wo.cancel_reason));
-  }
-  if (wo.notes) {
-    builder.keyValue("Observações", String(wo.notes));
-  }
-  if (!wo.result && !wo.cancel_reason && !wo.notes) {
-    builder.text("Sem resultado registrado.");
+  // Resultado só quando existe: OS em andamento não se apresenta como concluída.
+  if (wo.result || wo.cancel_reason || wo.notes) {
+    builder.section("Resultado e observações finais");
+    if (wo.result) {
+      builder.text(String(wo.result));
+    }
+    if (wo.cancel_reason) {
+      builder.keyValue("Cancelamento", String(wo.cancel_reason));
+    }
+    if (wo.notes) {
+      builder.keyValue("Observações", String(wo.notes));
+    }
   }
 
-  builder.section("Histórico");
-  if (events.length === 0) {
-    builder.text("Sem eventos registrados.");
+  // Responsáveis e aceite: espaço para assinatura manual — nenhuma
+  // assinatura ou aprovação é inventada pelo documento.
+  builder.section("Responsáveis e aceite");
+  builder.keyValue("Responsável pela execução", wo.assignee_name ? String(wo.assignee_name) : null);
+  builder.keyValue("Criada por", wo.created_by_name ? String(wo.created_by_name) : null);
+  if (wo.ticket_requester_name) {
+    builder.text("Aceite do solicitante: ________________________________________", { gapAfter: 10 });
   }
-  for (const event of events) {
-    const label = workOrderEventLabel({
-      type: String(event.type),
-      from_status: event.from_status ? String(event.from_status) : null,
-      to_status: event.to_status ? String(event.to_status) : null,
-      body: event.body ? String(event.body) : null,
-    });
-    builder.bullet(
-      `${label} - ${String(event.user_name)} em ${formatDateTimePdf(String(event.created_at), identity.timezone)}`,
-    );
-  }
+  builder.text("Assinatura do responsável: ________________________________________", { gapAfter: 10 });
 
   builder.footer(
     identity.legalName || identity.tradeName || identity.name || "Facil",

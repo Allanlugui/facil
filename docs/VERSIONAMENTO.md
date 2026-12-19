@@ -268,3 +268,8 @@ A trigésima sexta entrega foi publicada na versão **0.17.0**, em 19/12/2026:
 - `POST /api/documents/tickets/:id` e `/api/documents/workorders/:id` geram PDF estruturado (pdf-lib), salvam como anexo e auditam `document.generate`; "Imprimir / PDF" no menu ⋮ das duas telas, com prévia, download e impressão.
 - Identidade institucional em Configurações › Geral (`company.legal_name/trade_name/cnpj/address/phone/email`, migration `0031` com backup prévio do D1); campo vazio é omitido.
 - Comentário interno só entra no PDF para `tickets.view_all`; geração respeita a visibilidade do registro. **Sem tabelas novas.** Funcionalidade nova: subiu o **minor**. Próximas: B duplicação, C/D Central de Documentos (D-79).
+
+A trigésima sétima entrega foi publicada na versão **0.17.1**, em 19/12/2026:
+**Refinamento dos PDFs — documento operacional (patch)**.
+- Visual e mecanismo da 0.17.0 intactos; corpo reorganizado: fora histórico/eventos e seções vazias, materiais em tabela só quando existem, checklist pela situação atual, relações discretas, seção Responsáveis e aceite com assinatura manual.
+- PDF gerado não se lista como anexo de si mesmo. **Sem API/banco novos.** Refinamento de conteúdo: subiu o **patch**.

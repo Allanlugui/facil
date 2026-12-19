@@ -2,11 +2,13 @@ import { inflateSync } from "node:zlib";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   countRows,
+  createProduct,
   createStructure,
   createUser,
   expectError,
   findRoleId,
   resetDatabase,
+  seedStock,
   setupAdmin,
   type Actor,
   type Structure,
@@ -129,11 +131,15 @@ describe("23: documentos em PDF (impressão profissional)", () => {
     ).toBe(1);
 
     // Como solicitante: comentário público e identidade sim, interno nunca.
+    // Documento operacional: sem material, sem seção vazia; sem histórico.
     const asRequester = await pdfTextOf(ana, generated.body.id);
     expect(asRequester).toContain("COMENTARIOPUBLICO123");
     expect(asRequester).toContain("Empresa Teste Alpha LTDA");
     expect(asRequester).toContain("12345678000190");
+    expect(asRequester).toContain("Unidade Teste");
     expect(asRequester).not.toContain("SEGREDOINTERNOFRONT");
+    expect(asRequester).not.toContain("Nenhum material registrado");
+    expect(asRequester).not.toContain("Chamado criado");
 
     // Como gestão (view_all): o interno aparece, identificado como tal.
     const asManager = await manager.api.post<{ id: string }>(`/api/documents/tickets/${ticket.id}`, {});
@@ -178,6 +184,16 @@ describe("23: documentos em PDF (impressão profissional)", () => {
     });
     expect(comment.status).toBe(201);
 
+    // Material efetivamente consumido aparece na tabela do documento.
+    const produto = await createProduct(admin, { name: "FechaduraMatRadical", sku: "MAT-DOC-1" });
+    await seedStock(admin, structure.warehouseId, produto, 10);
+    const material = await tech.api.post(`/api/workorders/${woId}/materials`, {
+      requestKey: "material-doc-os-000001",
+      fromLocationId: structure.warehouseId,
+      items: [{ productId: produto, qty: 2 }],
+    });
+    expect(material.status).toBe(201);
+
     const generated = await manager.api.post<{ id: string; filename: string }>(
       `/api/documents/workorders/${woId}`,
       {},
@@ -189,14 +205,28 @@ describe("23: documentos em PDF (impressão profissional)", () => {
     expect(pdf).toContain("ORDEM DE SERVI");
     expect(pdf).toContain(ticket.code);
     expect(pdf).toContain("EtapaMarcadorAlpha");
-    expect(pdf).toContain("EventoMarcadorBeta");
+    // Documento operacional: histórico/comentários de execução não entram.
+    expect(pdf).not.toContain("EventoMarcadorBeta");
+    expect(pdf).toContain("FechaduraMatRadical");
+    expect(pdf).not.toContain("Nenhum material registrado");
+    expect(pdf).toContain("ACEITE");
 
+    // Segunda geração: o PDF anterior não se lista como anexo de si mesmo.
+    const regenerated = await manager.api.post<{ id: string; filename: string }>(
+      `/api/documents/workorders/${woId}`,
+      {},
+    );
+    expect(regenerated.status).toBe(201);
+    const pdf2 = await pdfTextOf(manager, regenerated.body.id);
+    expect(pdf2).not.toContain(generated.body.filename);
+
+    // Duas gerações auditadas (a inicial e a regeneração do teste acima).
     expect(
       await countRows(
         "SELECT COUNT(*) AS total FROM audit_log WHERE entity_id = ? AND action = 'document.generate'",
         [woId],
       ),
-    ).toBe(1);
+    ).toBe(2);
 
     // Sem workorders.view, o solicitante não gera (nem baixa) o PDF da OS.
     const forbidden = await ana.api.post(`/api/documents/workorders/${woId}`, {});

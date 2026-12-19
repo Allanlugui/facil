@@ -3,6 +3,17 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.17.1] — 2026-12-19
+
+**Refinamento dos PDFs: documento operacional, não dump do registro**
+
+- **Visual preservado** (cabeçalho institucional, logo, tipografia, cores, paginação, geração/salvamento/download idênticos); mudou só o conteúdo do corpo.
+- **Fora do documento operacional**: histórico completo de eventos/auditoria, comentários de execução da OS e seções vazias ("Nenhum material...", checklist vazio, resultado ausente). Os dados continuam no sistema — só não são impressos.
+- **OS reorganizada**: identificação com solicitante/unidade/local e relações (chamado pai/filhas) em linha discreta; "Descrição e escopo" em destaque; Planejamento × Execução efetiva separados; checklist só com a situação atual; materiais em **tabela** (Material/Qtd./Unidade/Local) só quando existem; nova seção final **Responsáveis e aceite** com linhas para assinatura manual (nada inventado).
+- **Chamado**: unidade na identificação, responsável omitido quando não atribuído, "Descrição da solicitação", Atendimento só com conteúdo; histórico removido.
+- **Anexos**: PDFs gerados anteriormente não se listam como evidência do documento atual (sem referência circular).
+- Sem mudança de API/banco/regras; estrutura preparada para futuros Relatório de Conclusão/Auditoria separados.
+
 ## [0.17.0] — 2026-12-19
 
 **Impressão profissional em PDF (Etapa A) — chamado e OS**
