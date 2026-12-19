@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.17.1",
+    "version": "0.18.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-19T19:05:34-03:00",
-    "treeHash": "28eaa1163d83131a9fb6d8e475c1bfe4a4a34015ced70d7a40cd003a11b110cc",
-    "fileCount": 228
+    "signedAt": "2026-12-19T19:44:44-03:00",
+    "treeHash": "f3d0bd27da0b1d3a10570ef33570873893b60acd203548a74c863fb218da30c4",
+    "fileCount": 229
   },
-  "signature": "opOSmXowzEQ7Ycq64EY7+qh72XuBLU5R9Qt+2Qy623NucbjLwd+JFsJzdpuHntATP4rCKKTFK78p1Q6aePy1AQ==",
+  "signature": "k31wFUG+vWafxU+JAnC4lHvT00rypPbUgAQCyz6JllZNDHQxRWw9UJG8jkDaPi9ukVHWq1N0Z8qbRW3AwxEqCA==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "667aac53a941a9f1b338b501869785cc62198bf097c909d8cf26d14de444cd43",
-      "bytes": 51569
+      "sha256": "44fd0ffc6262006dae4b71eb5e2017c8270ea50dcf9f491f6568e23a75571829",
+      "bytes": 52814
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "f3b8a36c538a35c75a49f42541356ee124102f2fbd9644db7dacd955dfa33146",
-      "bytes": 20639
+      "sha256": "3cbee96a997de26175bc6721145f1e13a990d7d565fbf82519785ff3901a231e",
+      "bytes": 20681
     },
     {
       "path": "branding/README.md",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "729e813eafc69506b4026a775167eecfacc8bf918c00509ed66789a7785cbd83",
-      "bytes": 18616
+      "sha256": "0f72abcca007b2bfacfacd822a59b43d14039c6580410f95828e2cd19f46c2d9",
+      "bytes": 19192
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -314,12 +314,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "93bf8fd541463bf6379e65815445d66d040ca7cde4bb4eac7ec057538c2e1b5d",
+      "sha256": "cb6bea0f7ffc510359c5ad1a707e2da802e104a601b9b74f47ceda503869a868",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "6c3b8f999ca84307a17f734331b7a7e260c864928bf4bc9c45f17cb9a81d1bbb",
+      "sha256": "5d73048824b10bc2984c91315fe7639a7b21fda429818156311a0e86a080c6e5",
       "bytes": 1927
     },
     {
@@ -594,8 +594,8 @@
     },
     {
       "path": "src/client/pages/tickets.tsx",
-      "sha256": "2082159d7ffcb8e9dd12ac075ccb54aa843b5fd6cb2245bf6ca3ff3f504ab3d3",
-      "bytes": 57779
+      "sha256": "c8c6b288fae2f36ee2fec80800c0d2fe04c26ebb429b1a75798ffaf14af9b6f0",
+      "bytes": 64815
     },
     {
       "path": "src/client/pages/users.tsx",
@@ -604,8 +604,8 @@
     },
     {
       "path": "src/client/pages/workorders.tsx",
-      "sha256": "7e4f3b90242afbdb56c8b14f476e64baa543c3f4a8a782b52cb80e6e06389f62",
-      "bytes": 63327
+      "sha256": "e4504bbfda395302053e7112cc0613c6a86145b0c5714f91694274c9a6fab4c3",
+      "bytes": 71639
     },
     {
       "path": "src/client/public/_headers",
@@ -934,8 +934,8 @@
     },
     {
       "path": "src/worker/routes/tickets.ts",
-      "sha256": "6b397bbfeacba8a23c83fe845065cca9325f8ae292d1e64c2f57f7ff3c3aad7f",
-      "bytes": 37905
+      "sha256": "27fee90c43944f84493e577901b555df5c8b87dec47aa313b0eb3b739abf7dbe",
+      "bytes": 40484
     },
     {
       "path": "src/worker/routes/users.ts",
@@ -944,8 +944,8 @@
     },
     {
       "path": "src/worker/routes/workorders.ts",
-      "sha256": "601e38ba53be650bc317f11cc41d10c91250ccb1d066cde558befa4b6bf65faf",
-      "bytes": 56900
+      "sha256": "8321cdfa1e1ec533ecb686441b6a7806ad49a3059d2368b0a497ec795b406aff",
+      "bytes": 61801
     },
     {
       "path": "src/worker/search.ts",
@@ -1111,6 +1111,11 @@
       "path": "tests/23-documents.spec.ts",
       "sha256": "171a59d4346296c0af5800d78e2e0ed56ae09f725936a1205d32ae7ca46cd612",
       "bytes": 9902
+    },
+    {
+      "path": "tests/24-duplication.spec.ts",
+      "sha256": "1ef2372a443676aac412d6fe523d8a661c6fcc41e6e5c8c911d09bee034e05ec",
+      "bytes": 11175
     },
     {
       "path": "tests/helpers.ts",

@@ -565,6 +565,7 @@ export function TicketDetailPage() {
   const [converting, setConverting] = useState(false);
   const [usingMaterial, setUsingMaterial] = useState(false);
   const [printingDoc, setPrintingDoc] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [attachmentsRefresh, setAttachmentsRefresh] = useState(0);
 
   const state = useAsync(() => apiGet<TicketDetailResponse>(`/api/tickets/${id}`), [id]);
@@ -583,6 +584,9 @@ export function TicketDetailPage() {
   const showResolve = can(PERMISSIONS.TICKETS_RESOLVE) && active;
   const overflowItems = [
     { label: "Imprimir / PDF", onClick: () => setPrintingDoc(true) },
+    ...(can(PERMISSIONS.TICKETS_CREATE)
+      ? [{ label: "Duplicar chamado", onClick: () => setDuplicating(true) }]
+      : []),
     ...(can(PERMISSIONS.TICKETS_CANCEL) && active
       ? [
           {
@@ -837,6 +841,17 @@ export function TicketDetailPage() {
           endpoint={`/api/documents/tickets/${ticket.id}`}
           onClose={() => setPrintingDoc(false)}
           onGenerated={() => setAttachmentsRefresh((value) => value + 1)}
+        />
+      ) : null}
+
+      {duplicating ? (
+        <DuplicateTicketDialog
+          ticket={ticket}
+          onClose={() => setDuplicating(false)}
+          onCreated={(newId) => {
+            setDuplicating(false);
+            navigate(`/chamados/${newId}`);
+          }}
         />
       ) : null}
     </div>
@@ -1469,6 +1484,179 @@ function CancelTicketDialog({
             autoFocus
           />
         </Field>
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * Duplicação inteligente do chamado (Etapa B): rápida cria na hora com os
+ * dados compatíveis; personalizada abre a revisão dos campos. Histórico,
+ * comentários, anexos e situação final nunca são copiados.
+ */
+function DuplicateTicketDialog({
+  ticket,
+  onClose,
+  onCreated,
+}: {
+  ticket: TicketRow;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const toast = useToast();
+  const locations = useLocations();
+  const categories = useTicketCategories();
+  const [mode, setMode] = useState<"quick" | "custom">("quick");
+  const [title, setTitle] = useState(ticket.title);
+  const [description, setDescription] = useState(ticket.description ?? "");
+  const [categoryId, setCategoryId] = useState(ticket.categoryId ?? "");
+  const [locationId, setLocationId] = useState(ticket.locationId ?? "");
+  const [priority, setPriority] = useState<Priority>(ticket.priority);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const payload =
+        mode === "quick"
+          ? {}
+          : {
+              title,
+              description: description || null,
+              categoryId: categoryId || null,
+              locationId: locationId || null,
+              priority,
+            };
+      const result = await apiPost<{ id: string; code: string }>(
+        `/api/tickets/${ticket.id}/duplicate`,
+        payload,
+      );
+      toast.success(`Chamado duplicado como ${result.code}.`);
+      onCreated(result.id);
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      wide
+      title={`Duplicar chamado ${ticket.code}`}
+      description="Um novo chamado será criado a partir deste — o original não muda."
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={submit} loading={saving}>
+            {mode === "quick" ? "Criar cópia agora" : "Criar chamado duplicado"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error ? <Alert tone="red">{error}</Alert> : null}
+        <Alert tone="brand">
+          Serão reaproveitados título, descrição, categoria, local e prioridade.{" "}
+          <strong>Não serão copiados</strong> histórico, comentários, anexos nem a situação atual.
+        </Alert>
+        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Modo de duplicação">
+          <label
+            className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 transition-colors ${
+              mode === "quick" ? "border-brand-600 bg-brand-50/60" : "border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            <input
+              type="radio"
+              name="dupTicketMode"
+              className="mt-0.5 size-4 accent-brand-700"
+              checked={mode === "quick"}
+              onChange={() => setMode("quick")}
+            />
+            <span>
+              <span className="block text-sm font-medium text-slate-800">Duplicação rápida</span>
+              <span className="block text-xs text-slate-500">
+                Cria agora com os dados do original, sem revisar.
+              </span>
+            </span>
+          </label>
+          <label
+            className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 transition-colors ${
+              mode === "custom" ? "border-brand-600 bg-brand-50/60" : "border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            <input
+              type="radio"
+              name="dupTicketMode"
+              className="mt-0.5 size-4 accent-brand-700"
+              checked={mode === "custom"}
+              onChange={() => setMode("custom")}
+            />
+            <span>
+              <span className="block text-sm font-medium text-slate-800">Duplicação personalizada</span>
+              <span className="block text-xs text-slate-500">
+                Revise e ajuste os campos antes de criar.
+              </span>
+            </span>
+          </label>
+        </div>
+
+        {mode === "custom" ? (
+          <div className="space-y-4">
+            <Field label="Assunto" required htmlFor="dupTicketTitle">
+              <Input id="dupTicketTitle" value={title} onChange={(event) => setTitle(event.target.value)} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Categoria" htmlFor="dupTicketCategory">
+                <Select id="dupTicketCategory" value={categoryId} onChange={(event) => setCategoryId(event.target.value)}>
+                  <option value="">Sem categoria</option>
+                  {(categories.data ?? []).map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Local" htmlFor="dupTicketLocation">
+                <Select id="dupTicketLocation" value={locationId} onChange={(event) => setLocationId(event.target.value)}>
+                  <option value="">Sem local específico</option>
+                  {(locations.data ?? []).map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {locationLabel(location)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+            <Field label="Prioridade" htmlFor="dupTicketPriority">
+              <Select
+                id="dupTicketPriority"
+                value={priority}
+                onChange={(event) => setPriority(event.target.value as Priority)}
+              >
+                {Object.entries(PRIORITY_LABEL).map(([code, label]) => (
+                  <option key={code} value={code}>
+                    {label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Descrição" htmlFor="dupTicketDescription">
+              <Textarea
+                id="dupTicketDescription"
+                rows={3}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </Field>
+          </div>
+        ) : null}
       </div>
     </Dialog>
   );

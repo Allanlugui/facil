@@ -380,6 +380,199 @@ export function WorkOrdersPage() {
 /* Criação / edição                                                           */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Duplicação inteligente da OS (Etapa B): rápida cria na hora reaproveitando
+ * os dados compatíveis; personalizada abre a revisão. O checklist é copiado
+ * como estrutura (etapas desmarcadas, sem evidências); histórico, consumo e
+ * vínculo com o chamado não são copiados.
+ */
+function DuplicateWorkOrderDialog({
+  workOrder,
+  checklistCount,
+  onClose,
+  onCreated,
+}: {
+  workOrder: WorkOrderRow;
+  checklistCount: number;
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const toast = useToast();
+  const locations = useLocations();
+  const users = useActiveUsers();
+  const [mode, setMode] = useState<"quick" | "custom">("quick");
+  const [title, setTitle] = useState(workOrder.title);
+  const [description, setDescription] = useState(workOrder.description ?? "");
+  const [locationId, setLocationId] = useState(workOrder.locationId ?? "");
+  const [assigneeId, setAssigneeId] = useState(workOrder.assigneeId ?? "");
+  const [priority, setPriority] = useState<Priority>(workOrder.priority);
+  const [plannedAt, setPlannedAt] = useState(workOrder.plannedAt ? workOrder.plannedAt.slice(0, 10) : "");
+  const [requiresMaterial, setRequiresMaterial] = useState(workOrder.requiresMaterial);
+  const [notes, setNotes] = useState(workOrder.notes ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      const payload =
+        mode === "quick"
+          ? {}
+          : {
+              title,
+              description: description || null,
+              locationId: locationId || null,
+              assigneeId: assigneeId || null,
+              priority,
+              plannedAt: plannedAt || null,
+              requiresMaterial,
+              notes: notes || null,
+            };
+      const result = await apiPost<{ id: string; code: string }>(
+        `/api/workorders/${workOrder.id}/duplicate`,
+        payload,
+      );
+      toast.success(`Ordem duplicada como ${result.code}.`);
+      onCreated(result.id);
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      wide
+      title={`Duplicar ordem ${workOrder.code}`}
+      description="Uma nova ordem será criada a partir desta — a original não muda."
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={submit} loading={saving}>
+            {mode === "quick" ? "Criar cópia agora" : "Criar ordem duplicada"}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error ? <Alert tone="red">{error}</Alert> : null}
+        <Alert tone="brand">
+          Serão reaproveitados título, descrição, categoria, prioridade, local, responsável,
+          planejamento e observações
+          {checklistCount > 0 ? `, além das ${checklistCount} etapas do checklist (desmarcadas)` : ""}.{" "}
+          <strong>Não serão copiados</strong> histórico, comentários, consumo de materiais,
+          evidências nem o vínculo com o chamado de origem.
+        </Alert>
+        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Modo de duplicação">
+          <label
+            className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 transition-colors ${
+              mode === "quick" ? "border-brand-600 bg-brand-50/60" : "border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            <input
+              type="radio"
+              name="dupWoMode"
+              className="mt-0.5 size-4 accent-brand-700"
+              checked={mode === "quick"}
+              onChange={() => setMode("quick")}
+            />
+            <span>
+              <span className="block text-sm font-medium text-slate-800">Duplicação rápida</span>
+              <span className="block text-xs text-slate-500">Cria agora com os dados da original.</span>
+            </span>
+          </label>
+          <label
+            className={`flex cursor-pointer items-start gap-2 rounded-lg border p-3 transition-colors ${
+              mode === "custom" ? "border-brand-600 bg-brand-50/60" : "border-slate-200 hover:bg-slate-50"
+            }`}
+          >
+            <input
+              type="radio"
+              name="dupWoMode"
+              className="mt-0.5 size-4 accent-brand-700"
+              checked={mode === "custom"}
+              onChange={() => setMode("custom")}
+            />
+            <span>
+              <span className="block text-sm font-medium text-slate-800">Duplicação personalizada</span>
+              <span className="block text-xs text-slate-500">Revise e ajuste os campos antes de criar.</span>
+            </span>
+          </label>
+        </div>
+
+        {mode === "custom" ? (
+          <div className="space-y-4">
+            <Field label="Titulo" required htmlFor="dupWoTitle">
+              <Input id="dupWoTitle" value={title} onChange={(event) => setTitle(event.target.value)} />
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Local" htmlFor="dupWoLocation">
+                <Select id="dupWoLocation" value={locationId} onChange={(event) => setLocationId(event.target.value)}>
+                  <option value="">Sem local específico</option>
+                  {(locations.data ?? []).map((location) => (
+                    <option key={location.id} value={location.id}>
+                      {locationLabel(location)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Responsável" htmlFor="dupWoAssignee">
+                <Select id="dupWoAssignee" value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)}>
+                  <option value="">Definir depois</option>
+                  {(users.data ?? []).map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.name}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Prioridade" htmlFor="dupWoPriority">
+                <Select id="dupWoPriority" value={priority} onChange={(event) => setPriority(event.target.value as Priority)}>
+                  {Object.entries(PRIORITY_LABEL).map(([code, label]) => (
+                    <option key={code} value={code}>
+                      {label}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="Execução planejada para" htmlFor="dupWoPlanned">
+                <Input
+                  id="dupWoPlanned"
+                  type="date"
+                  value={plannedAt}
+                  onChange={(event) => setPlannedAt(event.target.value)}
+                />
+              </Field>
+            </div>
+            <Checkbox
+              label="Vai consumir material do estoque"
+              checked={requiresMaterial}
+              onChange={setRequiresMaterial}
+            />
+            <Field label="Descrição" htmlFor="dupWoDescription">
+              <Textarea
+                id="dupWoDescription"
+                rows={3}
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </Field>
+            <Field label="Observações internas" htmlFor="dupWoNotes">
+              <Textarea id="dupWoNotes" rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
+            </Field>
+          </div>
+        ) : null}
+      </div>
+    </Dialog>
+  );
+}
+
 export function WorkOrderDialog({
   workOrder,
   parent,
@@ -585,6 +778,7 @@ export function WorkOrderDetailPage() {
   const [changingStatus, setChangingStatus] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
   const [printingDoc, setPrintingDoc] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [attachmentsRefresh, setAttachmentsRefresh] = useState(0);
   const [usingMaterial, setUsingMaterial] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -632,6 +826,9 @@ export function WorkOrderDetailPage() {
   };
   const overflowItems = [
     { label: "Imprimir / PDF", onClick: () => setPrintingDoc(true) },
+    ...(can(PERMISSIONS.WORKORDERS_CREATE)
+      ? [{ label: "Duplicar OS", onClick: () => setDuplicating(true) }]
+      : []),
     ...(canExecuteNow
       ? [{ label: "Editar OS", onClick: () => setEditing(true) }]
       : []),
@@ -979,6 +1176,18 @@ export function WorkOrderDetailPage() {
           endpoint={`/api/documents/workorders/${workOrder.id}`}
           onClose={() => setPrintingDoc(false)}
           onGenerated={() => setAttachmentsRefresh((value) => value + 1)}
+        />
+      ) : null}
+
+      {duplicating ? (
+        <DuplicateWorkOrderDialog
+          workOrder={workOrder}
+          checklistCount={checklist.length}
+          onClose={() => setDuplicating(false)}
+          onCreated={(newId) => {
+            setDuplicating(false);
+            navigate(`/ordens/${newId}`);
+          }}
         />
       ) : null}
     </div>

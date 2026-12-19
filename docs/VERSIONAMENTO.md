@@ -273,3 +273,8 @@ A trigésima sétima entrega foi publicada na versão **0.17.1**, em 19/12/2026:
 **Refinamento dos PDFs — documento operacional (patch)**.
 - Visual e mecanismo da 0.17.0 intactos; corpo reorganizado: fora histórico/eventos e seções vazias, materiais em tabela só quando existem, checklist pela situação atual, relações discretas, seção Responsáveis e aceite com assinatura manual.
 - PDF gerado não se lista como anexo de si mesmo. **Sem API/banco novos.** Refinamento de conteúdo: subiu o **patch**.
+
+A trigésima oitava entrega foi publicada na versão **0.18.0**, em 19/12/2026:
+**Duplicação inteligente — Etapa B (minor)**.
+- `POST /api/tickets/:id/duplicate` e `/api/workorders/:id/duplicate`: registro novo independente (código novo, estado inicial), checklist renascendo desmarcado, sem histórico/consumo/evidências/vínculos; origem só na auditoria do novo registro.
+- Janela de confirmação rápida × personalizada no menu ⋮ das duas telas de detalhe. **Sem migration.** Funcionalidade nova: subiu o **minor**. Próximas: C/D Central de Documentos (D-79).

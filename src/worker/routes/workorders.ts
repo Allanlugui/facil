@@ -112,6 +112,17 @@ const cancelBody = z.object({
   reason: z.string().trim().min(5, "Explique o motivo do cancelamento.").max(500),
 });
 
+const duplicateBody = z.object({
+  title: z.string().trim().min(4, "Descreva o serviço em poucas palavras.").max(160).optional(),
+  description: z.string().trim().max(4000).nullish(),
+  locationId: z.string().trim().min(1).nullish(),
+  assigneeId: z.string().trim().min(1).nullish(),
+  priority: prioritySchema.optional(),
+  plannedAt: z.string().trim().max(40).nullish(),
+  requiresMaterial: z.boolean().optional(),
+  notes: z.string().trim().max(1000).nullish(),
+});
+
 /* -------------------------------------------------------------------------- */
 /* Consultas                                                                  */
 /* -------------------------------------------------------------------------- */
@@ -414,6 +425,130 @@ router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => 
   }
 
   return c.json({ id, code }, 201);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Duplicação inteligente (Etapa B, D-79)                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Cria uma OS nova reaproveitando os dados compatíveis da original: título,
+ * descrição, categoria, prioridade, local, responsável, planejamento,
+ * observações e a estrutura do checklist (etapas renascem desmarcadas, sem
+ * evidências). Não copia: vínculo com o chamado, OS pai, histórico de
+ * eventos/comentários, consumo de materiais nem situação final. A origem
+ * fica só na auditoria do registro novo (`work_order.duplicate`).
+ */
+router.post("/:id/duplicate", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => {
+  const user = currentUser(c);
+  const id = c.req.param("id");
+  const body = await parseBody(c, duplicateBody);
+
+  const source = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `SELECT id, code, title, description, category_id, location_id, assignee_id, priority,
+            requires_material, planned_at, notes
+       FROM work_orders WHERE id = ?`,
+    [id],
+  );
+  if (!source) throw notFound("Ordem de serviço não encontrada.");
+  assertLocationAllowed(user, source.location_id ? String(source.location_id) : null);
+
+  const locationId =
+    body.locationId !== undefined ? (body.locationId ?? null) : source.location_id ? String(source.location_id) : null;
+  if (locationId) {
+    assertLocationAllowed(user, locationId);
+    await assertLocationActive(c.env.DB, locationId);
+  }
+  const assigneeId =
+    body.assigneeId !== undefined ? (body.assigneeId ?? null) : source.assignee_id ? String(source.assignee_id) : null;
+  if (assigneeId) await assertUserActive(c.env.DB, assigneeId);
+
+  const checklist = await allRows<Record<string, unknown>>(
+    c.env.DB,
+    `SELECT label, notes, sort_order FROM work_order_checklist_items
+      WHERE work_order_id = ? ORDER BY sort_order ASC, created_at ASC, id ASC`,
+    [id],
+  );
+
+  const newId = uuid();
+  const ts = nowIso();
+  const code = buildCode("OS", await nextCounter(c.env.DB, "work_order"));
+  const info = clientInfo(c);
+  const title = body.title ?? String(source.title);
+
+  const statements: D1PreparedStatement[] = [
+    insertStatement(c.env.DB, "work_orders", {
+      id: newId,
+      code,
+      ticket_id: null,
+      parent_work_order_id: null,
+      title,
+      description: body.description !== undefined ? (body.description ?? null) : source.description,
+      category_id: source.category_id,
+      location_id: locationId,
+      assignee_id: assigneeId,
+      priority: body.priority ?? String(source.priority),
+      status: "open",
+      requires_material:
+        body.requiresMaterial !== undefined
+          ? body.requiresMaterial
+            ? 1
+            : 0
+          : Number(source.requires_material ?? 0),
+      planned_at: body.plannedAt !== undefined ? (body.plannedAt ?? null) : source.planned_at,
+      notes: body.notes !== undefined ? (body.notes ?? null) : source.notes,
+      created_by: user.id,
+      created_at: ts,
+      updated_at: ts,
+    }),
+    insertStatement(c.env.DB, "work_order_events", {
+      id: uuid(),
+      work_order_id: newId,
+      type: "created",
+      from_status: null,
+      to_status: "open",
+      body: `Ordem de serviço criada por duplicação de ${String(source.code)}.`,
+      user_id: user.id,
+      created_at: ts,
+    }),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "workorders",
+      action: "work_order.duplicate",
+      entityType: "work_order",
+      entityId: newId,
+      after: {
+        code,
+        title,
+        sourceId: String(source.id),
+        sourceCode: String(source.code),
+        checklistCopied: checklist.length,
+      },
+      ...info,
+    }),
+  ];
+
+  for (const item of checklist) {
+    statements.push(
+      insertStatement(c.env.DB, "work_order_checklist_items", {
+        id: uuid(),
+        work_order_id: newId,
+        label: String(item.label),
+        notes: item.notes ? String(item.notes) : null,
+        sort_order: Number(item.sort_order ?? 0),
+        is_done: 0,
+        done_at: null,
+        done_by: null,
+        created_by: user.id,
+        created_at: ts,
+        updated_at: ts,
+      }),
+    );
+  }
+
+  await c.env.DB.batch(statements);
+  return c.json({ id: newId, code }, 201);
 });
 
 router.patch("/:id", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), async (c) => {

@@ -3,6 +3,16 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.18.0] — 2026-12-19
+
+**Duplicação inteligente de chamados e ordens de serviço (Etapa B)**
+
+- **Menu ⋮ ganha "Duplicar chamado"/"Duplicar OS"** com janela de confirmação em dois modos: **rápida** (cria agora com os dados compatíveis) e **personalizada** (revisa título, descrição, categoria/local/prioridade no chamado; título, descrição, local, responsável, prioridade, planejamento, material e observações na OS).
+- **Endpoints** `POST /api/tickets/:id/duplicate` e `POST /api/workorders/:id/duplicate` reusam as validações de criação (categoria/local ativos, escopo, responsável válido) e as permissões próprias (`tickets.create`/`workorders.create` + visibilidade do original).
+- **Cópia limpa**: código novo, estado inicial, sem histórico, comentários, consumo de estoque, evidências, vínculo com chamado/OS pai; checklist da OS renasce desmarcado com etapas novas. Origem registrada só na auditoria do registro novo (`ticket.duplicate`/`work_order.duplicate` com `sourceId`/`sourceCode`) — o original não muda.
+- Anexos não são copiados nesta etapa. Sem migration.
+- Testes: `24-duplication.spec.ts` (5 cenários: rápida/personalizada dos dois módulos, permissões, integridade do original).
+
 ## [0.17.1] — 2026-12-19
 
 **Refinamento dos PDFs: documento operacional, não dump do registro**

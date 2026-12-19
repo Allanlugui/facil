@@ -72,6 +72,14 @@ const cancelBody = z.object({
   reason: z.string().trim().min(5, "Explique o motivo do cancelamento.").max(500),
 });
 
+const duplicateBody = z.object({
+  title: z.string().trim().min(4, "Descreva o assunto em poucas palavras.").max(160).optional(),
+  description: z.string().trim().max(4000).nullish(),
+  categoryId: z.string().trim().min(1).nullish(),
+  locationId: z.string().trim().min(1).nullish(),
+  priority: prioritySchema.optional(),
+});
+
 const materialsBody = z.object({
   requestKey: z.string().trim().min(8).max(120),
   fromLocationId: z.string().trim().min(1, "Informe o local de onde o material foi retirado."),
@@ -753,6 +761,67 @@ router.post("/:id/convert", requirePermission(PERMISSIONS.WORKORDERS_CREATE), as
   }
 
   return c.json({ workOrder: { id: workOrderId, code, status: "open" }, idempotentReplay: false }, 201);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Duplicação inteligente (Etapa B, D-79)                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Cria um chamado novo reaproveitando os dados compatíveis do original.
+ * Histórico, comentários, anexos, auditoria e situação final NÃO são
+ * copiados; a origem fica registrada apenas na auditoria do registro novo
+ * (`ticket.duplicate`), sem tocar no original.
+ */
+router.post("/:id/duplicate", requirePermission(PERMISSIONS.TICKETS_CREATE), async (c) => {
+  const user = currentUser(c);
+  const id = c.req.param("id");
+  const body = await parseBody(c, duplicateBody);
+
+  const source = await requireTicket(c.env.DB, id);
+  assertTicketVisible(user, source);
+
+  if (body.categoryId) await assertCategoryActive(c.env.DB, body.categoryId);
+  if (body.locationId) {
+    assertLocationAllowed(user, body.locationId);
+    await assertLocationActive(c.env.DB, body.locationId);
+  } else if (source.location_id) {
+    assertLocationAllowed(user, source.location_id);
+  }
+
+  const newId = uuid();
+  const ts = nowIso();
+  const code = buildCode("TCK", await nextCounter(c.env.DB, "ticket"));
+  const info = clientInfo(c);
+  const title = body.title ?? source.title;
+
+  await c.env.DB.batch([
+    insertStatement(c.env.DB, "tickets", {
+      id: newId,
+      code,
+      title,
+      description: body.description !== undefined ? (body.description ?? null) : source.description,
+      category_id: body.categoryId !== undefined ? (body.categoryId ?? null) : source.category_id,
+      location_id: body.locationId !== undefined ? (body.locationId ?? null) : source.location_id,
+      priority: body.priority ?? source.priority,
+      status: "open",
+      requester_id: user.id,
+      assignee_id: null,
+      created_at: ts,
+      updated_at: ts,
+    }),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "tickets",
+      action: "ticket.duplicate",
+      entityType: "ticket",
+      entityId: newId,
+      after: { code, title, sourceId: source.id, sourceCode: source.code },
+      ...info,
+    }),
+  ]);
+
+  return c.json({ id: newId, code }, 201);
 });
 
 /* -------------------------------------------------------------------------- */
