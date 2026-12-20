@@ -410,17 +410,21 @@ export function PageHeader({
   backLabel?: string;
 }) {
   return (
-    <header className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0 flex items-center gap-3">
-        {backTo ? (
+    <header className="mb-5">
+      {/* Voltar em linha própria, discreto acima do título (0.20.3): fora da
+          frente do título/descrição, sem empurrar o cabeçalho. */}
+      {backTo ? (
+        <div className="-ml-2 mb-1">
           <BackButton to={backTo} label={backLabel} />
-        ) : null}
-        <div>
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">{title}</h1>
           {description ? <div className="mt-1 text-sm text-slate-600">{description}</div> : null}
         </div>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
     </header>
   );
 }
