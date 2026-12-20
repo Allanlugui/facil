@@ -37,6 +37,7 @@ import intakeRoutes from "./routes/intake";
 import integrationRoutes from "./routes/integrations";
 import controlRoutes from "./routes/control";
 import documentRoutes from "./routes/documents";
+import documentLibraryRoutes from "./routes/document-library";
 import { runOutboxConsumer } from "./outbox-consumer";
 
 const app = new Hono<AppEnv>();
@@ -164,6 +165,7 @@ app.route("/api/intake", intakeRoutes);
 app.route("/api/integrations", integrationRoutes);
 app.route("/api/control", controlRoutes);
 app.route("/api/documents", documentRoutes);
+app.route("/api/document-library", documentLibraryRoutes);
 
 app.notFound((c) => {
   if (c.req.path.startsWith("/api/")) {

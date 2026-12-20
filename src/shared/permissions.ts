@@ -70,6 +70,9 @@ export const PERMISSIONS = {
 
   ATTACHMENTS_DOCUMENTS: "attachments.documents",
 
+  DOCUMENTS_VIEW: "documents.view",
+  DOCUMENTS_DOWNLOAD: "documents.download",
+
   REPORTS_VIEW: "reports.view",
   REPORTS_EXPORT: "reports.export",
 
@@ -233,6 +236,14 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
         code: "attachments.documents",
         label: "Anexar documentos (PDF, planilha ou texto) a chamados e ordens de serviço",
       },
+    ],
+  },
+  {
+    module: "documents",
+    label: "Central de Documentos",
+    codes: [
+      { code: "documents.view", label: "Consultar a Central de Documentos" },
+      { code: "documents.download", label: "Baixar arquivos pela Central de Documentos" },
     ],
   },
   {

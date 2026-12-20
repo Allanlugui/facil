@@ -3,6 +3,16 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.19.0] — 2026-12-19
+
+**Central de Documentos — consulta (Etapa C)**
+
+- **Catálogo somente-leitura** sobre a tabela `attachments` que já existe (`GET /api/document-library` + `/stats`): nenhum arquivo é copiado ou movido; os vínculos com chamados, OS, checklist, compras, inventário, consumo, patrimônio e suporte continuam funcionando como antes.
+- **Permissões reais no backend**: novas `documents.view`/`documents.download` (migration `0032`, backup do D1 antes; só administração e gerência de facilities por padrão). A listagem aplica, linha a linha, a visibilidade do módulo de origem (permissão do módulo + vínculo com o registro + escopo de local); download é auditado (`document.download`) e a prévia não exige download.
+- **Interface** (`/documentos`, no menu de Configurações): totais (arquivos, PDFs gerados, enviados, espaço), busca por nome e filtros por módulo, tipo, responsável e período; prévia de imagem/PDF/texto e download; origem clicável para o registro.
+- Sem renomear/arquivar/excluir nesta etapa (Etapa D, após validação).
+- Testes: `25-document-library.spec.ts` (permissões, filtros, download auditado e visibilidade por origem com concessão temporária).
+
 ## [0.18.0] — 2026-12-19
 
 **Duplicação inteligente de chamados e ordens de serviço (Etapa B)**

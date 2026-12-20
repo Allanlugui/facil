@@ -30,7 +30,7 @@ router.use("*", requireAuth);
  * propósito: quem manda é o módulo de origem.
  */
 
-const ENTITY_PERMISSIONS: Record<string, string> = {
+export const ENTITY_PERMISSIONS: Record<string, string> = {
   ticket: PERMISSIONS.TICKETS_VIEW,
   work_order: PERMISSIONS.WORKORDERS_VIEW,
   // Fotos por etapa do checklist do técnico (F-09): mesma regra da OS.
@@ -312,7 +312,7 @@ router.delete("/:id", async (c) => {
  * Sem isso, conhecer o UUID de um ticket/OS alheio permitiria listar e baixar
  * os arquivos correspondentes.
  */
-async function assertEntityAccess(
+export async function assertEntityAccess(
   db: D1Database,
   user: AuthUser,
   entityType: string,

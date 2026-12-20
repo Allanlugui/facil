@@ -201,6 +201,13 @@ const ADMIN_LINKS = [
     permission: PERMISSIONS.AUDIT_VIEW,
     icon: <ShieldIcon />,
   },
+  {
+    to: "/documentos",
+    label: "Central de Documentos",
+    description: "Catálogo de arquivos de todos os módulos, com busca e download",
+    permission: PERMISSIONS.DOCUMENTS_VIEW,
+    icon: <PaperclipIcon />,
+  },
 ] as const;
 
 /* -------------------------------------------------------------------------- */

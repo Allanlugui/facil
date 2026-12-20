@@ -51,6 +51,9 @@ const SecurityMeasuresPage = lazy(() => import("../pages/security-measures"));
 const SecurityIncidentsPage = lazy(() => import("../pages/security-incidents"));
 const ReportsPage = lazy(() => import("../pages/reports").then((m) => ({ default: m.ReportsPage })));
 const AuditPage = lazy(() => import("../pages/audit").then((m) => ({ default: m.AuditPage })));
+const DocumentLibraryPage = lazy(() =>
+  import("../pages/document-library").then((m) => ({ default: m.DocumentLibraryPage })),
+);
 const UsersPage = lazy(() => import("../pages/users").then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import("../pages/settings").then((m) => ({ default: m.SettingsPage })));
 const ControlPage = lazy(() => import("../pages/control").then((m) => ({ default: m.ControlPage })));
@@ -245,6 +248,12 @@ export const router = createBrowserRouter([
       {
         path: "auditoria",
         element: <PermissionGate code={PERMISSIONS.AUDIT_VIEW}>{page(<AuditPage />)}</PermissionGate>,
+      },
+      {
+        path: "documentos",
+        element: (
+          <PermissionGate code={PERMISSIONS.DOCUMENTS_VIEW}>{page(<DocumentLibraryPage />)}</PermissionGate>
+        ),
       },
       {
         path: "usuarios",

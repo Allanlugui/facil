@@ -278,3 +278,8 @@ A trigésima oitava entrega foi publicada na versão **0.18.0**, em 19/12/2026:
 **Duplicação inteligente — Etapa B (minor)**.
 - `POST /api/tickets/:id/duplicate` e `/api/workorders/:id/duplicate`: registro novo independente (código novo, estado inicial), checklist renascendo desmarcado, sem histórico/consumo/evidências/vínculos; origem só na auditoria do novo registro.
 - Janela de confirmação rápida × personalizada no menu ⋮ das duas telas de detalhe. **Sem migration.** Funcionalidade nova: subiu o **minor**. Próximas: C/D Central de Documentos (D-79).
+
+A trigésima nona entrega foi publicada na versão **0.19.0**, em 19/12/2026:
+**Central de Documentos — consulta (Etapa C, minor)**.
+- Catálogo somente-leitura sobre `attachments` (servidor filtra por permissão do módulo de origem + visibilidade do registro + escopo de local); permissões `documents.view`/`documents.download` (migration `0032`, backup prévio do D1) só para administração/gerência por padrão; download auditado.
+- Página `/documentos` com totais, busca, filtros (módulo/tipo/responsável/período), prévia e download. **Sem cópia física de arquivos.** Administração (renomear/arquivar/excluir/restaurar/ZIP) fica para a Etapa D. Funcionalidade nova: subiu o **minor**.

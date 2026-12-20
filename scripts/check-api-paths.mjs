@@ -37,7 +37,7 @@ function workerRoutes() {
   }
   const files = readdirSync(join(WORKER_DIR, "routes"))
     .filter((file) => file.endsWith(".ts"))
-    .map((file) => ({ file, base: file.replace(/\.ts$/, "").toLowerCase() }));
+    .map((file) => ({ file, base: file.replace(/\.ts$/, "").toLowerCase().replace(/[-_]/g, "") }));
 
   const routes = new Set();
   for (const m of index.matchAll(/app\.(get|post|patch|put|delete)\(\s*"([^"]+)"/g)) {
