@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.20.1] — 2026-12-20
+
+**Menu lateral limpo: Estoque vira módulo único com 4 abas**
+
+- **Um item só no menu** ("Estoque", nos 5 perfis que tinham os três separados), visível para quem tem qualquer uma das permissões do conjunto e destacado ao visitar qualquer rota do módulo. Consumo e Inventário saem do menu principal — nada é removido, só muda de lugar.
+- **Quatro abas fixas dentro do Estoque** (componente `StockSubNav`, visual das abas existentes): Posição do estoque · Movimentações · Consumo · Inventário — as duas primeiras continuam sendo as abas internas de `/estoque?tab=...`; as outras duas linkam para as páginas que já existiam, agora com a barra presente também no detalhe do inventário.
+- **Permissões preservadas por área**: cada aba só aparece para quem tem a permissão dela; quem não tem `stock.view` (recepção/limpeza) pousa direto no Consumo ao clicar em Estoque.
+- **Rotas intactas**: `/estoque`, `/consumo`, `/inventario` e links antigos (dashboard, relatórios, favoritos) seguem funcionando; backend, banco e regras intocados.
+
 ## [0.20.0] — 2026-12-19
 
 **Central de Documentos — administração (Etapa D)**

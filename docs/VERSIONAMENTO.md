@@ -288,3 +288,8 @@ A quadragésima entrega foi publicada na versão **0.20.0**, em 19/12/2026:
 **Central de Documentos — administração (Etapa D, minor)**.
 - Renomear (nome de exibição), arquivar/desarquivar, excluir lógico com confirmação + restaurar (lixeira), ZIP em lote auditado; permissão `documents.manage` (migration `0033`, backup prévio do D1).
 - Excluído some de todos os downloads/listas; arquivado continua no registro de origem. **Sem exclusão física nesta etapa.** Funcionalidade nova: subiu o **minor**.
+
+A quadragésima primeira entrega foi publicada na versão **0.20.1**, em 20/12/2026:
+**Estoque como módulo único na navegação (patch)**.
+- Item único "Estoque" no menu lateral (any-of das três permissões, destacado nas três rotas) + barra de 4 abas internas filtrada por permissão (`StockSubNav`), com pouso redirecionado para quem não tem `stock.view`.
+- Rotas, telas, backend e banco intocados. Reorganização de navegação: subiu o **patch**.
