@@ -72,6 +72,7 @@ export const PERMISSIONS = {
 
   DOCUMENTS_VIEW: "documents.view",
   DOCUMENTS_DOWNLOAD: "documents.download",
+  DOCUMENTS_MANAGE: "documents.manage",
 
   REPORTS_VIEW: "reports.view",
   REPORTS_EXPORT: "reports.export",
@@ -244,6 +245,7 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
     codes: [
       { code: "documents.view", label: "Consultar a Central de Documentos" },
       { code: "documents.download", label: "Baixar arquivos pela Central de Documentos" },
+      { code: "documents.manage", label: "Renomear, arquivar, excluir e restaurar documentos" },
     ],
   },
   {

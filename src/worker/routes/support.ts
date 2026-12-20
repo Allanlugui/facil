@@ -307,7 +307,7 @@ async function validateAttachments(
     db,
     `SELECT COUNT(*) FROM attachments a
        JOIN support_messages m ON m.id = a.entity_id
-      WHERE a.entity_type = 'support_message' AND m.request_id = ?`,
+      WHERE a.entity_type = 'support_message' AND m.request_id = ? AND a.deleted_at IS NULL`,
     [requestId],
   );
   if (existing + files.length > MAX_ATTACHMENTS_PER_REQUEST) {
@@ -423,7 +423,7 @@ async function messageAttachments(
     `SELECT a.id, a.entity_id, a.filename, a.mime_type, a.size_bytes
        FROM attachments a
        JOIN support_messages m ON m.id = a.entity_id
-      WHERE a.entity_type = 'support_message' AND m.request_id = ?
+      WHERE a.entity_type = 'support_message' AND m.request_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at`,
     [requestId],
   );
@@ -446,16 +446,17 @@ interface SupportAttachmentRow {
   content: ArrayBuffer | Uint8Array | number[] | null;
   storage: string;
   r2_key: string | null;
+  deleted_at: string | null;
 }
 
 async function loadSupportAttachment(db: D1Database, id: string): Promise<SupportAttachmentRow> {
   const row = await oneRow<SupportAttachmentRow>(
     db,
-    `SELECT id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key
+    `SELECT id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key, deleted_at
        FROM attachments WHERE id = ?`,
     [id],
   );
-  if (!row || row.entity_type !== "support_message") throw notFound("Anexo não encontrado.");
+  if (!row || row.entity_type !== "support_message" || row.deleted_at) throw notFound("Anexo não encontrado.");
   return row;
 }
 

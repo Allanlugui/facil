@@ -97,9 +97,9 @@ router.get("/", requireAuth, async (c) => {
 
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT a.id, a.filename, a.mime_type, a.size_bytes, a.uploaded_by, a.created_at, u.name AS uploaded_by_name
-       FROM attachments a JOIN users u ON u.id = a.uploaded_by
-      WHERE a.entity_type = ? AND a.entity_id = ?
+    `SELECT a.id, a.filename, a.display_name, a.mime_type, a.size_bytes, a.storage, a.uploaded_by, a.created_at, u.name AS uploaded_by_name
+       FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
+      WHERE a.entity_type = ? AND a.entity_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at DESC`,
     [entityType, entityId],
   );
@@ -108,6 +108,7 @@ router.get("/", requireAuth, async (c) => {
     items: rows.map((row) => ({
       id: String(row.id),
       filename: String(row.filename),
+      displayName: row.display_name ? String(row.display_name) : null,
       mimeType: String(row.mime_type),
       sizeBytes: Number(row.size_bytes),
       uploadedBy: String(row.uploaded_by),
@@ -131,13 +132,14 @@ router.get("/:id", async (c) => {
     content: ArrayBuffer | Uint8Array | number[] | null;
     uploaded_by: string;
     created_at: string;
+    deleted_at: string | null;
   }>(
     c.env.DB,
-    `SELECT id, entity_type, entity_id, filename, mime_type, size_bytes, content, uploaded_by, created_at
+    `SELECT id, entity_type, entity_id, filename, mime_type, size_bytes, content, uploaded_by, created_at, deleted_at
        FROM attachments WHERE id = ?`,
     [id],
   );
-  if (!row) throw notFound("Anexo não encontrado.");
+  if (!row || row.deleted_at) throw notFound("Anexo não encontrado.");
 
   // Tipos fora do mapa (ex.: `support_message`, guardado em R2) não são
   // servidos por aqui: quem cuida deles é o módulo de origem.
@@ -274,12 +276,12 @@ router.post("/", requireAuth, async (c) => {
 router.delete("/:id", async (c) => {
   const user = currentUser(c);
   const id = c.req.param("id");
-  const row = await oneRow<{ id: string; entity_type: string; entity_id: string; uploaded_by: string | null; filename: string }>(
+  const row = await oneRow<{ id: string; entity_type: string; entity_id: string; uploaded_by: string | null; filename: string; deleted_at: string | null }>(
     c.env.DB,
-    `SELECT id, entity_type, entity_id, uploaded_by, filename FROM attachments WHERE id = ?`,
+    `SELECT id, entity_type, entity_id, uploaded_by, filename, deleted_at FROM attachments WHERE id = ?`,
     [id],
   );
-  if (!row) throw notFound("Anexo não encontrado.");
+  if (!row || row.deleted_at) throw notFound("Anexo não encontrado.");
 
   // Anexos com armazenamento próprio (suporte em R2) saem pelo módulo de
   // origem, que também apaga o objeto no bucket -- aqui só entrariam órfãos.

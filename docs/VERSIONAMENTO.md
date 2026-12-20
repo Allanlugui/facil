@@ -283,3 +283,8 @@ A trigésima nona entrega foi publicada na versão **0.19.0**, em 19/12/2026:
 **Central de Documentos — consulta (Etapa C, minor)**.
 - Catálogo somente-leitura sobre `attachments` (servidor filtra por permissão do módulo de origem + visibilidade do registro + escopo de local); permissões `documents.view`/`documents.download` (migration `0032`, backup prévio do D1) só para administração/gerência por padrão; download auditado.
 - Página `/documentos` com totais, busca, filtros (módulo/tipo/responsável/período), prévia e download. **Sem cópia física de arquivos.** Administração (renomear/arquivar/excluir/restaurar/ZIP) fica para a Etapa D. Funcionalidade nova: subiu o **minor**.
+
+A quadragésima entrega foi publicada na versão **0.20.0**, em 19/12/2026:
+**Central de Documentos — administração (Etapa D, minor)**.
+- Renomear (nome de exibição), arquivar/desarquivar, excluir lógico com confirmação + restaurar (lixeira), ZIP em lote auditado; permissão `documents.manage` (migration `0033`, backup prévio do D1).
+- Excluído some de todos os downloads/listas; arquivado continua no registro de origem. **Sem exclusão física nesta etapa.** Funcionalidade nova: subiu o **minor**.

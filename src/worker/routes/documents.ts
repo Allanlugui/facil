@@ -495,10 +495,10 @@ async function saveGeneratedPdf(
 async function attachmentRows(db: D1Database, entityType: string, entityId: string) {
   return allRows<Record<string, unknown>>(
     db,
-    `SELECT a.filename, a.mime_type, a.size_bytes, a.created_at,
+    `SELECT COALESCE(a.display_name, a.filename) AS filename, a.mime_type, a.size_bytes, a.created_at,
             COALESCE(u.name, a.author_name, '-') AS uploaded_by_name
        FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
-      WHERE a.entity_type = ? AND a.entity_id = ?
+      WHERE a.entity_type = ? AND a.entity_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at ASC, a.id ASC`,
     [entityType, entityId],
   );

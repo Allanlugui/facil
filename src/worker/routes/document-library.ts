@@ -1,22 +1,24 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import { PERMISSIONS } from "@shared/permissions";
 import type { AppEnv, AuthUser } from "../types";
 import { currentUser, requireAuth, requirePermission } from "../auth";
 import { auditStatement, clientInfo } from "../audit";
-import { allRows, countRows, normalizePage, offsetOf, oneRow } from "../db";
-import { forbidden, notFound } from "../errors";
+import { allRows, countRows, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
+import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
 import { attachmentDisposition } from "../files";
 import { assertEntityAccess, ENTITY_PERMISSIONS } from "./attachments";
 
 /**
- * Central de Documentos — consulta (Etapa C, D-79).
+ * Central de Documentos — consulta e administração (Etapas C e D, D-79).
  *
- * Catálogo somente-leitura sobre a tabela `attachments` que já existe: os
- * arquivos continuam vinculados aos registros de origem, sem cópias físicas.
- * A visibilidade de cada linha espelha a regra do módulo de origem
- * (permissão do módulo + visibilidade da entidade + escopo de local),
- * calculada no servidor — nunca só escondendo botões no cliente.
- * Renomear/arquivar/excluir são da Etapa D.
+ * Catálogo sobre a tabela `attachments` que já existe: os arquivos continuam
+ * vinculados aos registros de origem, sem cópias físicas. A visibilidade de
+ * cada linha espelha a regra do módulo de origem (permissão do módulo +
+ * visibilidade da entidade + escopo de local), calculada no servidor.
+ * Administração (Etapa D): renomear exibe nome lógico sem tocar o binário;
+ * arquivar tira da visão ativa; excluir é lógico (`deleted_at`) e reversível
+ * por `restore` — o conteúdo só some se o módulo de origem o apagar.
  */
 
 const router = new Hono<AppEnv>();
@@ -128,6 +130,7 @@ function mapLibraryRow(row: Record<string, unknown>) {
   return {
     id: String(row.id),
     filename: String(row.filename),
+    displayName: row.display_name ? String(row.display_name) : null,
     mimeType: String(row.mime_type),
     sizeBytes: Number(row.size_bytes),
     storage: String(row.storage ?? "d1"),
@@ -139,6 +142,8 @@ function mapLibraryRow(row: Record<string, unknown>) {
     uploadedBy: row.uploaded_by ? String(row.uploaded_by) : null,
     uploadedByName: row.uploaded_by_name ? String(row.uploaded_by_name) : null,
     createdAt: String(row.created_at),
+    archivedAt: row.archived_at ? String(row.archived_at) : null,
+    deletedAt: row.deleted_at ? String(row.deleted_at) : null,
     generated: GENERATED_PDF_PATTERN.test(String(row.filename)) && String(row.mime_type) === "application/pdf",
   };
 }
@@ -146,8 +151,8 @@ function mapLibraryRow(row: Record<string, unknown>) {
 const GENERATED_PDF_PATTERN = /^(chamado|ordem)-[a-z0-9-]+\.pdf$/i;
 
 const LIBRARY_SELECT = `
- SELECT a.id, a.filename, a.mime_type, a.size_bytes, a.storage, a.entity_type, a.entity_id,
-        a.uploaded_by, a.created_at,
+ SELECT a.id, a.filename, a.display_name, a.mime_type, a.size_bytes, a.storage, a.entity_type, a.entity_id,
+        a.uploaded_by, a.created_at, a.archived_at, a.deleted_at,
         COALESCE(up.name, a.author_name) AS uploaded_by_name,
         tk.code AS ticket_code, tk.title AS ticket_title,
         wo.code AS wo_code, wo.title AS wo_title,
@@ -162,13 +167,22 @@ const LIBRARY_SELECT = `
 router.get("/stats", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) => {
   const user = currentUser(c);
   const vis = visibilityWhere(user);
+  const activeWhere = `(${vis.clause}) AND a.deleted_at IS NULL`;
   const stats = await oneRow<Record<string, unknown>>(
     c.env.DB,
     `SELECT COUNT(*) AS total,
             COALESCE(SUM(a.size_bytes), 0) AS total_bytes,
-            SUM(CASE WHEN ${GENERATED_PDF_SQL} THEN 1 ELSE 0 END) AS generated_count
+            SUM(CASE WHEN ${GENERATED_PDF_SQL} THEN 1 ELSE 0 END) AS generated_count,
+            SUM(CASE WHEN a.archived_at IS NOT NULL THEN 1 ELSE 0 END) AS archived_count,
+            COALESCE(SUM(CASE WHEN a.storage = 'r2' THEN a.size_bytes ELSE 0 END), 0) AS r2_bytes,
+            COALESCE(SUM(CASE WHEN a.storage = 'd1' THEN a.size_bytes ELSE 0 END), 0) AS d1_bytes
        ${LIBRARY_FROM}
-      WHERE ${vis.clause}`,
+      WHERE ${activeWhere}`,
+    vis.params,
+  );
+  const deletedCount = await countRows(
+    c.env.DB,
+    `SELECT COUNT(*) ${LIBRARY_FROM} WHERE (${vis.clause}) AND a.deleted_at IS NOT NULL`,
     vis.params,
   );
   const byType = await allRows<Record<string, unknown>>(
@@ -184,7 +198,7 @@ router.get("/stats", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) =>
       LEFT JOIN inventories inv ON a.entity_type = 'inventory' AND inv.id = a.entity_id
       LEFT JOIN consumption_records cr ON a.entity_type = 'consumption_record' AND cr.id = a.entity_id
       LEFT JOIN assets ast ON a.entity_type = 'asset' AND ast.id = a.entity_id
-     WHERE ${vis.clause}
+     WHERE ${activeWhere}
      GROUP BY a.entity_type
      ORDER BY total DESC`,
     vis.params,
@@ -195,7 +209,10 @@ router.get("/stats", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) =>
     total,
     generatedCount: generated,
     uploadedCount: total - generated,
+    archivedCount: Number(stats?.archived_count ?? 0),
+    deletedCount,
     totalBytes: Number(stats?.total_bytes ?? 0),
+    storageBytes: { d1: Number(stats?.d1_bytes ?? 0), r2: Number(stats?.r2_bytes ?? 0) },
     byType: byType.map((row) => ({ entityType: String(row.entity_type), count: Number(row.total) })),
   });
 });
@@ -214,9 +231,15 @@ router.get("/", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) => {
 
   const search = url.searchParams.get("search")?.trim();
   if (search) {
-    clauses.push("a.filename LIKE ?");
-    params.push(`%${search}%`);
+    // Busca pelo nome original e pelo nome de exibição (renomeado na Central).
+    clauses.push("(a.filename LIKE ? OR a.display_name LIKE ?)");
+    params.push(`%${search}%`, `%${search}%`);
   }
+  const status = url.searchParams.get("status")?.trim() || "active";
+  if (status === "archived") clauses.push("a.archived_at IS NOT NULL AND a.deleted_at IS NULL");
+  else if (status === "deleted") clauses.push("a.deleted_at IS NOT NULL");
+  else if (status === "all") clauses.push("a.deleted_at IS NULL");
+  else clauses.push("a.deleted_at IS NULL AND a.archived_at IS NULL");
   const entityType = url.searchParams.get("entityType")?.trim();
   if (entityType) {
     clauses.push("a.entity_type = ?");
@@ -255,6 +278,329 @@ router.get("/", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) => {
   return c.json({ items: rows.map(mapLibraryRow), total, page: page.page, pageSize: page.pageSize });
 });
 
+/* -------------------------------------------------------------------------- */
+/* Administração (Etapa D)                                                    */
+/* -------------------------------------------------------------------------- */
+
+interface LibraryFullRow {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  filename: string;
+  display_name: string | null;
+  mime_type: string;
+  size_bytes: number;
+  content: ArrayBuffer | Uint8Array | number[] | null;
+  storage: string;
+  r2_key: string | null;
+  archived_at: string | null;
+  deleted_at: string | null;
+}
+
+async function loadLibraryRow(db: D1Database, id: string): Promise<LibraryFullRow> {
+  const row = await oneRow<LibraryFullRow>(
+    db,
+    `SELECT id, entity_type, entity_id, filename, display_name, mime_type, size_bytes,
+            content, storage, r2_key, archived_at, deleted_at
+       FROM attachments WHERE id = ?`,
+    [id],
+  );
+  if (!row) throw notFound("Arquivo não encontrado.");
+  return row;
+}
+
+/** Mesma regra de origem do download direto (módulo + entidade + escopo). */
+async function assertOriginAccess(user: AuthUser, db: D1Database, row: LibraryFullRow): Promise<void> {
+  if (row.entity_type === "support_message") {
+    if (!user.permissions.has(PERMISSIONS.SUPPORT_MANAGE)) {
+      throw forbidden("Anexos do suporte exigem suporte.manage.");
+    }
+    return;
+  }
+  const modulePermission = ENTITY_PERMISSIONS[row.entity_type];
+  if (!modulePermission || !user.permissions.has(modulePermission)) {
+    throw forbidden(`Permissão necessária: ${modulePermission ?? "documents.view"}.`);
+  }
+  await assertEntityAccess(db, user, row.entity_type, row.entity_id);
+}
+
+async function fetchAttachmentBytes(env: AppEnv["Bindings"], row: LibraryFullRow): Promise<Uint8Array> {
+  if (row.storage === "r2" && row.r2_key) {
+    const bucket = (env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS;
+    const object = bucket ? await bucket.get(row.r2_key) : null;
+    if (!object) throw notFound("O conteúdo do arquivo não está disponível.");
+    return new Uint8Array(await object.arrayBuffer());
+  }
+  if (row.content) {
+    return row.content instanceof ArrayBuffer
+      ? new Uint8Array(row.content)
+      : row.content instanceof Uint8Array
+        ? row.content
+        : new Uint8Array(row.content);
+  }
+  throw notFound("O conteúdo do arquivo não está disponível neste módulo.");
+}
+
+const renameBody = z.object({
+  displayName: z
+    .string()
+    .trim()
+    .min(1, "Informe o nome de exibição.")
+    .max(200)
+    .refine((v) => !/[/\\]/.test(v), "O nome não pode conter barras."),
+});
+
+router.post("/:id/rename", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
+  const user = currentUser(c);
+  const body = await parseBody(c, renameBody);
+  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  if (row.deleted_at) throw notFound("Arquivo não encontrado.");
+  await assertOriginAccess(user, c.env.DB, row);
+
+  const info = clientInfo(c);
+  await c.env.DB.batch([
+    updateStatement(c.env.DB, "attachments", row.id, { display_name: body.displayName }),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "documents",
+      action: "document.rename",
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      before: { attachmentId: row.id, displayName: row.display_name, filename: row.filename },
+      after: { attachmentId: row.id, displayName: body.displayName },
+      ...info,
+    }),
+  ]);
+  return c.json({ id: row.id, displayName: body.displayName });
+});
+
+const archiveBody = z.object({ archived: z.boolean() });
+
+router.post("/:id/archive", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
+  const user = currentUser(c);
+  const body = await parseBody(c, archiveBody);
+  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  if (row.deleted_at) throw notFound("Arquivo não encontrado.");
+  await assertOriginAccess(user, c.env.DB, row);
+
+  const info = clientInfo(c);
+  const ts = new Date().toISOString();
+  await c.env.DB.batch([
+    updateStatement(c.env.DB, "attachments", row.id, {
+      archived_at: body.archived ? ts : null,
+      archived_by: body.archived ? user.id : null,
+    }),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "documents",
+      action: body.archived ? "document.archive" : "document.unarchive",
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      before: { attachmentId: row.id, archivedAt: row.archived_at },
+      after: { attachmentId: row.id, archivedAt: body.archived ? ts : null },
+      ...info,
+    }),
+  ]);
+  return c.json({ id: row.id, archivedAt: body.archived ? ts : null });
+});
+
+/**
+ * Exclusão consciente: o arquivo continua vinculado ao registro de origem,
+ * então a primeira chamada devolve 409 com o vínculo; só com `force: true`
+ * a exclusão lógica é aplicada (binário preservado, restaurável).
+ */
+router.delete("/:id", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
+  const user = currentUser(c);
+  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  if (row.deleted_at) throw notFound("Arquivo não encontrado.");
+  await assertOriginAccess(user, c.env.DB, row);
+
+  const raw: unknown = await c.req.json().catch(() => ({}));
+  const force = (raw as { force?: unknown } | null)?.force === true;
+  if (!force) {
+    throw conflict(
+      `Arquivo vinculado a ${row.entity_type}/${row.entity_id}. Confirme a exclusão consciente para continuar (ela é reversível pela Central).`,
+      { attachmentId: row.id, entityType: row.entity_type, entityId: row.entity_id, filename: row.filename },
+    );
+  }
+
+  const info = clientInfo(c);
+  const ts = new Date().toISOString();
+  await c.env.DB.batch([
+    updateStatement(c.env.DB, "attachments", row.id, { deleted_at: ts, deleted_by: user.id }),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "documents",
+      action: "document.delete",
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      before: { attachmentId: row.id, filename: row.filename },
+      after: { attachmentId: row.id, deletedAt: ts },
+      ...info,
+    }),
+  ]);
+  return c.json({ ok: true });
+});
+
+router.post("/:id/restore", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
+  const user = currentUser(c);
+  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  if (!row.deleted_at) throw conflict("Arquivo não está excluído.");
+  await assertOriginAccess(user, c.env.DB, row);
+
+  const info = clientInfo(c);
+  await c.env.DB.batch([
+    updateStatement(c.env.DB, "attachments", row.id, { deleted_at: null, deleted_by: null }),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "documents",
+      action: "document.restore",
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      before: { attachmentId: row.id, deletedAt: row.deleted_at },
+      after: { attachmentId: row.id, deletedAt: null },
+      ...info,
+    }),
+  ]);
+  return c.json({ ok: true });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Download em lote (ZIP sem compressão)                                      */
+/* -------------------------------------------------------------------------- */
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) crc = (CRC_TABLE[(crc ^ byte) & 0xff] ?? 0) ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function buildZip(entries: { name: string; bytes: Uint8Array }[]): Uint8Array {
+  const encoder = new TextEncoder();
+  const chunks: Uint8Array[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  const push = (arr: Uint8Array) => {
+    chunks.push(arr);
+    offset += arr.length;
+  };
+  for (const entry of entries) {
+    const nameBytes = encoder.encode(entry.name);
+    const crc = crc32(entry.bytes);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint16(6, 0x0800, true);
+    local.setUint16(8, 0, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, entry.bytes.length, true);
+    local.setUint32(22, entry.bytes.length, true);
+    local.setUint16(26, nameBytes.length, true);
+    local.setUint16(28, 0, true);
+    const localOffset = offset;
+    push(new Uint8Array(local.buffer));
+    push(nameBytes);
+    push(entry.bytes);
+
+    const cen = new DataView(new ArrayBuffer(46));
+    cen.setUint32(0, 0x02014b50, true);
+    cen.setUint16(4, 20, true);
+    cen.setUint16(6, 20, true);
+    cen.setUint16(8, 0x0800, true);
+    cen.setUint16(10, 0, true);
+    cen.setUint32(16, crc, true);
+    cen.setUint32(20, entry.bytes.length, true);
+    cen.setUint32(24, entry.bytes.length, true);
+    cen.setUint16(28, nameBytes.length, true);
+    cen.setUint32(42, localOffset, true);
+    central.push(new Uint8Array(cen.buffer));
+    central.push(nameBytes);
+  }
+  const centralSize = central.reduce((sum, part) => sum + part.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, entries.length, true);
+  end.setUint16(10, entries.length, true);
+  end.setUint32(12, centralSize, true);
+  end.setUint32(16, offset, true);
+
+  const all = new Uint8Array(offset + centralSize + 22);
+  let pos = 0;
+  for (const chunk of chunks) {
+    all.set(chunk, pos);
+    pos += chunk.length;
+  }
+  for (const chunk of central) {
+    all.set(chunk, pos);
+    pos += chunk.length;
+  }
+  all.set(new Uint8Array(end.buffer), pos);
+  return all;
+}
+
+const batchBody = z.object({ ids: z.array(z.string().min(1)).min(1).max(50) });
+const MAX_BATCH_BYTES = 64 * 1024 * 1024;
+
+router.post("/batch-download", requirePermission(PERMISSIONS.DOCUMENTS_DOWNLOAD), async (c) => {
+  const user = currentUser(c);
+  const body = await parseBody(c, batchBody);
+
+  const entries: { name: string; bytes: Uint8Array }[] = [];
+  const usedNames = new Map<string, number>();
+  let totalBytes = 0;
+  for (const id of body.ids) {
+    const row = await loadLibraryRow(c.env.DB, id);
+    if (row.deleted_at) throw notFound("Arquivo não encontrado.");
+    await assertOriginAccess(user, c.env.DB, row);
+    totalBytes += row.size_bytes;
+    if (totalBytes > MAX_BATCH_BYTES) {
+      throw badRequest("A seleção excede 64 MB; baixe em lotes menores.");
+    }
+    const bytes = await fetchAttachmentBytes(c.env, row);
+    const baseName = (row.display_name || row.filename).replace(/[/\\]/g, "-") || "arquivo";
+    const seen = usedNames.get(baseName) ?? 0;
+    usedNames.set(baseName, seen + 1);
+    const name =
+      seen === 0
+        ? baseName
+        : baseName.replace(/(\.[^.]+)$/, ` (${seen + 1})$1`);
+    entries.push({ name, bytes });
+  }
+
+  const info = clientInfo(c);
+  await c.env.DB.batch([
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "documents",
+      action: "document.download_batch",
+      entityType: "attachment",
+      entityId: null,
+      after: { count: entries.length, totalBytes, ids: body.ids },
+      ...info,
+    }),
+  ]);
+
+  const zip = buildZip(entries);
+  return new Response(zip, {
+    headers: {
+      "content-type": "application/zip",
+      "content-length": String(zip.byteLength),
+      "content-disposition": 'attachment; filename="documentos-selecionados.zip"',
+      "cache-control": "private, no-store",
+    },
+  });
+});
+
 router.get("/:id", async (c) => {
   const user = currentUser(c);
   const isDownload = new URL(c.req.url).searchParams.get("download") === "1";
@@ -263,51 +609,10 @@ router.get("/:id", async (c) => {
     throw forbidden(`Permissão necessária: ${permission}.`);
   }
 
-  const row = await oneRow<{
-    id: string;
-    entity_type: string;
-    entity_id: string;
-    filename: string;
-    mime_type: string;
-    size_bytes: number;
-    content: ArrayBuffer | Uint8Array | number[] | null;
-    storage: string;
-    r2_key: string | null;
-  }>(
-    c.env.DB,
-    `SELECT id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key
-       FROM attachments WHERE id = ?`,
-    [c.req.param("id")],
-  );
-  if (!row) throw notFound("Arquivo não encontrado.");
-
-  if (row.entity_type === "support_message") {
-    if (!user.permissions.has(PERMISSIONS.SUPPORT_MANAGE)) {
-      throw forbidden("Anexos do suporte exigem suporte.manage.");
-    }
-  } else {
-    const modulePermission = ENTITY_PERMISSIONS[row.entity_type];
-    if (!modulePermission || !user.permissions.has(modulePermission)) {
-      throw forbidden(`Permissão necessária: ${modulePermission ?? "documents.view"}.`);
-    }
-    await assertEntityAccess(c.env.DB, user, row.entity_type, row.entity_id);
-  }
-
-  let bytes: Uint8Array | null = null;
-  if (row.storage === "r2" && row.r2_key) {
-    const bucket = (c.env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS;
-    const object = bucket ? await bucket.get(row.r2_key) : null;
-    if (!object) throw notFound("O conteúdo do arquivo não está disponível.");
-    bytes = new Uint8Array(await object.arrayBuffer());
-  } else if (row.content) {
-    bytes =
-      row.content instanceof ArrayBuffer
-        ? new Uint8Array(row.content)
-        : row.content instanceof Uint8Array
-          ? row.content
-          : new Uint8Array(row.content);
-  }
-  if (!bytes) throw notFound("O conteúdo do arquivo não está disponível neste módulo.");
+  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  if (row.deleted_at) throw notFound("Arquivo não encontrado.");
+  await assertOriginAccess(user, c.env.DB, row);
+  const bytes = await fetchAttachmentBytes(c.env, row);
 
   if (isDownload) {
     const info = clientInfo(c);

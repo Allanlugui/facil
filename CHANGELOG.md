@@ -3,6 +3,18 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.20.0] — 2026-12-19
+
+**Central de Documentos — administração (Etapa D)**
+
+- **Renomear**: muda só o nome de exibição (`display_name`), sem tocar no binário nem nos vínculos; busca encontra pelo nome novo e a origem mostra o nome novo.
+- **Arquivar/desarquivar**: sai da visão ativa da Central (filtro por status: ativos/arquivados/excluídos/todos), continua visível e baixável no registro de origem.
+- **Exclusão consciente e reversível**: excluir exige confirmação explícita do vínculo (409 sem `force`); a exclusão é lógica (`deleted_at`, migration `0033` com backup prévio do D1) — o arquivo some de tudo, o binário é preservado e `restore` traz de volta. Nada de apagar evidência silenciosamente.
+- **Download em lote (ZIP)**: seleção múltipla na Central gera `documentos-selecionados.zip` no servidor (respeitando origem e `documents.download`, teto de 64 MB), auditado como `document.download_batch`.
+- **Permissão nova `documents.manage`** (renomear/arquivar/excluir/restaurar) para administração e gerência; todas as operações auditadas (`document.rename/archive/unarchive/delete/restore`).
+- Estatísticas ganham arquivados, excluídos e espaço por armazenamento (D1/R2); o limite de anexos continua o de Configurações › Anexos já existente.
+- Testes: `26-document-library-admin.spec.ts` (5 cenários) + contagem de permissões do admin em `01-auth` (70 → 71).
+
 ## [0.19.0] — 2026-12-19
 
 **Central de Documentos — consulta (Etapa C)**
