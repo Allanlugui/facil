@@ -19,7 +19,6 @@ import {
   HomeIcon,
   LogoutIcon,
   MenuIcon,
-  PaperclipIcon,
   Spinner,
   TagIcon,
   TicketIcon,
@@ -145,12 +144,6 @@ function navForRole(roleCode: string | undefined): { title: string; items: NavIt
  */
 const SETTINGS_NAV: NavItem[] = [
   { to: "/configuracoes", label: "Configurações", icon: <GearIcon /> },
-  {
-    to: "/documentos",
-    label: "Central de Documentos",
-    permission: PERMISSIONS.DOCUMENTS_VIEW,
-    icon: <PaperclipIcon />,
-  },
 ];
 
 /** Quem enxerga a porta de Configurações: configurações ou qualquer área administrativa. */
@@ -161,7 +154,6 @@ const SETTINGS_ACCESS = [
   PERMISSIONS.REPORTS_VIEW,
   PERMISSIONS.AUDIT_VIEW,
   PERMISSIONS.USERS_VIEW,
-  PERMISSIONS.DOCUMENTS_VIEW,
 ] as const;
 
 /** Fecha ao clicar fora (menus do topo). */
