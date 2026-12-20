@@ -3,6 +3,13 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.20.2] — 2026-12-20
+
+**Central de Documentos só dentro de Configurações**
+
+- O item "Central de Documentos" saiu do menu lateral; a área administrativa continua acessível pelo cartão na visão geral de Configurações (e pela URL `/documentos`, com a mesma permissão `documents.view` no backend).
+- Menu lateral termina só em Configurações, como era antes da Central existir na lateral.
+
 ## [0.20.1] — 2026-12-20
 
 **Menu lateral limpo: Estoque vira módulo único com 4 abas**

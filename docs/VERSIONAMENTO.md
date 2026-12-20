@@ -293,3 +293,8 @@ A quadragésima primeira entrega foi publicada na versão **0.20.1**, em 20/12/2
 **Estoque como módulo único na navegação (patch)**.
 - Item único "Estoque" no menu lateral (any-of das três permissões, destacado nas três rotas) + barra de 4 abas internas filtrada por permissão (`StockSubNav`), com pouso redirecionado para quem não tem `stock.view`.
 - Rotas, telas, backend e banco intocados. Reorganização de navegação: subiu o **patch**.
+
+A quadragésima segunda entrega foi publicada na versão **0.20.2**, em 20/12/2026:
+**Central de Documentos só em Configurações (patch)**.
+- Item removido do menu lateral (e da gaveta mobile, que usa a mesma lista); acesso pelo cartão em Configurações › visão geral, URL `/documentos` inalterada.
+- **Sem API/banco novos.** Ajuste de navegação a pedido do titular: subiu o **patch**.
