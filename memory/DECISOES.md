@@ -1402,3 +1402,33 @@
   alteração estrutural feita nesta fase. Próxima etapa recomendada: A
   (impressão/PDF de OS e chamado), com backup lógico do D1 antes da
   migration de settings/permissões, se houver.
+
+## D-80 — Centralizar Estoque/Consumo/Inventário na navegação (20/12/2026) — AUDITORIA CONCLUÍDA, AGUARDANDO APROVAÇÃO
+
+- **Contexto:** o titular quer um único item "Estoque" no menu lateral, com
+  Posição, Movimentações, Consumo e Inventário como áreas internas — sem
+  reconstruir módulos, sem mudar rotas/permissões/banco.
+- **Auditoria:** o menu lateral é `layout.tsx` com 7 listas por perfil
+  (`OPERATION/TECH/REQUESTER/BUYER/STOCK/CLEANING/RECEPTION`); hoje
+  Estoque/Consumo/Inventário aparecem como itens independentes com
+  permissão própria por item. Rotas são irmãs com `PermissionGate` próprio
+  (`/estoque` STOCK_VIEW, `/consumo` CONSUMPTION_VIEW, `/inventario[/:id]`
+  INVENTORY_VIEW) e o backend já exige a mesma permissão por módulo — nada a
+  fundir no servidor. `StockPage` já tem abas internas por `?tab=`
+  (`position`/`movements`, componente `Tabs` compartilhado) — é o padrão a
+  estender. Links internos apontam para as rotas atuais (dashboard por
+  perfil, detalhe/relatórios de inventário); notificações do worker **não**
+  linkam para os três módulos (verificado).
+- **Pegadinha de permissão:** limpeza e recepção têm `consumption.view` mas
+  **não** `stock.view` (0014); o item único "Estoque" precisa aparecer para
+  quem tem qualquer uma das três permissões e pousar na primeira área
+  permitida (consumo), senão o gate de `/estoque` barra quem só consome.
+- **Estratégia de menor risco (proposta):** rotas e backend intocados;
+  `StockSubNav` compartilhado (NavLinks no visual do `Tabs` atual) no topo de
+  Estoque/Consumo/Inventário(+detalhe), itens filtrados por permissão;
+  sidebar com item único `Estoque` (any-of + estado ativo para as três
+  rotas); pouso de quem não tem `stock.view` redireciona para a primeira
+  área permitida. Arquivos: `layout.tsx`, `router.tsx`, `lib/stock-nav.tsx`
+  (novo), `pages/stock.tsx`, `pages/consumption.tsx`, `pages/inventory.tsx`.
+- **Estado:** diagnóstico apresentado ao titular em 20/12/2026; implementação
+  aguarda aprovação (Etapa 3 do roteiro). Sem migration.
