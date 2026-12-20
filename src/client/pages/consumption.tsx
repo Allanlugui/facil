@@ -11,6 +11,7 @@ import { addDaysIsoDate, formatDateTime, formatQuantity, plural, toIsoDayBound, 
 import { useAsync } from "../lib/hooks";
 import { useLocations } from "../lib/lookups";
 import { ProductPicker } from "../lib/product-picker";
+import { StockSubNav } from "../lib/stock-nav";
 import { useSession } from "../lib/session";
 import {
   Alert,
@@ -211,6 +212,7 @@ export function ConsumptionPage() {
           ) : null
         }
       />
+      <StockSubNav />
 
       <Card padded={false}>
         <div className="flex flex-wrap items-end gap-2 border-b border-slate-100 p-4">

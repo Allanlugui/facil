@@ -13,6 +13,7 @@ import { apiErrorMessage, apiGet, apiPost } from "../lib/api";
 import { formatDateTime, formatQuantity, plural, todayIsoDate } from "../lib/format";
 import { useAsync, useDebounced } from "../lib/hooks";
 import { useLocations } from "../lib/lookups";
+import { StockSubNav } from "../lib/stock-nav";
 import { useSession } from "../lib/session";
 import {
   Alert,
@@ -223,6 +224,7 @@ export function InventoryPage() {
           ) : null
         }
       />
+      <StockSubNav />
 
       <Card padded={false}>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 p-4">
@@ -591,6 +593,7 @@ export function InventoryDetailPage() {
           </>
         }
       />
+      <StockSubNav />
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Itens no ciclo" value={summary.totalItems} hint={`${summary.pending} ${plural(summary.pending, "pendente", "pendentes")}`} tone="brand" />

@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { locationLabel } from "@shared/locations";
 import { PERMISSIONS } from "@shared/permissions";
 import { MOVEMENT_TYPE_LABEL, type MovementType, type Paginated } from "@shared/types";
@@ -8,6 +8,7 @@ import { formatDateTime, formatQuantity, toIsoDayBound } from "../lib/format";
 import { useAsync, useDebounced } from "../lib/hooks";
 import { useLocations } from "../lib/lookups";
 import { ProductPicker } from "../lib/product-picker";
+import { StockSubNav } from "../lib/stock-nav";
 import { useSession } from "../lib/session";
 import {
   Alert,
@@ -26,7 +27,6 @@ import {
   SearchInput,
   Select,
   Table,
-  Tabs,
   Textarea,
   useToast,
   type Column,
@@ -135,8 +135,17 @@ const MANUAL_RULES: Record<string, ManualRule> = {
 /* -------------------------------------------------------------------------- */
 
 export function StockPage() {
-  const [params, setParams] = useSearchParams();
+  const { can } = useSession();
+  const [params] = useSearchParams();
   const tab = params.get("tab") === "movements" ? "movements" : "position";
+
+  // Módulo único (D-80): quem não tem stock.view pousa na primeira área
+  // permitida — o gate da rota já aceita qualquer uma das três permissões.
+  if (!can(PERMISSIONS.STOCK_VIEW)) {
+    if (can(PERMISSIONS.CONSUMPTION_VIEW)) return <Navigate to="/consumo" replace />;
+    if (can(PERMISSIONS.INVENTORY_VIEW)) return <Navigate to="/inventario" replace />;
+    return <Navigate to="/" replace />;
+  }
 
   return (
     <div>
@@ -144,18 +153,7 @@ export function StockPage() {
         title="Estoque"
         description="Saldos por local e histórico de movimentações. Todo saldo vem de um lançamento registrado."
       />
-      <Tabs
-        tabs={[
-          { value: "position", label: "Posição de estoque" },
-          { value: "movements", label: "Movimentações" },
-        ]}
-        value={tab}
-        onChange={(value) => {
-          const next = new URLSearchParams(params);
-          next.set("tab", value);
-          setParams(next, { replace: true });
-        }}
-      />
+      <StockSubNav />
       {tab === "position" ? <PositionTab /> : <MovementsTab />}
     </div>
   );

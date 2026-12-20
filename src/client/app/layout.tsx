@@ -9,12 +9,10 @@ import { Logo, LogoMark, useDarkSurface } from "../lib/brand";
 import { useAppVersion } from "../lib/version";
 import {
   BellIcon,
-  BoxesIcon,
   BoxIcon,
   Button,
   CartIcon,
   ChevronIcon,
-  ClipboardIcon,
   CloseIcon,
   GearIcon,
   HelpIcon,
@@ -34,15 +32,30 @@ interface NavItem {
   label: string;
   /** Sem permissão definida, o item aparece para qualquer usuário logado. */
   permission?: string;
+  /** Basta possuir uma das permissões (porta única de módulo, ex.: Estoque). */
+  anyOf?: readonly string[];
+  /** Rotas que mantêm este item destacado (módulo com áreas internas). */
+  activePrefixes?: readonly string[];
   icon: ReactNode;
   end?: boolean;
 }
 
+/**
+ * Porta única do módulo Estoque (D-80): Posição, Movimentações, Consumo e
+ * Inventário vivem dentro dele; o item aparece para quem tem qualquer uma
+ * das permissões do conjunto e fica destacado nas rotas das quatro áreas.
+ */
+const STOCK_MODULE_ITEM: NavItem = {
+  to: "/estoque",
+  label: "Estoque",
+  anyOf: [PERMISSIONS.STOCK_VIEW, PERMISSIONS.CONSUMPTION_VIEW, PERMISSIONS.INVENTORY_VIEW],
+  activePrefixes: ["/estoque", "/consumo", "/inventario"],
+  icon: <BoxIcon />,
+};
+
 const OPERATION_NAV: NavItem[] = [
   { to: "/", label: "Painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
-  { to: "/estoque", label: "Estoque", permission: PERMISSIONS.STOCK_VIEW, icon: <BoxIcon /> },
-  { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
-  { to: "/inventario", label: "Inventário", permission: PERMISSIONS.INVENTORY_VIEW, icon: <BoxesIcon /> },
+  STOCK_MODULE_ITEM,
   { to: "/patrimonio", label: "Patrimônio", permission: PERMISSIONS.ASSETS_VIEW, icon: <TagIcon /> },
   { to: "/chamados", label: "Chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },
   { to: "/ordens", label: "Ordens de serviço", permission: PERMISSIONS.WORKORDERS_VIEW, icon: <WrenchIcon /> },
@@ -58,8 +71,7 @@ const TECH_NAV: NavItem[] = [
   { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
   { to: "/chamados", label: "Chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },
   { to: "/ordens", label: "Ordens de serviço", permission: PERMISSIONS.WORKORDERS_VIEW, icon: <WrenchIcon /> },
-  { to: "/estoque", label: "Estoque", permission: PERMISSIONS.STOCK_VIEW, icon: <BoxIcon /> },
-  { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
+  STOCK_MODULE_ITEM,
   { to: "/patrimonio", label: "Patrimônio", permission: PERMISSIONS.ASSETS_VIEW, icon: <TagIcon /> },
   { to: "/ajuda", label: "Suporte", icon: <HelpIcon /> },
 ];
@@ -81,9 +93,7 @@ const BUYER_NAV: NavItem[] = [
 /** Menu do estoque (F-20 fase 2): saldos, consumo e inventário na frente. */
 const STOCK_NAV: NavItem[] = [
   { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
-  { to: "/estoque", label: "Estoque", permission: PERMISSIONS.STOCK_VIEW, icon: <BoxIcon /> },
-  { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
-  { to: "/inventario", label: "Inventário", permission: PERMISSIONS.INVENTORY_VIEW, icon: <BoxesIcon /> },
+  STOCK_MODULE_ITEM,
   { to: "/patrimonio", label: "Patrimônio", permission: PERMISSIONS.ASSETS_VIEW, icon: <TagIcon /> },
   { to: "/chamados", label: "Chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },
   { to: "/compras", label: "Compras", permission: PERMISSIONS.PURCHASES_VIEW, icon: <CartIcon /> },
@@ -93,8 +103,7 @@ const STOCK_NAV: NavItem[] = [
 /** Menu da limpeza (F-20 fase 2): consumo, inventário (líder) e chamados. */
 const CLEANING_NAV: NavItem[] = [
   { to: "/", label: "Meu painel", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
-  { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
-  { to: "/inventario", label: "Inventário", permission: PERMISSIONS.INVENTORY_VIEW, icon: <BoxesIcon /> },
+  STOCK_MODULE_ITEM,
   { to: "/patrimonio", label: "Patrimônio", permission: PERMISSIONS.ASSETS_VIEW, icon: <TagIcon /> },
   { to: "/chamados", label: "Chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },
   { to: "/ajuda", label: "Suporte", icon: <HelpIcon /> },
@@ -103,7 +112,7 @@ const CLEANING_NAV: NavItem[] = [
 /** Menu da recepção (F-20 fase 2 + D-30): chamados do posto e consumo dos itens usados. */
 const RECEPTION_NAV: NavItem[] = [
   { to: "/", label: "Início", permission: PERMISSIONS.DASHBOARD_VIEW, icon: <HomeIcon />, end: true },
-  { to: "/consumo", label: "Consumo", permission: PERMISSIONS.CONSUMPTION_VIEW, icon: <ClipboardIcon /> },
+  STOCK_MODULE_ITEM,
   { to: "/patrimonio", label: "Patrimônio", permission: PERMISSIONS.ASSETS_VIEW, icon: <TagIcon /> },
   { to: "/chamados", label: "Chamados", permission: PERMISSIONS.TICKETS_VIEW, icon: <TicketIcon /> },
   { to: "/ajuda", label: "Suporte", icon: <HelpIcon /> },
@@ -221,7 +230,10 @@ export function AppShell() {
   const renderNav = (items: NavItem[], startOrder = 0) => (
     <ul className="space-y-0.5 facil-sidebar-nav">
       {items
-        .filter((item) => !item.permission || can(item.permission))
+        .filter(
+          (item) =>
+            (!item.permission || can(item.permission)) && (!item.anyOf || canAny(item.anyOf)),
+        )
         .map((item, index) => (
           <li
             key={item.to}
@@ -238,13 +250,15 @@ export function AppShell() {
                 setNavTip({ label: item.label, top: rect.top + rect.height / 2 });
               }}
               onMouseLeave={() => setNavTip(null)}
-              className={({ isActive }) =>
-                `nav-link flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
-                  isActive
+              className={({ isActive }) => {
+                const moduleActive =
+                  item.activePrefixes?.some((prefix) => location.pathname.startsWith(prefix)) ?? false;
+                return `nav-link flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  isActive || moduleActive
                     ? "bg-brand-50 text-brand-800"
                     : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`
-              }
+                }`;
+              }}
             >
               <span className="nav-icon text-slate-400 flex-shrink-0">{item.icon}</span>
               <span className="nav-label truncate">{item.label}</span>

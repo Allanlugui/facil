@@ -137,7 +137,13 @@ export const router = createBrowserRouter([
       },
       {
         path: "estoque",
-        element: <PermissionGate code={PERMISSIONS.STOCK_VIEW}>{page(<StockPage />)}</PermissionGate>,
+        element: (
+          <PermissionGate
+            anyOf={[PERMISSIONS.STOCK_VIEW, PERMISSIONS.CONSUMPTION_VIEW, PERMISSIONS.INVENTORY_VIEW]}
+          >
+            {page(<StockPage />)}
+          </PermissionGate>
+        ),
       },
       {
         path: "consumo",
