@@ -3,6 +3,13 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.20.3] — 2026-12-20
+
+**Botão Voltar em linha própria, fora da frente do título**
+
+- O `PageHeader` (componente único de todas as telas de detalhe) move o "Voltar" para uma linha discreta acima do título: o título e a descrição passam a ocupar a largura toda, sem o link disputando espaço ao lado.
+- Mesma navegação, mesmo destino (`backTo`/`backLabel` inalterados) — só muda a posição. Desktop e mobile validados.
+
 ## [0.20.2] — 2026-12-20
 
 **Central de Documentos só dentro de Configurações**

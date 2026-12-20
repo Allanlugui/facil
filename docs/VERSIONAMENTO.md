@@ -298,3 +298,8 @@ A quadragésima segunda entrega foi publicada na versão **0.20.2**, em 20/12/20
 **Central de Documentos só em Configurações (patch)**.
 - Item removido do menu lateral (e da gaveta mobile, que usa a mesma lista); acesso pelo cartão em Configurações › visão geral, URL `/documentos` inalterada.
 - **Sem API/banco novos.** Ajuste de navegação a pedido do titular: subiu o **patch**.
+
+A quadragésima terceira entrega foi publicada na versão **0.20.3**, em 20/12/2026:
+**Botão Voltar reposicionado (patch)**.
+- `PageHeader` passa a renderizar o Voltar em linha própria acima do título (alinhado à borda do título), em todas as telas de detalhe de uma vez; destinos e rótulos inalterados.
+- **Sem API/banco novos.** Ajuste visual a pedido do titular: subiu o **patch**.
