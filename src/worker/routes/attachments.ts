@@ -183,6 +183,9 @@ router.post("/", requireAuth, async (c) => {
   let entityId = url.searchParams.get("entityId")?.trim() ?? "";
   let filename = url.searchParams.get("filename")?.trim() ?? "";
   let mimeType = url.searchParams.get("mimeType")?.trim() ?? "";
+  // Idempotência de upload (app offline-first): a mesma chave num reenvio
+  // devolve o anexo já criado em vez de duplicar a evidência (0034).
+  let requestKey = url.searchParams.get("requestKey")?.trim() ?? "";
   let bytes: Uint8Array;
 
   // O limite é lido antes de materializar o corpo: um Content-Length acima do
@@ -205,6 +208,7 @@ router.post("/", requireAuth, async (c) => {
     if (!(file instanceof File)) throw badRequest("Envie o arquivo no campo `file`.");
     entityType = normalizeEntityType(String(form.get("entityType") ?? entityType));
     entityId = String(form.get("entityId") ?? entityId).trim();
+    requestKey = String(form.get("requestKey") ?? requestKey).trim();
     filename = file.name || filename || "anexo";
     mimeType = normalizeMimeType(file.type || mimeType || "application/octet-stream");
     bytes = new Uint8Array(await file.arrayBuffer());
@@ -246,29 +250,82 @@ router.post("/", requireAuth, async (c) => {
 
   await assertEntityAccess(c.env.DB, user, entityType, entityId);
 
+  if (requestKey) {
+    if (requestKey.length < 8 || requestKey.length > 120) {
+      throw badRequest("A chave de idempotência (requestKey) deve ter entre 8 e 120 caracteres.");
+    }
+    const existing = await oneRow<{ id: string; filename: string; mime_type: string; size_bytes: number }>(
+      c.env.DB,
+      `SELECT id, filename, mime_type, size_bytes FROM attachments
+        WHERE request_key = ? AND deleted_at IS NULL`,
+      [requestKey],
+    );
+    if (existing) {
+      return c.json(
+        {
+          id: existing.id,
+          filename: existing.filename,
+          mimeType: existing.mime_type,
+          sizeBytes: Number(existing.size_bytes),
+          url: `/api/attachments/${existing.id}`,
+          idempotentReplay: true,
+        },
+        200,
+      );
+    }
+  }
+
   const id = uuid();
   const ts = nowIso();
   const info = clientInfo(c);
 
   const insert = c.env.DB
     .prepare(
-      `INSERT INTO attachments (id, entity_type, entity_id, filename, mime_type, size_bytes, content, uploaded_by, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO attachments (id, entity_type, entity_id, filename, mime_type, size_bytes, content, uploaded_by, created_at, request_key)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
     )
-    .bind(id, entityType, entityId, filename, mimeType, bytes.byteLength, bytes, user.id, ts);
+    .bind(id, entityType, entityId, filename, mimeType, bytes.byteLength, bytes, user.id, ts, requestKey || null);
 
-  await c.env.DB.batch([
-    insert,
-    auditStatement(c.env.DB, {
-      actor: { id: user.id, name: user.name },
-      module: "attachments",
-      action: "attachment.upload",
-      entityType,
-      entityId,
-      after: { attachmentId: id, filename, mimeType, sizeBytes: bytes.byteLength },
-      ...info,
-    }),
-  ]);
+  try {
+    await c.env.DB.batch([
+      insert,
+      auditStatement(c.env.DB, {
+        actor: { id: user.id, name: user.name },
+        module: "attachments",
+        action: "attachment.upload",
+        entityType,
+        entityId,
+        after: { attachmentId: id, filename, mimeType, sizeBytes: bytes.byteLength, requestKey: requestKey || null },
+        ...info,
+      }),
+    ]);
+  } catch (error) {
+    // Corrida entre dois envios com a mesma chave: o UNIQUE vence um deles;
+    // devolve o anexo do vencedor como replay (mesmo padrão de stock.ts).
+    const message = error instanceof Error ? error.message : String(error);
+    if (requestKey && /UNIQUE constraint failed: attachments\.request_key/.test(message)) {
+      const existing = await oneRow<{ id: string; filename: string; mime_type: string; size_bytes: number }>(
+        c.env.DB,
+        `SELECT id, filename, mime_type, size_bytes FROM attachments
+          WHERE request_key = ? AND deleted_at IS NULL`,
+        [requestKey],
+      );
+      if (existing) {
+        return c.json(
+          {
+            id: existing.id,
+            filename: existing.filename,
+            mimeType: existing.mime_type,
+            sizeBytes: Number(existing.size_bytes),
+            url: `/api/attachments/${existing.id}`,
+            idempotentReplay: true,
+          },
+          200,
+        );
+      }
+    }
+    throw error;
+  }
 
   return c.json({ id, filename, mimeType, sizeBytes: bytes.byteLength, url: `/api/attachments/${id}` }, 201);
 });

@@ -308,3 +308,8 @@ A quadragésima quarta entrega foi publicada na versão **0.21.0**, em 21/12/202
 **Suporte ao app Android (token mobile + APK por link) (minor)**.
 - Login com `{mobile:true}` devolve a sessão como Bearer (mesma sessão do cookie; web intacta) + rota pública `/downloads/facil-tecnico.apk` servindo o APK do bucket R2 para teste interno por link.
 - O app em si é projeto separado (`FacilTecnico`, Expo) — esta release é só o suporte de backend aditivo. **Sem migration.** Funcionalidade nova: subiu o **minor**.
+
+A quadragésima quinta entrega foi publicada na versão **0.22.0**, em 21/12/2026:
+**Anexos idempotentes via request_key (minor)**.
+- Migration `0034` (coluna nullable + único parcial) e replay no POST de anexos — upload retomado em rede fraca não duplica evidência. Mudança aditiva; web inalterada.
+- Habilita a fila offline do Facil Técnico (Fase 1 do plano v2.1) sem duplicar fotos/materiais. Funcionalidade nova: subiu o **minor**.

@@ -3,6 +3,13 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.22.0] — 2026-12-21
+
+**Anexos idempotentes (suporte ao offline-first do app)**
+
+- Migration `0034`: coluna nullable `attachments.request_key` + índice único parcial. `POST /api/attachments` aceita `requestKey` (form ou query): reenvio com a mesma chave devolve o anexo existente (`idempotentReplay: true`, HTTP 200) em vez de duplicar — mesmo padrão de `movements`/`consumption_records`.
+- Sem mudança para o web (campo opcional; uploads atuais seguem iguais).
+
 ## [0.21.0] — 2026-12-21
 
 **Suporte ao app Android do técnico (Facil Técnico)**
