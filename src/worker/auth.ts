@@ -149,7 +149,11 @@ export function clearSessionCookie(c: Context<AppEnv>): void {
 }
 
 export function getSessionToken(c: Context<AppEnv>): string | null {
-  return getCookie(c, SESSION_COOKIE) ?? null;
+  // App mobile (Facil Técnico): o token de sessão vai no header Bearer —
+  // a mesma sessão do cookie, sem segundo mecanismo de autenticação.
+  const authorization = c.req.header("Authorization") ?? "";
+  const bearer = /^Bearer\s+(.+)$/i.exec(authorization)?.[1]?.trim();
+  return bearer || getCookie(c, SESSION_COOKIE) || null;
 }
 
 /* -------------------------------------------------------------------------- */

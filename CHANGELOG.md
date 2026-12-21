@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.21.0] — 2026-12-21
+
+**Suporte ao app Android do técnico (Facil Técnico)**
+
+- **Login mobile por token (aditivo)**: `POST /api/auth/login` com `{ mobile: true }` devolve `{ token, user, app }` — a mesma sessão do cookie web, transportada via `Authorization: Bearer`. O `requireAuth` aceita Bearer ou cookie (Bearer tem preferência); o fluxo web não muda em nada. Senha errada, throttle e auditoria são os mesmos do login web.
+- **Rota pública do APK**: `GET /downloads/facil-tecnico.apk` serve o objeto `downloads/facil-tecnico.apk` do bucket de anexos (instalação por link para teste interno, sem Play Store nesta fase); `run_worker_first` inclui `/downloads/*`.
+- O aplicativo em si vive no projeto irmão `D:\DEV\Opencode\FacilTecnico` (Expo/React Native) e não entra neste repositório.
+- Testes: `27-mobile-auth.spec.ts` (token válido, contrato web inalterado, senha errada).
+
 ## [0.20.3] — 2026-12-20
 
 **Botão Voltar em linha própria, fora da frente do título**

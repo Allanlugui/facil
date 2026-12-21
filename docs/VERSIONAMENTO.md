@@ -303,3 +303,8 @@ A quadragésima terceira entrega foi publicada na versão **0.20.3**, em 20/12/2
 **Botão Voltar reposicionado (patch)**.
 - `PageHeader` passa a renderizar o Voltar em linha própria acima do título (alinhado à borda do título), em todas as telas de detalhe de uma vez; destinos e rótulos inalterados.
 - **Sem API/banco novos.** Ajuste visual a pedido do titular: subiu o **patch**.
+
+A quadragésima quarta entrega foi publicada na versão **0.21.0**, em 21/12/2026:
+**Suporte ao app Android (token mobile + APK por link) (minor)**.
+- Login com `{mobile:true}` devolve a sessão como Bearer (mesma sessão do cookie; web intacta) + rota pública `/downloads/facil-tecnico.apk` servindo o APK do bucket R2 para teste interno por link.
+- O app em si é projeto separado (`FacilTecnico`, Expo) — esta release é só o suporte de backend aditivo. **Sem migration.** Funcionalidade nova: subiu o **minor**.

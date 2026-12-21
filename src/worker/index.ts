@@ -42,6 +42,25 @@ import { runOutboxConsumer } from "./outbox-consumer";
 
 const app = new Hono<AppEnv>();
 
+/**
+ * APK público do app do técnico (instalação por link, sem Play Store nesta
+ * fase): serve o objeto versionado do bucket de anexos, sem autenticação.
+ * O arquivo é atualizado por `wrangler r2 object put` — nunca entra no git.
+ */
+app.get("/downloads/facil-tecnico.apk", async (c) => {
+  const bucket = (c.env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS;
+  const object = bucket ? await bucket.get("downloads/facil-tecnico.apk") : null;
+  if (!object) return c.json({ error: { code: "NOT_FOUND", message: "APK ainda não publicado." } }, 404);
+  return new Response(object.body, {
+    headers: {
+      "content-type": "application/vnd.android.package-archive",
+      "content-length": String(object.size),
+      "content-disposition": 'attachment; filename="facil-tecnico.apk"',
+      "cache-control": "public, max-age=300",
+    },
+  });
+});
+
 // Normaliza barras finais em rotas de API: `/api/tickets/` e `/api/tickets`
 // respondem igual. Sem isso, um cliente que envia barra final recebe 404 e
 // interpreta como "rota inexistente" em vez de erro de formato.

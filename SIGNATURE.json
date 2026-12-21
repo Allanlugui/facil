@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.20.3",
+    "version": "0.21.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-20T09:42:55-03:00",
-    "treeHash": "92b325379055889d579beedbca0ab562c006c07d939ebf393a8eb88cf7b53875",
-    "fileCount": 236
+    "signedAt": "2026-12-21T08:05:20-03:00",
+    "treeHash": "b30b1862b238a148c98c2a4a1127eb9e335d686053cead7373747b742d25bb11",
+    "fileCount": 237
   },
-  "signature": "y5hLhDU0OjTZZadhZJ7nq8PqFSQ5ASjGaWEoF5BRE2FotWQUMC1n+Hb2SpdQS3vc3qwaXfCmkh8wW4J2qXHeCQ==",
+  "signature": "0JJeCpZ7sP7VEn25NvK7tx0DkCPBEXpF119AvK0QhcbqQY+QO1qbypeeBfKTqvHrlK9yslq4sE0bTpL+5rafDQ==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "f00b83a41fda922c80c163664c7e11283cce3b3be885b29346bcc70d62b4fa3b",
-      "bytes": 57395
+      "sha256": "424b5bc7282d1c1a03d3b3ae65b9ebd06face4ed55426120571f3899cfeb0266",
+      "bytes": 58297
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "1cccdc9d6d6960e2002fcf94466409b4919cf836b02523fb02784d55ea8a429e",
-      "bytes": 20896
+      "sha256": "9a8999e1811b464a00d6b4bbeacc2c832172ffba2d28c9b924182ce90c0abc2a",
+      "bytes": 20950
     },
     {
       "path": "branding/README.md",
@@ -134,8 +134,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "58023e2e472e98f4afa59d482acb113659e15670e92dbcadf87e25b9ab77b8e5",
-      "bytes": 21660
+      "sha256": "eb6302f2b97e80f43a4c2e101f5e4767a41cf0514bad0cc08696ca6545bcae32",
+      "bytes": 22181
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -324,12 +324,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "1d4def4622af91e0a5e89d7618ab71a4c441824dfdd6f284efac358e9fa18af8",
+      "sha256": "d04ee0409f21b64819aa2e506938a871bf85f301ffb9ce7f8eca545bff1cfed8",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "c591c76e8d321785ad32d69597fbbf2074707a4ab0bbfa7dbccd9c9f3b1a6cc2",
+      "sha256": "26c9c3542ae56cdb22e2785b779a367566738098b7de1ed615290ca51fcf8fa2",
       "bytes": 1927
     },
     {
@@ -744,8 +744,8 @@
     },
     {
       "path": "src/worker/auth.ts",
-      "sha256": "021749313632e721c1ffea0ba901c5045916931279578d5f84e4111a36843e99",
-      "bytes": 11265
+      "sha256": "0d088b7b01263d6ea26fb2a6446d26fac92e1dc9f258327c426ebaf25a2b4964",
+      "bytes": 11557
     },
     {
       "path": "src/worker/captcha.ts",
@@ -789,8 +789,8 @@
     },
     {
       "path": "src/worker/index.ts",
-      "sha256": "683d435eaabaa1c92cd37eb900ab9fe2bb66afb9bfa92c15b141e6e859074c25",
-      "bytes": 7716
+      "sha256": "4e5fc2fead8c61e887ade07a8805c706a813e69ae74b715dae82a2a322fdbb2c",
+      "bytes": 8572
     },
     {
       "path": "src/worker/legal.ts",
@@ -844,8 +844,8 @@
     },
     {
       "path": "src/worker/routes/auth.ts",
-      "sha256": "3d151808c15326f7a71fa7969d7be74f058e955b63f7e3d22a7153675d64f64c",
-      "bytes": 17701
+      "sha256": "d9c0f572432ead07a125c8191ed3f3df8eef4814c68ef8d96d86df1747e16b77",
+      "bytes": 18092
     },
     {
       "path": "src/worker/routes/catalog.ts",
@@ -1153,6 +1153,11 @@
       "bytes": 8745
     },
     {
+      "path": "tests/27-mobile-auth.spec.ts",
+      "sha256": "b54e8698c8d152cfc219406624d6a891eb4de3b77b47db646b350d315ab72409",
+      "bytes": 2278
+    },
+    {
       "path": "tests/helpers.ts",
       "sha256": "6a6f9b2cca9aa23dea04c715771f74c425a5e7b714d2892a1c8732fd55080fe6",
       "bytes": 15236
@@ -1194,8 +1199,8 @@
     },
     {
       "path": "wrangler.jsonc",
-      "sha256": "94931885f73129a05e2fce3a56acfb504806344ad001c262f6fc95949523bb2b",
-      "bytes": 1756
+      "sha256": "756b32000f5659bc4de9b10a7b5169a4e623cc6ebf698f874c5346ccec76ca7e",
+      "bytes": 1772
     }
   ]
 }

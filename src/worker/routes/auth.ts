@@ -54,6 +54,8 @@ const loginSchema = z.object({
   // habilitou `captcha.enabled` e configurou as chaves. Opcional no schema
   // para nao quebrar instancias sem captcha.
   captcha_token: z.string().optional(),
+  // App mobile: devolve o token da sessão no corpo (Bearer), além do cookie.
+  mobile: z.boolean().optional().default(false),
 });
 
 const changePasswordSchema = z.object({
@@ -404,11 +406,15 @@ router.post("/login", async (c) => {
     action: "login",
     entityType: "user",
     entityId: user.id,
+    after: body.mobile ? { via: "mobile" } : undefined,
     ...info,
   });
 
   const sessionUser = await loadUserForResponse(c.env.DB, user.id);
-  return c.json({ user: sessionUser, app: await loadAppSettings(c.env.DB) });
+  const app = await loadAppSettings(c.env.DB);
+  // Mobile: o token vai também no corpo — é a MESMA sessão do cookie, só
+  // muda o transporte (header Authorization: Bearer no app).
+  return c.json(body.mobile ? { token, user: sessionUser, app } : { user: sessionUser, app });
 });
 
 router.post("/logout", async (c) => {

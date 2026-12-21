@@ -12,7 +12,7 @@
     "binding": "ASSETS",
     // Qualquer rota /api/* vai direto ao Worker (nao cai no fallback de SPA),
     // garantindo que 404 de API retorne JSON e nao HTML.
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/downloads/*"],
     "not_found_handling": "single-page-application"
   },
   "d1_databases": [
