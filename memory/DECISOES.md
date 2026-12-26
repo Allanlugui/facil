@@ -1432,3 +1432,60 @@
   (novo), `pages/stock.tsx`, `pages/consumption.tsx`, `pages/inventory.tsx`.
 - **Estado:** diagnóstico apresentado ao titular em 20/12/2026; implementação
   aguarda aprovação (Etapa 3 do roteiro). Sem migration.
+
+## D-81 — Transformação SaaS multi-tenant: backup feito, plano aprovado como roteiro (26/12/2026) — PLANEJADO
+
+- **Contexto:** titular decidiu transformar o Facil em SaaS vendável (centenas de empresas),
+  com limpeza do banco para recomeçar do zero, isolamento total de dados por cliente,
+  conformidade LGPD e identidade visual personalizável por empresa (logo, plano de fundo,
+  capa, página de login) em Configurações › Geral — web e app mobile.
+- **Diagnóstico:** sistema hoje é single-tenant (grep `tenant|company_id` em `src/` = 0);
+  `settings` global com chaves `company.*` (0031) e branding estático em `branding/`.
+- **Backup geral executado** em `D:\backups\facil-saas-20261226\` (D1 remoto/local, bundles
+  git web+mobile, árvores de trabalho, APKs, manifesto com SHA-256; contém keystore — confidencial).
+- **Decisão:** executar por fases F1–F8 de `memory/PLANO-SAAS.md` com testes cross-tenant como
+  gate; tenant sempre derivado da sessão no servidor; **nenhum wipe de banco antes de restore
+  testado + confirmação explícita de escopo**. Estado: PLANEJADO (código não alterado).
+- **Escopo da limpeza (titular, 26/12/2026):** somente **depois do isolamento (F2)** estar
+  validado — nenhum banco (local ou remoto) será limpo antes disso.
+- **Modelo de dados SaaS (titular, 26/12/2026):** confirmado o modelo **compartilhado**
+  (um D1, `company_id` em todas as tabelas de empresa, escopo derivado da sessão no servidor).
+  Alternativa de tabela separada por empresa foi avaliada e rejeitada pelo custo/risco
+  (migração replicada em N conjuntos, nomes dinâmicos, milhares de tabelas); a segurança de
+  exclusão de uma companhia será garantida por prévia de impacto + exportação prévia +
+  confirmação + auditoria, com `DELETE` filtrado por `company_id`.
+- **Retenção/eliminação (titular, 26/12/2026):** cancelamento de assinatura **não** apaga dados
+  de imediato — ciclo `active → suspended → janela de exportação → eliminação auditada →
+  expiração dos backups por rotação datada`, com matriz de retenção por tipo de dado a validar
+  com advogado/contador (planejamento, não parecer jurídico). Proteção contra vazamento
+  entre empresas é tratada como defesa em profundidade na F2 (sessão→tenant, middleware de
+  escopo, 404 anti-enumeração, R2 prefixado, filas tenant-aware e testes com 2 empresas).
+
+## D-82 — SaaS/F1: schema multi-tenant aditivo executado (0.23.0, 26/12/2026)
+
+- **Execução:** migration `0035_saas_tenants_foundation.sql` (aditiva, reversível
+  conceitualmente por rollback de release; nenhum dado apagado). `companies` criada com a
+  empresa padrão `cmp_corpservices` (slug `corpservices`); nome/CNPJ herdados das settings
+  `company.*` existentes (fallback `CorpServices`). `company_id` nullable + backfill +
+  índice `idx_<tabela>_company_id` em 42 tabelas de dados por empresa (inclui `users`,
+  `roles`, `counters`, LGPD, suporte, catálogos editáveis por empresa e outboxes).
+- **Settings:** reconstruída com PK composta `(company_id, key)`, preservando todas as
+  linhas/valores; `key` mantida para os leitores legados (todos leem só por `key`).
+  `company_id` entra **nullable** (mesma regra aditiva), mas com `DEFAULT
+  'cmp_corpservices'`: a PK exige NOT NULL efetivo e os INSERTs legados (setup, PATCH de
+  chave nova) passam a gravar na empresa padrão sem tocar rotas. Triggers de estoque de
+  `0006` derrubados e recriados com o mesmo SQL após a reconstrução (evitar referência à
+  tabela intermediária; escopo por empresa da subquery é F2).
+- **Classificação (todas as tabelas de 0001..0034):** `permissions` = catalogo global da
+  plataforma (sem coluna); 18 tabelas derivadas via FK sem coluna (`sessions`,
+  `role_permissions`, `user_location_scopes`, `department_managers`, `consumption_items`,
+  `inventory_items`/`counts`, `ticket_comments`, `work_order_events`/`checklist_items`,
+  `support_messages`, itens de compras/recebimento, `asset_movements`, `notifications`) —
+  escopo vem do pai sempre presente. Tabelas legadas remotas fora das migrations
+  (`consents_full`, `consents_test`, 0 linhas) intocadas.
+- **Único ajuste fora da migration:** `ON CONFLICT(company_id, key)` no upsert de
+  `settings` do setup (`src/worker/routes/auth.ts`), exigido pela PK composta.
+- **Não feito (fases seguintes):** NOT NULL em `company_id`, UNIQUEs compostos por
+  empresa, isolamento de rotas/escopo de sessão (F2), usuários/sessões por tenant (F3),
+  branding (F4). Contagens remotas pré=pós, 0 linhas fora da empresa padrão nas 43
+  tabelas alteradas.

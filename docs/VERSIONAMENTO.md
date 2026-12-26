@@ -313,3 +313,9 @@ A quadragésima quinta entrega foi publicada na versão **0.22.0**, em 21/12/202
 **Anexos idempotentes via request_key (minor)**.
 - Migration `0034` (coluna nullable + único parcial) e replay no POST de anexos — upload retomado em rede fraca não duplica evidência. Mudança aditiva; web inalterada.
 - Habilita a fila offline do Facil Técnico (Fase 1 do plano v2.1) sem duplicar fotos/materiais. Funcionalidade nova: subiu o **minor**.
+
+A quadragésima sexta entrega foi publicada na versão **0.23.0**, em 26/12/2026:
+**Fundação SaaS multi-tenant — F1 (minor)**.
+- Migration `0035` aditiva: `companies` com a empresa padrão CorpServices, `company_id` nullable + backfill nas tabelas de dados por empresa, índices por empresa e `settings` com PK composta `(company_id, key)` mantendo o comportamento legado (leitores/escritores por `key` continuam funcionando; inserts sem `company_id` caem na empresa padrão).
+- Classificação: `permissions` é catálogo global da plataforma; tabelas derivadas via FK não duplicam a coluna. Sem isolamento de rotas (F2), sem limpeza de dados e sem UI/branding novos.
+- Fundação estrutural para o SaaS: subiu o **minor**.

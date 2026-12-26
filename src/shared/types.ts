@@ -772,3 +772,33 @@ export interface SecurityIncidentUpdate {
   resolved_at?: string | null;
   resolution_summary?: string | null;
 }
+
+/* -------------------------------------------------------------------------- */
+/* SaaS multi-tenant - Empresa (tenant)                                       */
+/* -------------------------------------------------------------------------- */
+
+export const COMPANY_STATUS = ["trial", "active", "suspended"] as const;
+export type CompanyStatus = (typeof COMPANY_STATUS)[number];
+
+export const COMPANY_STATUS_LABEL: Record<CompanyStatus, string> = {
+  trial: "Em teste",
+  active: "Ativa",
+  suspended: "Suspensa",
+};
+
+/**
+ * Empresa (tenant) dona de todo dado operacional. A empresa padrao criada na
+ * migration 0035 e `cmp_corpservices` (slug `corpservices`); o isolamento por
+ * empresa entra nas fases seguintes (F2/F3).
+ */
+export interface Company {
+  id: Id;
+  slug: string;
+  legal_name: string;
+  trade_name: string;
+  cnpj: string | null;
+  status: CompanyStatus;
+  plan: string;
+  created_at: IsoDateTime;
+  updated_at: IsoDateTime;
+}

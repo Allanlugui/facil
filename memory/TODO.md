@@ -1,6 +1,36 @@
 # Tarefas Pendentes: Facil
 
-Atualizado em 24/10/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
+Atualizado em 26/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
+
+## SAAS MULTI-TENANT (26/12/2026) — F1 EXECUTADA (0.23.0), próxima F2; wipe segue pendente de confirmação (só após F2)
+
+Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
+
+- [x] **Backup geral pré-SaaS** em `D:\backups\facil-saas-20261226\` (D1 remoto/local,
+      bundles git, árvores, APKs, manifesto SHA-256). Confidencial: contém keystore.
+- [x] **Teste de restore VALIDADO (26/12/2026):** `d1-remoto.sql` restaurado via SQLite
+      (o importador local do wrangler falhou por lote num arquivo de 57 MB — limitação da
+      ferramenta, não do dump); `integrity_check=ok`, FK limpa e contagens idênticas às da
+      produção remota (users 13, tickets 6, OS 7, settings 22, departments 7, products 10,
+      movements 20, audit_log 711, attachments 42).
+- [x] **Escopo da limpeza decidido pelo titular (26/12/2026): DEPOIS do isolamento (F2).**
+      Nenhum banco será limpo antes dos testes cross-tenant verdes. Nenhum dado apagado até aqui.
+- [x] **F1 Schema:** tabela `companies` + `company_id` (nullable → backfill → NOT NULL + índices).
+      _F1 executada (migration `0035`, 0.23.0): empresa padrão `cmp_corpservices`, backfill em todas
+      as tabelas de dados por empresa e `settings` com PK `(company_id, key)`; NOT NULL/únicos
+      compostos e isolamento de rotas seguem para F2/F3. Evidências em `STATUS.md`._
+- [ ] **F2 Isolamento:** middleware de escopo por tenant em todas as rotas + suíte cross-tenant.
+- [ ] **F3 Auth/provisão:** usuários/sessões por tenant, criar empresa com seed, super-admin separado.
+- [ ] **F4 Branding:** Configurações › Geral › Identidade Visual (upload R2 `t/{company_id}/...`)
+      + login web personalizado por slug.
+- [ ] **F5 Mobile:** `AppMeta` com branding + cache/fila escopados por empresa+usuário.
+- [ ] **F6 LGPD:** escopar módulos 0024–0030 por tenant, DPA/RIPD/retenção (validar texto legal
+      em fonte oficial; cópia local JURBR é snapshot de 2026-10-21).
+- [ ] **F7 Corte:** limpeza definitiva do banco (L2/L3 do plano) + smoke com 2 empresas teste
+      + matriz de retenção/eliminação por tipo de dado (seção 8 do plano; validar prazos com
+      advogado/contador) e ciclo suspended → exportação → eliminação → expiração de backups.
+- [ ] **Decisões pendentes do titular:** e-mail único global vs por empresa; super-admin acessa
+      dados de cliente?; domínio/subdomínio por empresa já?; ícone único do APK aceito?
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 

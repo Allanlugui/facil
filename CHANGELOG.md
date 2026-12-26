@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.23.0] — 2026-12-26
+
+**Fundação SaaS multi-tenant — Fase F1 (schema apenas, aditiva)**
+
+- Migration `0035`: tabela `companies` (empresa padrão `cmp_corpservices`, slug `corpservices`, dados herdados de `company.*`/`CorpServices`), coluna nullable `company_id` + backfill em todas as tabelas de dados por empresa, índices `idx_<tabela>_company_id` e `settings` reconstruída com PK composta `(company_id, key)` preservando todas as linhas (coluna `key` mantida para os leitores legados).
+- Classificação das tabelas: `permissions` segue catálogo global sem coluna; tabelas derivadas via FK (sessões, role_permissions, itens de consumo/inventário/compras, comentários/eventos etc.) seguem sem coluna (escopo vem do pai).
+- Sem isolamento de rotas (F2), sem `NOT NULL`/UNIQUE composto novo, sem mudança de UI/branding. Único ajuste fora da migration: `ON CONFLICT(company_id, key)` no upsert de `company.name` do setup (`src/worker/routes/auth.ts`), necessário com a PK composta.
+- Testes: `29-saas-foundation.spec.ts` (boot das migrations, empresa padrão, backfill, classificação, compatibilidade de settings/triggers).
+
 ## [0.22.0] — 2026-12-21
 
 **Anexos idempotentes (suporte ao offline-first do app)**

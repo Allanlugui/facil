@@ -150,7 +150,7 @@ router.post("/setup", async (c) => {
   statements.push(
     c.env.DB.prepare(
       `INSERT INTO settings (key, value, description, updated_at) VALUES ('company.name', ?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+       ON CONFLICT(company_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
     ).bind(body.companyName, "Nome exibido no topo da aplicação", ts),
   );
 
