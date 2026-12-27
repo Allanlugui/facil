@@ -34,6 +34,7 @@ import {
 } from "../db";
 import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
 import { searchTokens, sqlSearchExpression } from "../search";
+import { tenantId } from "../tenant";
 import { buildCode, nextCounter, nowIso, uuid } from "../util";
 
 /**
@@ -243,14 +244,14 @@ const ASSET_SELECT = `
          cb.name AS created_by_name,
          rb.name AS retired_by_name
     FROM assets a
-    JOIN asset_categories c ON c.id = a.category_id
-    JOIN locations l ON l.id = a.location_id
-    LEFT JOIN departments d ON d.id = a.department_id
-    LEFT JOIN users u ON u.id = a.custodian_user_id
-    LEFT JOIN cost_centers cc ON cc.id = a.cost_center_id
-    LEFT JOIN suppliers s ON s.id = a.supplier_id
-    LEFT JOIN users cb ON cb.id = a.created_by
-    LEFT JOIN users rb ON rb.id = a.retired_by`;
+    JOIN asset_categories c ON c.id = a.category_id AND c.company_id = a.company_id
+    JOIN locations l ON l.id = a.location_id AND l.company_id = a.company_id
+    LEFT JOIN departments d ON d.id = a.department_id AND d.company_id = a.company_id
+    LEFT JOIN users u ON u.id = a.custodian_user_id AND u.company_id = a.company_id
+    LEFT JOIN cost_centers cc ON cc.id = a.cost_center_id AND cc.company_id = a.company_id
+    LEFT JOIN suppliers s ON s.id = a.supplier_id AND s.company_id = a.company_id
+    LEFT JOIN users cb ON cb.id = a.created_by AND cb.company_id = a.company_id
+    LEFT JOIN users rb ON rb.id = a.retired_by AND rb.company_id = a.company_id`;
 
 const MOVEMENT_SELECT = `
   SELECT m.id, m.asset_id, m.type, m.from_location_id, m.to_location_id,
@@ -346,22 +347,26 @@ function mapMovement(row: MovementRow) {
 
 async function assertReference(
   db: D1Database,
+  companyId: string,
   table: string,
   value: string,
   label: string,
 ): Promise<void> {
   const row = await oneRow<{ id: string; is_active: number | null; deleted_at: string | null }>(
     db,
-    `SELECT id, is_active, deleted_at FROM ${table} WHERE id = ?`,
-    [value],
+    `SELECT id, is_active, deleted_at FROM ${table} WHERE id = ? AND company_id = ?`,
+    [value, companyId],
   );
   if (!row || row.deleted_at || (row.is_active !== null && Number(row.is_active) === 0)) {
     throw badRequest(`${label} inválido ou inativo.`);
   }
 }
 
-async function loadAsset(db: D1Database, assetId: string): Promise<AssetRow> {
-  const row = await oneRow<AssetRow>(db, `SELECT * FROM assets WHERE id = ?`, [assetId]);
+async function loadAsset(db: D1Database, companyId: string, assetId: string): Promise<AssetRow> {
+  const row = await oneRow<AssetRow>(db, `SELECT * FROM assets WHERE id = ? AND company_id = ?`, [
+    assetId,
+    companyId,
+  ]);
   if (!row) throw notFound("Ativo não encontrado.");
   return row;
 }
@@ -473,38 +478,44 @@ function queryInt(value: string | undefined, fallback: number): number {
 
 router.get("/options", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const db = c.env.DB;
   const locationScope = user.locationScope;
 
   const categories = await allRows<{ id: string; code: string; name: string }>(
     db,
     `SELECT id, code, name FROM asset_categories
-      WHERE deleted_at IS NULL AND is_active = 1
+      WHERE company_id = ? AND deleted_at IS NULL AND is_active = 1
       ORDER BY sort_order, name`,
+    [companyId],
   );
   const locations = await allRows<{ id: string; name: string; path: string }>(
     db,
     `SELECT id, name, path FROM locations
-      WHERE deleted_at IS NULL AND is_active = 1
+      WHERE company_id = ? AND deleted_at IS NULL AND is_active = 1
         ${locationScope.length > 0 ? `AND id IN (${locationScope.map(() => "?").join(", ")})` : ""}
       ORDER BY path, name`,
-    locationScope,
+    [companyId, ...locationScope],
   );
   const departments = await allRows<{ id: string; name: string }>(
     db,
-    `SELECT id, name FROM departments WHERE deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    `SELECT id, name FROM departments WHERE company_id = ? AND deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    [companyId],
   );
   const users = await allRows<{ id: string; name: string }>(
     db,
-    `SELECT id, name FROM users WHERE deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    `SELECT id, name FROM users WHERE company_id = ? AND deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    [companyId],
   );
   const costCenters = await allRows<{ id: string; name: string }>(
     db,
-    `SELECT id, name FROM cost_centers WHERE deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    `SELECT id, name FROM cost_centers WHERE company_id = ? AND deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    [companyId],
   );
   const suppliers = await allRows<{ id: string; name: string }>(
     db,
-    `SELECT id, name FROM suppliers WHERE deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    `SELECT id, name FROM suppliers WHERE company_id = ? AND deleted_at IS NULL AND is_active = 1 ORDER BY name`,
+    [companyId],
   );
 
   return c.json({ categories, locations, departments, users, costCenters, suppliers });
@@ -516,8 +527,10 @@ router.get("/options", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => 
 
 router.get("/summary", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const db = c.env.DB;
   const scope = new WhereBuilder();
+  scope.add("a.company_id = ?", companyId);
   if (user.locationScope.length > 0) scope.inList("a.location_id", user.locationScope, true);
   const where = scope.sql();
   const params = scope.values();
@@ -558,11 +571,11 @@ router.get("/summary", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => 
     db,
     `SELECT c.id, c.name, COUNT(a.id) AS total
        FROM asset_categories c
-       LEFT JOIN assets a ON a.category_id = c.id ${categoryScope}
-      WHERE c.deleted_at IS NULL
+       LEFT JOIN assets a ON a.category_id = c.id AND a.company_id = ? ${categoryScope}
+      WHERE c.company_id = ? AND c.deleted_at IS NULL
       GROUP BY c.id, c.name
       ORDER BY c.sort_order, c.name`,
-    user.locationScope,
+    [companyId, ...user.locationScope, companyId],
   );
 
   return c.json({
@@ -585,6 +598,7 @@ router.get("/summary", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => 
 /* -------------------------------------------------------------------------- */
 
 router.get("/categories", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const includeInactive = c.req.query("includeInactive") === "1";
   const rows = await allRows<{
     id: string;
@@ -597,10 +611,11 @@ router.get("/categories", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) 
   }>(
     c.env.DB,
     `SELECT c.id, c.code, c.name, c.description, c.sort_order, c.is_active,
-            (SELECT COUNT(*) FROM assets a WHERE a.category_id = c.id) AS asset_count
+            (SELECT COUNT(*) FROM assets a WHERE a.category_id = c.id AND a.company_id = c.company_id) AS asset_count
        FROM asset_categories c
-      WHERE c.deleted_at IS NULL ${includeInactive ? "" : "AND c.is_active = 1"}
+      WHERE c.company_id = ? AND c.deleted_at IS NULL ${includeInactive ? "" : "AND c.is_active = 1"}
       ORDER BY c.sort_order, c.name`,
+    [companyId],
   );
   return c.json({
     items: rows.map((row) => ({
@@ -617,12 +632,13 @@ router.get("/categories", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) 
 
 router.post("/categories", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, categoryBody);
   const code = body.code.toUpperCase();
   const existing = await oneRow<{ id: string }>(
     c.env.DB,
-    `SELECT id FROM asset_categories WHERE code = ?`,
-    [code],
+    `SELECT id FROM asset_categories WHERE code = ? AND company_id = ?`,
+    [code, companyId],
   );
   if (existing) throw conflict("Já existe uma categoria com este código.");
 
@@ -630,6 +646,7 @@ router.post("/categories", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (
   const categoryId = uuid();
   const data = {
     id: categoryId,
+    company_id: companyId,
     code,
     name: body.name,
     description: body.description ?? null,
@@ -655,12 +672,13 @@ router.post("/categories", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (
 
 router.patch("/categories/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const categoryId = c.req.param("id");
   const body = await parseBody(c, categoryUpdateBody);
   const before = await oneRow<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, code, name, description, sort_order, is_active FROM asset_categories WHERE id = ? AND deleted_at IS NULL`,
-    [categoryId],
+    `SELECT id, code, name, description, sort_order, is_active FROM asset_categories WHERE id = ? AND company_id = ? AND deleted_at IS NULL`,
+    [categoryId, companyId],
   );
   if (!before) throw notFound("Categoria não encontrada.");
   if (
@@ -680,7 +698,7 @@ router.patch("/categories/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), as
     updated_at: nowIso(),
   };
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "asset_categories", categoryId, updated),
+    updateStatement(c.env.DB, "asset_categories", categoryId, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "assets",
@@ -701,12 +719,14 @@ router.patch("/categories/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), as
 
 router.get("/", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const page = normalizePage({
     page: queryInt(c.req.query("page"), 1),
     pageSize: queryInt(c.req.query("pageSize"), 25),
   });
 
   const where = new WhereBuilder();
+  where.add("a.company_id = ?", companyId);
   if (user.locationScope.length > 0) where.inList("a.location_id", user.locationScope, true);
 
   const categoryId = c.req.query("categoryId")?.trim();
@@ -778,8 +798,13 @@ router.get("/", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
 
 router.get("/:id", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const assetId = c.req.param("id");
-  const asset = await oneRow<AssetJoinedRow>(c.env.DB, `${ASSET_SELECT} WHERE a.id = ?`, [assetId]);
+  const asset = await oneRow<AssetJoinedRow>(
+    c.env.DB,
+    `${ASSET_SELECT} WHERE a.id = ? AND a.company_id = ?`,
+    [assetId, companyId],
+  );
   if (!asset) throw notFound("Ativo não encontrado.");
   assertLocationAllowed(user, asset.location_id);
 
@@ -794,7 +819,8 @@ router.get("/:id", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
 
 router.get("/:id/movements", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
   const user = currentUser(c);
-  const asset = await loadAsset(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const asset = await loadAsset(c.env.DB, companyId, c.req.param("id"));
   assertAssetVisible(user, asset);
   const rows = await allRows<MovementRow>(
     c.env.DB,
@@ -810,22 +836,23 @@ router.get("/:id/movements", requirePermission(PERMISSIONS.ASSETS_VIEW), async (
 
 router.post("/", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, assetBody);
   assertLocationAllowed(user, body.locationId);
 
-  await assertReference(c.env.DB, "asset_categories", body.categoryId, "Categoria");
-  await assertReference(c.env.DB, "locations", body.locationId, "Local");
+  await assertReference(c.env.DB, companyId, "asset_categories", body.categoryId, "Categoria");
+  await assertReference(c.env.DB, companyId, "locations", body.locationId, "Local");
   if (body.departmentId) {
-    await assertReference(c.env.DB, "departments", body.departmentId, "Setor");
+    await assertReference(c.env.DB, companyId, "departments", body.departmentId, "Setor");
   }
   if (body.custodianUserId) {
-    await assertReference(c.env.DB, "users", body.custodianUserId, "Responsável");
+    await assertReference(c.env.DB, companyId, "users", body.custodianUserId, "Responsável");
   }
   if (body.costCenterId) {
-    await assertReference(c.env.DB, "cost_centers", body.costCenterId, "Centro de custo");
+    await assertReference(c.env.DB, companyId, "cost_centers", body.costCenterId, "Centro de custo");
   }
   if (body.supplierId) {
-    await assertReference(c.env.DB, "suppliers", body.supplierId, "Fornecedor");
+    await assertReference(c.env.DB, companyId, "suppliers", body.supplierId, "Fornecedor");
   }
 
   const status = body.status ?? "in_use";
@@ -835,16 +862,21 @@ router.post("/", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
   const condition = body.condition ?? "good";
   const tag = body.tag?.trim() || null;
   if (tag) {
-    const existing = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM assets WHERE tag = ?`, [tag]);
+    const existing = await oneRow<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM assets WHERE tag = ? AND company_id = ?`,
+      [tag, companyId],
+    );
     if (existing) throw conflict("Já existe um ativo com esta etiqueta.");
   }
 
   const ts = nowIso();
   const assetId = uuid();
-  const sequence = await nextCounter(c.env.DB, "asset");
+  const sequence = await nextCounter(c.env.DB, companyId, "asset");
   const code = buildCode("PAT", sequence);
   const data = {
     id: assetId,
+    company_id: companyId,
     code,
     tag,
     name: body.name,
@@ -903,8 +935,9 @@ router.post("/", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
 
 router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const assetId = c.req.param("id");
-  const asset = await loadAsset(c.env.DB, assetId);
+  const asset = await loadAsset(c.env.DB, companyId, assetId);
   assertAssetVisible(user, asset);
 
   const body = await parseBody(c, assetUpdateBody);
@@ -912,16 +945,16 @@ router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => 
   if (provided.length === 0) throw badRequest("Nenhum campo para atualizar.");
 
   if (body.categoryId) {
-    await assertReference(c.env.DB, "asset_categories", body.categoryId, "Categoria");
+    await assertReference(c.env.DB, companyId, "asset_categories", body.categoryId, "Categoria");
   }
   if (body.departmentId) {
-    await assertReference(c.env.DB, "departments", body.departmentId, "Setor");
+    await assertReference(c.env.DB, companyId, "departments", body.departmentId, "Setor");
   }
   if (body.costCenterId) {
-    await assertReference(c.env.DB, "cost_centers", body.costCenterId, "Centro de custo");
+    await assertReference(c.env.DB, companyId, "cost_centers", body.costCenterId, "Centro de custo");
   }
   if (body.supplierId) {
-    await assertReference(c.env.DB, "suppliers", body.supplierId, "Fornecedor");
+    await assertReference(c.env.DB, companyId, "suppliers", body.supplierId, "Fornecedor");
   }
 
   let tag: string | null | undefined;
@@ -930,8 +963,8 @@ router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => 
     if (tag) {
       const existing = await oneRow<{ id: string }>(
         c.env.DB,
-        `SELECT id FROM assets WHERE tag = ? AND id <> ?`,
-        [tag, assetId],
+        `SELECT id FROM assets WHERE tag = ? AND id <> ? AND company_id = ?`,
+        [tag, assetId, companyId],
       );
       if (existing) throw conflict("Já existe outro ativo com esta etiqueta.");
     }
@@ -963,7 +996,7 @@ router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => 
 
   try {
     await c.env.DB.batch([
-      updateStatement(c.env.DB, "assets", assetId, updated),
+      updateStatement(c.env.DB, "assets", assetId, updated, companyId),
       auditAsset(c.env.DB, { id: user.id, name: user.name }, "update", assetId, asset, updated, c),
     ]);
   } catch (error) {
@@ -981,13 +1014,14 @@ router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => 
 
 router.post("/:id/transfer", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c) => {
   const user = currentUser(c);
-  const asset = await loadAsset(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const asset = await loadAsset(c.env.DB, companyId, c.req.param("id"));
   assertAssetVisible(user, asset);
   assertOperational(asset);
 
   const body = await parseBody(c, transferBody);
   assertLocationAllowed(user, body.toLocationId);
-  await assertReference(c.env.DB, "locations", body.toLocationId, "Local de destino");
+  await assertReference(c.env.DB, companyId, "locations", body.toLocationId, "Local de destino");
   if (body.toLocationId === asset.location_id) {
     throw badRequest("O ativo já está neste local.");
   }
@@ -997,7 +1031,7 @@ router.post("/:id/transfer", requirePermission(PERMISSIONS.ASSETS_MOVE), async (
     updateStatement(c.env.DB, "assets", asset.id, {
       location_id: body.toLocationId,
       updated_at: ts,
-    }),
+    }, companyId),
     movementStatement(c.env.DB, {
       assetId: asset.id,
       type: "transfer",
@@ -1017,7 +1051,8 @@ router.post("/:id/transfer", requirePermission(PERMISSIONS.ASSETS_MOVE), async (
 
 router.post("/:id/assignment", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c) => {
   const user = currentUser(c);
-  const asset = await loadAsset(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const asset = await loadAsset(c.env.DB, companyId, c.req.param("id"));
   assertAssetVisible(user, asset);
   assertOperational(asset);
 
@@ -1027,7 +1062,7 @@ router.post("/:id/assignment", requirePermission(PERMISSIONS.ASSETS_MOVE), async
     throw badRequest("O responsável informado já está vinculado ao ativo.");
   }
   if (nextCustodian) {
-    await assertReference(c.env.DB, "users", nextCustodian, "Responsável");
+    await assertReference(c.env.DB, companyId, "users", nextCustodian, "Responsável");
   }
 
   const ts = nowIso();
@@ -1035,7 +1070,7 @@ router.post("/:id/assignment", requirePermission(PERMISSIONS.ASSETS_MOVE), async
     updateStatement(c.env.DB, "assets", asset.id, {
       custodian_user_id: nextCustodian,
       updated_at: ts,
-    }),
+    }, companyId),
     movementStatement(c.env.DB, {
       assetId: asset.id,
       type: "assignment",
@@ -1055,7 +1090,8 @@ router.post("/:id/assignment", requirePermission(PERMISSIONS.ASSETS_MOVE), async
 
 router.post("/:id/status", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c) => {
   const user = currentUser(c);
-  const asset = await loadAsset(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const asset = await loadAsset(c.env.DB, companyId, c.req.param("id"));
   assertAssetVisible(user, asset);
   assertOperational(asset);
 
@@ -1076,7 +1112,7 @@ router.post("/:id/status", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c)
   };
 
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "assets", asset.id, updated),
+    updateStatement(c.env.DB, "assets", asset.id, updated, companyId),
     movementStatement(c.env.DB, {
       assetId: asset.id,
       type: isTerminal ? "disposal" : "status_change",
@@ -1102,7 +1138,8 @@ router.post("/:id/status", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c)
 
 router.post("/:id/condition", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c) => {
   const user = currentUser(c);
-  const asset = await loadAsset(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const asset = await loadAsset(c.env.DB, companyId, c.req.param("id"));
   assertAssetVisible(user, asset);
   assertOperational(asset);
 
@@ -1114,7 +1151,7 @@ router.post("/:id/condition", requirePermission(PERMISSIONS.ASSETS_MOVE), async 
     updateStatement(c.env.DB, "assets", asset.id, {
       condition: body.condition,
       updated_at: ts,
-    }),
+    }, companyId),
     movementStatement(c.env.DB, {
       assetId: asset.id,
       type: "condition_change",
@@ -1134,7 +1171,8 @@ router.post("/:id/condition", requirePermission(PERMISSIONS.ASSETS_MOVE), async 
 
 router.post("/:id/maintenance", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c) => {
   const user = currentUser(c);
-  const asset = await loadAsset(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const asset = await loadAsset(c.env.DB, companyId, c.req.param("id"));
   assertAssetVisible(user, asset);
   assertOperational(asset);
 
@@ -1161,7 +1199,7 @@ router.post("/:id/maintenance", requirePermission(PERMISSIONS.ASSETS_MOVE), asyn
       updateStatement(c.env.DB, "assets", asset.id, {
         status: nextStatus,
         updated_at: ts,
-      }),
+      }, companyId),
     );
   }
   statements.push(
@@ -1176,14 +1214,15 @@ router.post("/:id/maintenance", requirePermission(PERMISSIONS.ASSETS_MOVE), asyn
 
 router.post("/:id/inventory", requirePermission(PERMISSIONS.ASSETS_MOVE), async (c) => {
   const user = currentUser(c);
-  const asset = await loadAsset(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const asset = await loadAsset(c.env.DB, companyId, c.req.param("id"));
   assertAssetVisible(user, asset);
   assertOperational(asset);
 
   const body = await parseBody(c, inventoryBody);
   const foundLocation = body.locationId ?? asset.location_id;
   assertLocationAllowed(user, foundLocation);
-  await assertReference(c.env.DB, "locations", foundLocation, "Local encontrado");
+  await assertReference(c.env.DB, companyId, "locations", foundLocation, "Local encontrado");
   const foundCondition = body.condition ?? asset.condition;
 
   const ts = nowIso();
@@ -1192,7 +1231,7 @@ router.post("/:id/inventory", requirePermission(PERMISSIONS.ASSETS_MOVE), async 
       location_id: foundLocation,
       condition: foundCondition,
       updated_at: ts,
-    }),
+    }, companyId),
     movementStatement(c.env.DB, {
       assetId: asset.id,
       type: "inventory",

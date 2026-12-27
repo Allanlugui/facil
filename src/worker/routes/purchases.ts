@@ -18,6 +18,7 @@ import { outboxStatement } from "../outbox";
 import { recordMovements, type MovementRequest } from "../stock";
 import { notificationStatement, notificationStatements, usersWithPermission } from "../notify";
 import { deliverOutbox, queueEmail } from "../mailer";
+import { tenantId, tenantInsertStatement } from "../tenant";
 import { buildCode, nextCounter, nowIso, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -45,10 +46,11 @@ const AUTO_APPROVAL_NOTE =
  * Desativada, a solicitação enviada já entra aprovada -- e a decisão fica
  * registrada na auditoria, nunca silenciosa.
  */
-async function approvalRequired(db: D1Database): Promise<boolean> {
+async function approvalRequired(db: D1Database, companyId: string): Promise<boolean> {
   const row = await oneRow<{ value: string }>(
     db,
-    `SELECT value FROM settings WHERE key = 'purchases.require_approval'`,
+    `SELECT value FROM settings WHERE company_id = ? AND key = 'purchases.require_approval'`,
+    [companyId],
   );
   return row?.value !== "false";
 }
@@ -357,14 +359,15 @@ const REQUEST_SELECT = `
 
 router.get("/", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["r.company_id = ?"];
+  const params: (string | number)[] = [companyId];
 
   const status = url.searchParams.get("status")?.trim();
   const priority = url.searchParams.get("priority")?.trim();
@@ -466,8 +469,15 @@ router.get("/", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
  */
 router.get("/overview", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const visibility = purchaseVisibility(user, "r");
-  const where = visibility.clause ? `WHERE ${visibility.clause}` : "";
+  const clauses = ["r.company_id = ?"];
+  const baseParams: string[] = [companyId];
+  if (visibility.clause) {
+    clauses.push(visibility.clause);
+    baseParams.push(...visibility.params);
+  }
+  const where = `WHERE ${clauses.join(" AND ")}`;
 
   const counts = await oneRow<Record<string, number>>(
     c.env.DB,
@@ -488,7 +498,7 @@ router.get("/overview", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c)
        SUM(CASE WHEN r.status NOT IN ('received','cancelled','rejected') THEN 1 ELSE 0 END) AS open_count,
        COUNT(*) AS total_count
      FROM purchase_requests r ${where}`,
-    visibility.params,
+    baseParams,
   );
 
   const financial = await oneRow<Record<string, number>>(
@@ -496,24 +506,25 @@ router.get("/overview", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c)
     `SELECT
        COALESCE((SELECT SUM(po.total_cents) FROM purchase_orders po
                   JOIN purchase_requests r ON r.id = po.request_id
-                  ${where ? `${where} AND` : "WHERE"} po.status <> 'cancelled'), 0) AS committed_cents,
+                  ${where} AND po.status <> 'cancelled'), 0) AS committed_cents,
        COALESCE((SELECT SUM(poi.qty_milli * poi.unit_price_cents / 1000)
                    FROM purchase_order_items poi
                    JOIN purchase_orders po ON po.id = poi.order_id
                    JOIN purchase_requests r ON r.id = po.request_id
-                  ${where ? `${where} AND` : "WHERE"} po.status <> 'cancelled'), 0) AS ordered_value_cents,
+                  ${where} AND po.status <> 'cancelled'), 0) AS ordered_value_cents,
        COALESCE((SELECT SUM(i.qty_approved_milli * COALESCE(i.unit_price_cents, 0) / 1000)
                    FROM purchase_request_items i
                    JOIN purchase_requests r ON r.id = i.request_id
-                  ${where ? `${where} AND` : "WHERE"} i.status = 'approved'), 0) AS approved_value_cents`,
+                  ${where} AND i.status = 'approved'), 0) AS approved_value_cents`,
     // O mesmo filtro aparece em três subconsultas; cada uma recebe os seus
     // próprios parâmetros.
-    [...visibility.params, ...visibility.params, ...visibility.params],
+    [...baseParams, ...baseParams, ...baseParams],
   );
 
   const costCenters = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, code, name FROM cost_centers WHERE is_active = 1 ORDER BY code`,
+    `SELECT id, code, name FROM cost_centers WHERE company_id = ? AND is_active = 1 ORDER BY code`,
+    [companyId],
   );
 
   return c.json({
@@ -544,9 +555,11 @@ router.get("/overview", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c)
 });
 
 router.get("/cost-centers", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, code, name FROM cost_centers WHERE is_active = 1 ORDER BY code`,
+    `SELECT id, code, name FROM cost_centers WHERE company_id = ? AND is_active = 1 ORDER BY code`,
+    [companyId],
   );
   return c.json({
     items: rows.map((row) => ({ id: String(row.id), code: String(row.code), name: String(row.name) })),
@@ -555,18 +568,22 @@ router.get("/cost-centers", requirePermission(PERMISSIONS.PURCHASES_VIEW), async
 
 /** Formas de pagamento e setores usados no formulário e nas decisões. */
 router.get("/options", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const paymentMethods = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, code, name, requires_authorization, requires_quote, is_active, sort_order, notes
-       FROM payment_methods WHERE is_active = 1 ORDER BY sort_order, name`,
+       FROM payment_methods WHERE company_id = ? AND is_active = 1 ORDER BY sort_order, name`,
+    [companyId],
   );
   const departments = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, code, name, is_purchasing FROM departments WHERE is_active = 1 ORDER BY name`,
+    `SELECT id, code, name, is_purchasing FROM departments WHERE company_id = ? AND is_active = 1 ORDER BY name`,
+    [companyId],
   );
   const costCenters = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, code, name FROM cost_centers WHERE is_active = 1 ORDER BY code`,
+    `SELECT id, code, name FROM cost_centers WHERE company_id = ? AND is_active = 1 ORDER BY code`,
+    [companyId],
   );
   return c.json({
     paymentMethods: paymentMethods.map((row) => ({
@@ -610,8 +627,13 @@ const REQUEST_ITEM_SELECT = `
 
 router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${REQUEST_SELECT} WHERE r.id = ?`, [id]);
+  const row = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `${REQUEST_SELECT} WHERE r.id = ? AND r.company_id = ?`,
+    [id, companyId],
+  );
   if (!row) throw notFound("Solicitação de compra não encontrada.");
   assertPurchaseVisible(user, {
     requester_id: String(row.requester_id),
@@ -638,9 +660,9 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
        FROM purchase_receipts rc
        JOIN users u ON u.id = rc.received_by
        LEFT JOIN suppliers s ON s.id = rc.supplier_id
-      WHERE rc.request_id = ?
+      WHERE rc.request_id = ? AND rc.company_id = ?
       ORDER BY rc.received_at DESC`,
-    [id],
+    [id, companyId],
   );
 
   // Linha do tempo (F-05): derivada da auditoria, que grava cada passo na mesma
@@ -651,18 +673,19 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
     `SELECT a.created_at, a.actor_name, a.action, a.entity_type, a.entity_id, a.reason, a.after_json
        FROM audit_log a
       WHERE a.module = 'purchases'
+        AND a.company_id = ?
         AND (
           (a.entity_type = 'purchase_request' AND a.entity_id = ?)
           OR (a.entity_type = 'purchase_quote'
-              AND a.entity_id IN (SELECT q.id FROM purchase_quotes q WHERE q.request_id = ?))
+              AND a.entity_id IN (SELECT q.id FROM purchase_quotes q WHERE q.request_id = ? AND q.company_id = ?))
           OR (a.entity_type = 'purchase_receipt'
-              AND a.entity_id IN (SELECT rc2.id FROM purchase_receipts rc2 WHERE rc2.request_id = ?))
+              AND a.entity_id IN (SELECT rc2.id FROM purchase_receipts rc2 WHERE rc2.request_id = ? AND rc2.company_id = ?))
           OR (a.entity_type = 'purchase_order'
-              AND a.entity_id IN (SELECT po.id FROM purchase_orders po WHERE po.request_id = ?))
+              AND a.entity_id IN (SELECT po.id FROM purchase_orders po WHERE po.request_id = ? AND po.company_id = ?))
         )
       ORDER BY a.created_at, a.rowid
       LIMIT 200`,
-    [id, id, id, id],
+    [companyId, id, id, companyId, id, companyId, id, companyId],
   );
 
   // Propostas de cotação (F-02) com os valores por item, para comparação e
@@ -682,9 +705,9 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
        JOIN users cu ON cu.id = q.created_by
        LEFT JOIN users au ON au.id = q.approved_by
        LEFT JOIN payment_methods pm ON pm.id = q.payment_method_id
-      WHERE q.request_id = ?
+      WHERE q.request_id = ? AND q.company_id = ?
       ORDER BY q.created_at, q.id`,
-    [id],
+    [id, companyId],
   );
 
   const quoteItems = quotes.length
@@ -741,9 +764,9 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
        LEFT JOIN uoms uu ON uu.id = i.uom_id
        LEFT JOIN products p2 ON p2.id = i.product_id
        LEFT JOIN uoms u2 ON u2.id = p2.uom_id
-      WHERE a.request_id = ?
+      WHERE a.request_id = ? AND a.company_id = ?
       ORDER BY a.awarded_at, a.id`,
-    [id],
+    [id, companyId],
   );
 
   const orders = await allRows<Record<string, unknown>>(
@@ -759,9 +782,9 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
        FROM purchase_orders po
        JOIN suppliers s ON s.id = po.supplier_id
        JOIN users u ON u.id = po.created_by
-      WHERE po.request_id = ?
+      WHERE po.request_id = ? AND po.company_id = ?
       ORDER BY po.created_at, po.id`,
-    [id],
+    [id, companyId],
   );
 
   const orderItems = orders.length
@@ -919,16 +942,17 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
 
 router.get("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   const receipts = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT rc.id, rc.code, rc.received_at, rc.document_ref, rc.notes, rc.status,
             rc.received_by, u.name AS received_by_name
        FROM purchase_receipts rc JOIN users u ON u.id = rc.received_by
-      WHERE rc.request_id = ? ORDER BY rc.received_at DESC`,
-    [id],
+      WHERE rc.request_id = ? AND rc.company_id = ? ORDER BY rc.received_at DESC`,
+    [id, companyId],
   );
   if (receipts.length === 0) return c.json({ items: [] });
 
@@ -992,12 +1016,13 @@ router.get("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_VIEW), async
 
 router.post("/", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, createBody);
 
   assertLocationAllowed(user, body.locationId ?? null);
-  if (body.locationId) await assertLocationActive(c.env.DB, body.locationId);
-  if (body.costCenterId) await assertCostCenterActive(c.env.DB, body.costCenterId);
-  await assertItemsReference(c.env.DB, body.items);
+  if (body.locationId) await assertLocationActive(c.env.DB, companyId, body.locationId);
+  if (body.costCenterId) await assertCostCenterActive(c.env.DB, companyId, body.costCenterId);
+  await assertItemsReference(c.env.DB, companyId, body.items);
 
   const isV3 = body.workflowVersion === 2 && body.flowRevision === 3;
 
@@ -1013,8 +1038,8 @@ router.post("/", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
 
     const id = uuid();
     const ts = nowIso();
-    const code = buildCode("SC", await nextCounter(c.env.DB, "purchase_request"));
-    const autoApproved = body.submit && !(await approvalRequired(c.env.DB));
+    const code = buildCode("SC", await nextCounter(c.env.DB, companyId, "purchase_request"));
+    const autoApproved = body.submit && !(await approvalRequired(c.env.DB, companyId));
     const status = body.submit ? "pending_approval" : "draft";
     // A etapa armazenada continua `purchasing`; sem `triage_completed_at` a API
     // expõe `triage` e a solicitação entra na fila do comprador.
@@ -1041,7 +1066,7 @@ router.post("/", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
     );
 
     await c.env.DB.batch([
-      insertStatement(c.env.DB, "purchase_requests", {
+      tenantInsertStatement(c.env.DB, companyId, "purchase_requests", {
         id,
         code,
         requester_id: user.id,
@@ -1122,7 +1147,9 @@ router.post("/", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
   // Fluxos legados (v1/v2) - paymentMethodId opcional (compatibilidade com testes/existentes)
   const departmentId = body.departmentId ?? user.departmentId ?? null;
   const purchaseMode = body.purchaseMode ?? "quote";
-  const payment = body.paymentMethodId ? await loadPaymentMethod(c.env.DB, body.paymentMethodId) : null;
+  const payment = body.paymentMethodId
+    ? await loadPaymentMethod(c.env.DB, companyId, body.paymentMethodId)
+    : null;
 
   if (purchaseMode === "direct" && payment?.requires_quote) {
     throw badRequest(
@@ -1132,8 +1159,8 @@ router.post("/", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
 
   const id = uuid();
   const ts = nowIso();
-  const code = buildCode("SC", await nextCounter(c.env.DB, "purchase_request"));
-  const autoApproved = body.submit && !(await approvalRequired(c.env.DB));
+  const code = buildCode("SC", await nextCounter(c.env.DB, companyId, "purchase_request"));
+  const autoApproved = body.submit && !(await approvalRequired(c.env.DB, companyId));
   const autoApprovedLegacy = autoApproved;
   const status = body.submit ? (autoApprovedLegacy ? "approved" : "pending_approval") : "draft";
   const approvalStage =
@@ -1159,7 +1186,7 @@ router.post("/", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
   );
 
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "purchase_requests", {
+    tenantInsertStatement(c.env.DB, companyId, "purchase_requests", {
       id,
       code,
       requester_id: user.id,
@@ -1239,10 +1266,11 @@ router.post("/", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
 
 router.patch("/:id", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, updateBody);
 
-  const before = await requireRequest(c.env.DB, id);
+  const before = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, before);
   if (!["draft", "pending_approval"].includes(before.status)) {
     throw conflict(`Uma solicitação ${before.status} não pode ser editada.`);
@@ -1254,7 +1282,7 @@ router.patch("/:id", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) 
   }
   if (body.locationId) {
     assertLocationAllowed(user, body.locationId);
-    await assertLocationActive(c.env.DB, body.locationId);
+    await assertLocationActive(c.env.DB, companyId, body.locationId);
   }
 
   const isV3 = before.flow_revision === 3;
@@ -1272,7 +1300,7 @@ router.patch("/:id", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) 
   };
 
   if (allowAdminFields) {
-    if (body.costCenterId) await assertCostCenterActive(c.env.DB, body.costCenterId);
+    if (body.costCenterId) await assertCostCenterActive(c.env.DB, companyId, body.costCenterId);
     Object.assign(updated, {
       ...(body.costCenterId !== undefined ? { cost_center_id: body.costCenterId ?? null } : {}),
       ...(body.glAccount !== undefined ? { gl_account: body.glAccount ?? null } : {}),
@@ -1283,7 +1311,7 @@ router.patch("/:id", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) 
       ...(body.paymentTerms !== undefined ? { payment_terms: body.paymentTerms ?? null } : {}),
     });
     if (body.paymentMethodId && body.purchaseMode === "direct") {
-      const payment = await loadPaymentMethod(c.env.DB, body.paymentMethodId);
+      const payment = await loadPaymentMethod(c.env.DB, companyId, body.paymentMethodId);
       if (payment?.requires_quote) {
         throw badRequest(
           `A forma de pagamento "${payment.name}" exige cotação ou orçamento e não permite compra direta.`,
@@ -1296,7 +1324,7 @@ router.patch("/:id", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) 
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "purchase_requests", id, updated),
+    updateStatement(c.env.DB, "purchase_requests", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -1327,10 +1355,11 @@ const itemsBody = z.object({
  */
 router.put("/:id/items", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, itemsBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (request.status !== "draft" && !request.returned_at) {
     throw conflict("Os itens só podem ser alterados em rascunho ou depois de uma devolução.");
@@ -1339,13 +1368,13 @@ router.put("/:id/items", requirePermission(PERMISSIONS.PURCHASES_CREATE), async 
     throw conflict("Somente o solicitante pode ajustar os itens desta solicitação.");
   }
 
-  await assertItemsReference(c.env.DB, body.items);
+  await assertItemsReference(c.env.DB, companyId, body.items);
   const ts = nowIso();
   const info = clientInfo(c);
 
   await c.env.DB.batch([
     c.env.DB.prepare(`DELETE FROM purchase_request_items WHERE request_id = ?`).bind(id),
-    updateStatement(c.env.DB, "purchase_requests", id, { updated_at: ts }),
+    updateStatement(c.env.DB, "purchase_requests", id, { updated_at: ts }, companyId),
     ...body.items.map((item) =>
       insertStatement(c.env.DB, "purchase_request_items", {
         id: uuid(),
@@ -1379,8 +1408,9 @@ router.put("/:id/items", requirePermission(PERMISSIONS.PURCHASES_CREATE), async 
 
 router.post("/:id/submit", requirePermission(PERMISSIONS.PURCHASES_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   const isReturned = Boolean(request.returned_at);
   if (request.status !== "draft" && !isReturned) {
@@ -1405,7 +1435,7 @@ router.post("/:id/submit", requirePermission(PERMISSIONS.PURCHASES_CREATE), asyn
 
   const ts = nowIso();
   const info = clientInfo(c);
-  const autoApproved = !(await approvalRequired(c.env.DB));
+  const autoApproved = !(await approvalRequired(c.env.DB, companyId));
   // v3: a dispensa automática não pula a triagem nem a aprovação de Compras;
   // ela apenas registra a política. O pagamento e o centro de custo ainda
   // precisam ser formalizados pelo gestor de Compras.
@@ -1434,7 +1464,7 @@ router.post("/:id/submit", requirePermission(PERMISSIONS.PURCHASES_CREATE), asyn
           }
         : {}),
       updated_at: ts,
-    }),
+    }, companyId),
     ...(autoApprovedLegacy
       ? [
           c.env.DB
@@ -1501,26 +1531,27 @@ async function notifyApprovers(
   },
 ): Promise<void> {
   const db = c.env.DB;
+  const companyId = tenantId(c);
   let candidates: string[];
   let title = `Solicitação ${input.code} aguarda aprovação`;
 
   if (input.stage === "triage") {
     // v3: a solicitação nasce na triagem do comprador/analista de Compras.
-    candidates = await usersWithPermission(db, PERMISSIONS.PURCHASES_ORDER);
+    candidates = await usersWithPermission(db, companyId, PERMISSIONS.PURCHASES_ORDER);
     title = `Solicitação ${input.code} aguarda triagem de Compras`;
   } else if (input.stage === "purchasing") {
     // Fluxo v3: a bola está com o responsável do setor de Compras.
-    candidates = await purchasingResponsibleIds(db);
+    candidates = await purchasingResponsibleIds(db, companyId);
     title = `Solicitação ${input.code} aguarda autorização do setor de Compras`;
   } else if (input.departmentId) {
     // Fluxo v3: apenas os gestores do setor da solicitação são avisados.
-    candidates = await departmentManagerIds(db, input.departmentId);
+    candidates = await departmentManagerIds(db, companyId, input.departmentId);
     if (candidates.length === 0) {
-      candidates = await usersWithPermission(db, PERMISSIONS.PURCHASES_APPROVE_DEPARTMENT);
+      candidates = await usersWithPermission(db, companyId, PERMISSIONS.PURCHASES_APPROVE_DEPARTMENT);
     }
     title = `Solicitação ${input.code} aguarda aprovação do gestor do setor`;
   } else {
-    candidates = await usersWithPermission(db, PERMISSIONS.PURCHASES_APPROVE);
+    candidates = await usersWithPermission(db, companyId, PERMISSIONS.PURCHASES_APPROVE);
   }
 
   const approvers = candidates.filter((approverId) => approverId !== input.requesterId);
@@ -1535,7 +1566,7 @@ async function notifyApprovers(
     createdAt: input.createdAt,
   });
   await db.batch(staged.statements);
-  await deliverOutbox(db, staged.emailIds);
+  await deliverOutbox(db, companyId, staged.emailIds);
 }
 
 /**
@@ -1545,10 +1576,11 @@ async function notifyApprovers(
  */
 router.post("/:id/decide", async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, decideBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (request.flow_revision === 3) {
     return handleDepartmentWorkflowDecision(c, request, body);
@@ -1668,7 +1700,7 @@ router.post("/:id/decide", async (c) => {
         ? { approved_by: user.id, approved_at: ts }
         : {}),
       updated_at: ts,
-    }),
+    }, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -1733,6 +1765,7 @@ async function handleWorkflowDecision(
   body: z.infer<typeof decideBody>,
 ): Promise<Response> {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = request.id;
   const ts = nowIso();
   const info = clientInfo(c);
@@ -1862,7 +1895,7 @@ async function handleWorkflowDecision(
       statements.push(
         ...notificationStatements(
           c.env.DB,
-          (await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_AUTHORIZE)).filter(
+          (await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_AUTHORIZE)).filter(
             (approverId) => approverId !== user.id && approverId !== request.requester_id,
           ),
           {
@@ -1885,8 +1918,8 @@ async function handleWorkflowDecision(
       auditAction = "purchase_request.send_to_purchasing";
       eventType = "purchase_request.sent_to_purchasing";
       const recipients = new Set([
-        ...(await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_AWARD)),
-        ...(await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_DIRECT)),
+        ...(await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_AWARD)),
+        ...(await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_DIRECT)),
       ]);
       statements.push(
         ...notificationStatements(
@@ -1937,7 +1970,7 @@ async function handleWorkflowDecision(
       auditAction = "purchase_request.approved";
       eventType = "purchase_request.authorized";
       const recipients = new Set<string>([
-        ...(await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_ORDER)),
+        ...(await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER)),
       ]);
       if (request.requester_id !== user.id) recipients.add(request.requester_id);
       statements.push(
@@ -1989,7 +2022,7 @@ async function handleWorkflowDecision(
       statements.push(
         ...notificationStatements(
           c.env.DB,
-          (await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_ORDER)).filter(
+          (await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER)).filter(
             (buyerId) => buyerId !== user.id,
           ),
           {
@@ -2015,7 +2048,7 @@ async function handleWorkflowDecision(
       statements.push(
         ...notificationStatements(
           c.env.DB,
-          (await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_AUTHORIZE)).filter(
+          (await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_AUTHORIZE)).filter(
             (approverId) => approverId !== user.id,
           ),
           {
@@ -2084,7 +2117,7 @@ async function handleWorkflowDecision(
 
   statements.push(
     ...itemStatements,
-    updateStatement(c.env.DB, "purchase_requests", id, requestPatch),
+    updateStatement(c.env.DB, "purchase_requests", id, requestPatch, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -2123,7 +2156,7 @@ async function handleWorkflowDecision(
 
   if (eventType) {
     statements.push(
-      outboxStatement(c.env.DB, {
+      outboxStatement(c.env.DB, companyId, {
         eventType,
         aggregateType: "purchase_request",
         aggregateId: id,
@@ -2158,52 +2191,52 @@ interface PaymentMethodRow {
   is_active: number;
 }
 
-async function loadPaymentMethod(db: D1Database, id: string): Promise<PaymentMethodRow> {
+async function loadPaymentMethod(db: D1Database, companyId: string, id: string): Promise<PaymentMethodRow> {
   const row = await oneRow<PaymentMethodRow>(
     db,
     `SELECT id, name, requires_authorization, requires_quote, is_active
-       FROM payment_methods WHERE id = ?`,
-    [id],
+       FROM payment_methods WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound("Forma de pagamento não encontrada.");
   if (row.is_active !== 1) throw badRequest("A forma de pagamento informada está inativa.");
   return row;
 }
 
-async function departmentManagerIds(db: D1Database, departmentId: string): Promise<string[]> {
+async function departmentManagerIds(db: D1Database, companyId: string, departmentId: string): Promise<string[]> {
   const rows = await allRows<{ id: string }>(
     db,
     `SELECT DISTINCT u.id
        FROM department_managers dm
        JOIN users u ON u.id = dm.user_id
-      WHERE dm.department_id = ? AND u.is_active = 1`,
-    [departmentId],
+      WHERE dm.department_id = ? AND u.is_active = 1 AND u.company_id = ?`,
+    [departmentId, companyId],
   );
   return rows.map((row) => row.id);
 }
 
-async function purchasingResponsibleIds(db: D1Database): Promise<string[]> {
+async function purchasingResponsibleIds(db: D1Database, companyId: string): Promise<string[]> {
   const rows = await allRows<{ id: string }>(
     db,
     `SELECT DISTINCT u.id
        FROM users u
        JOIN role_permissions rp ON rp.role_id = u.role_id
-       LEFT JOIN departments d ON d.id = u.department_id
-      WHERE u.is_active = 1 AND rp.permission_code = ?
+       LEFT JOIN departments d ON d.id = u.department_id AND d.company_id = u.company_id
+      WHERE u.is_active = 1 AND u.company_id = ? AND rp.permission_code = ?
         AND (
           d.is_purchasing = 1
           OR EXISTS (
             SELECT 1 FROM department_managers dm
               JOIN departments dd ON dd.id = dm.department_id
-             WHERE dm.user_id = u.id AND dd.is_purchasing = 1
+             WHERE dm.user_id = u.id AND dd.is_purchasing = 1 AND dd.company_id = u.company_id
           )
         )`,
-    [PERMISSIONS.PURCHASES_AUTHORIZE],
+    [companyId, PERMISSIONS.PURCHASES_AUTHORIZE],
   );
   if (rows.length > 0) return rows.map((row) => row.id);
   // Setor de Compras ainda não configurado: usa quem tem a permissão para não
   // deixar a solicitação sem responsável.
-  return usersWithPermission(db, PERMISSIONS.PURCHASES_AUTHORIZE);
+  return usersWithPermission(db, companyId, PERMISSIONS.PURCHASES_AUTHORIZE);
 }
 
 /**
@@ -2225,11 +2258,12 @@ async function stageNotifications(
   const unique = [...new Set(userIds)].filter(Boolean);
   if (unique.length === 0) return { statements: [], emailIds: [] };
 
+  const companyId = tenantId(c);
   const recipients = await allRows<{ id: string; email: string }>(
     c.env.DB,
     `SELECT id, email FROM users
-      WHERE is_active = 1 AND id IN (${unique.map(() => "?").join(",")})`,
-    unique,
+      WHERE is_active = 1 AND company_id = ? AND id IN (${unique.map(() => "?").join(",")})`,
+    [companyId, ...unique],
   );
   const statements: D1PreparedStatement[] = [
     ...notificationStatements(c.env.DB, unique, {
@@ -2245,7 +2279,7 @@ async function stageNotifications(
   const emailIds: string[] = [];
   const origin = new URL(c.req.url).origin;
   for (const recipient of recipients) {
-    const mail = queueEmail(c.env.DB, {
+    const mail = queueEmail(c.env.DB, companyId, {
       to: recipient.email,
       subject: input.title,
       body: [
@@ -2289,6 +2323,7 @@ interface RequestItemRow {
  */
 async function prepareItemDecisions(
   db: D1Database,
+  companyId: string,
   requestId: string,
   decisions: ItemDecision[],
   options: { allowApproval: boolean; ts: string },
@@ -2354,8 +2389,9 @@ async function prepareItemDecisions(
   if (productIds.length > 0) {
     const found = await allRows<{ id: string; is_active: number; uom_id: string }>(
       db,
-      `SELECT id, is_active, uom_id FROM products WHERE id IN (${productIds.map(() => "?").join(",")})`,
-      productIds,
+      `SELECT id, is_active, uom_id FROM products
+        WHERE company_id = ? AND id IN (${productIds.map(() => "?").join(",")})`,
+      [companyId, ...productIds],
     );
     if (found.length !== productIds.length) throw badRequest("Um dos produtos informados não existe.");
     if (found.some((product) => product.is_active !== 1)) {
@@ -2372,8 +2408,8 @@ async function prepareItemDecisions(
   if (uomIds.length > 0) {
     const found = await allRows<{ id: string }>(
       db,
-      `SELECT id FROM uoms WHERE id IN (${uomIds.map(() => "?").join(",")})`,
-      uomIds,
+      `SELECT id FROM uoms WHERE company_id = ? AND id IN (${uomIds.map(() => "?").join(",")})`,
+      [companyId, ...uomIds],
     );
     if (found.length !== uomIds.length) throw badRequest("Uma das unidades de medida informadas não existe.");
   }
@@ -2422,6 +2458,7 @@ async function handleDepartmentWorkflowDecision(
   body: z.infer<typeof decideBody>,
 ): Promise<Response> {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = request.id;
   const ts = nowIso();
   const info = clientInfo(c);
@@ -2453,7 +2490,7 @@ async function handleDepartmentWorkflowDecision(
   if (stage === "manager") {
     if (!user.permissions.has(PERMISSIONS.PURCHASES_APPROVE_DEPARTMENT)) {
       throw conflict(
-        await permissionMessage(c.env.DB, PERMISSIONS.PURCHASES_APPROVE_DEPARTMENT, "aprovar a necessidade do setor"),
+        await permissionMessage(c.env.DB, companyId, PERMISSIONS.PURCHASES_APPROVE_DEPARTMENT, "aprovar a necessidade do setor"),
       );
     }
     if (!managesDepartment(user, request.department_id)) {
@@ -2477,7 +2514,7 @@ async function handleDepartmentWorkflowDecision(
       requestPatch.triage_completed_at = null;
       requestPatch.triage_completed_by = null;
       mailTitle = `Solicitação ${request.code} aguarda triagem de Compras`;
-      for (const recipient of await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_ORDER)) {
+      for (const recipient of await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER)) {
         if (recipient !== user.id) notificationTargets.add(recipient);
       }
     } else if (body.decision === "rejected") {
@@ -2506,7 +2543,7 @@ async function handleDepartmentWorkflowDecision(
       !user.permissions.has(PERMISSIONS.PURCHASES_AUTHORIZE)
     ) {
       throw conflict(
-        await permissionMessage(c.env.DB, PERMISSIONS.PURCHASES_ORDER, "fazer a triagem da solicitação"),
+        await permissionMessage(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER, "fazer a triagem da solicitação"),
       );
     }
     if (request.requester_id === user.id && !user.permissions.has(PERMISSIONS.SETTINGS_MANAGE)) {
@@ -2515,7 +2552,7 @@ async function handleDepartmentWorkflowDecision(
 
     if (body.decision === "forward") {
       statements.push(
-        ...(await prepareItemDecisions(c.env.DB, id, body.items ?? [], { allowApproval: false, ts })),
+        ...(await prepareItemDecisions(c.env.DB, companyId, id, body.items ?? [], { allowApproval: false, ts })),
       );
       nextStatus = "pending_approval";
       nextStage = "purchasing";
@@ -2527,7 +2564,7 @@ async function handleDepartmentWorkflowDecision(
       mailBody =
         body.notes ??
         "Triagem concluída. Revise os itens, a forma de pagamento e o centro de custo antes de liberar o comprador.";
-      for (const recipient of await purchasingResponsibleIds(c.env.DB)) {
+      for (const recipient of await purchasingResponsibleIds(c.env.DB, companyId)) {
         if (recipient !== user.id) notificationTargets.add(recipient);
       }
     } else if (body.decision === "rejected") {
@@ -2572,7 +2609,7 @@ async function handleDepartmentWorkflowDecision(
   } else if (stage === "purchasing") {
     if (!user.permissions.has(PERMISSIONS.PURCHASES_AUTHORIZE)) {
       throw conflict(
-        await permissionMessage(c.env.DB, PERMISSIONS.PURCHASES_AUTHORIZE, "autorizar a compra"),
+        await permissionMessage(c.env.DB, companyId, PERMISSIONS.PURCHASES_AUTHORIZE, "autorizar a compra"),
       );
     }
     if (!user.departmentIsPurchasing && !user.permissions.has(PERMISSIONS.SETTINGS_MANAGE)) {
@@ -2586,9 +2623,9 @@ async function handleDepartmentWorkflowDecision(
 
     const mode = body.purchaseMode ?? request.purchase_mode ?? "quote";
     const payment = body.paymentMethodId
-      ? await loadPaymentMethod(c.env.DB, body.paymentMethodId)
+      ? await loadPaymentMethod(c.env.DB, companyId, body.paymentMethodId)
       : request.payment_method_id
-        ? await loadPaymentMethod(c.env.DB, request.payment_method_id)
+        ? await loadPaymentMethod(c.env.DB, companyId, request.payment_method_id)
         : null;
 
     if (body.decision === "rejected") {
@@ -2648,7 +2685,7 @@ async function handleDepartmentWorkflowDecision(
       if (mode === "direct") {
         if (!user.permissions.has(PERMISSIONS.PURCHASES_DIRECT)) {
           throw conflict(
-            await permissionMessage(c.env.DB, PERMISSIONS.PURCHASES_DIRECT, "autorizar compra direta"),
+            await permissionMessage(c.env.DB, companyId, PERMISSIONS.PURCHASES_DIRECT, "autorizar compra direta"),
           );
         }
         if (payment?.requires_quote) {
@@ -2662,7 +2699,7 @@ async function handleDepartmentWorkflowDecision(
       // Ajustes finais do gestor: quantidade aprovada, modo por item, descrição,
       // unidade e remoção. A validação roda antes de qualquer gravação.
       statements.push(
-        ...(await prepareItemDecisions(c.env.DB, id, body.items ?? [], { allowApproval: true, ts })),
+        ...(await prepareItemDecisions(c.env.DB, companyId, id, body.items ?? [], { allowApproval: true, ts })),
       );
 
       statements.push(
@@ -2682,7 +2719,7 @@ async function handleDepartmentWorkflowDecision(
       requestPatch.payment_method_id = payment.id;
       if (body.paymentTerms !== undefined) requestPatch.payment_terms = body.paymentTerms ?? null;
       if (body.costCenterId !== undefined) {
-        if (body.costCenterId) await assertCostCenterActive(c.env.DB, body.costCenterId);
+        if (body.costCenterId) await assertCostCenterActive(c.env.DB, companyId, body.costCenterId);
         requestPatch.cost_center_id = body.costCenterId ?? null;
       }
       if (body.glAccount !== undefined) requestPatch.gl_account = body.glAccount ?? null;
@@ -2704,7 +2741,7 @@ async function handleDepartmentWorkflowDecision(
       mailBody =
         body.notes ??
         `Forma de pagamento: ${payment.name}. O comprador já pode dar andamento.`;
-      for (const recipient of await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_ORDER)) {
+      for (const recipient of await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER)) {
         if (recipient !== user.id) notificationTargets.add(recipient);
       }
       if (request.requester_id !== user.id) notificationTargets.add(request.requester_id);
@@ -2739,7 +2776,7 @@ async function handleDepartmentWorkflowDecision(
       status: nextStatus,
       approval_stage: nextStage,
       approval_notes: body.notes ?? null,
-    }),
+    }, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -2762,7 +2799,7 @@ async function handleDepartmentWorkflowDecision(
 
   if (eventType) {
     statements.push(
-      outboxStatement(c.env.DB, {
+      outboxStatement(c.env.DB, companyId, {
         eventType,
         aggregateType: "purchase_request",
         aggregateId: id,
@@ -2784,24 +2821,25 @@ async function handleDepartmentWorkflowDecision(
   }
 
   await c.env.DB.batch(statements);
-  await deliverOutbox(c.env.DB, staged.emailIds);
+  await deliverOutbox(c.env.DB, companyId, staged.emailIds);
   return c.json({ ok: true, status: nextStatus, approvalStage: responseStage });
 }
 
 router.post("/:id/quotes", requirePermission(PERMISSIONS.PURCHASES_ORDER), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, quoteBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (!["quoting", "quote_returned"].includes(request.status)) {
     throw conflict(`Propostas são registradas durante a cotação. Status atual: ${request.status}.`);
   }
   const supplier = await oneRow<{ id: string; is_active: number }>(
     c.env.DB,
-    `SELECT id, is_active FROM suppliers WHERE id = ?`,
-    [body.supplierId],
+    `SELECT id, is_active FROM suppliers WHERE id = ? AND company_id = ?`,
+    [body.supplierId, companyId],
   );
   if (!supplier) throw notFound("Fornecedor não encontrado.");
   if (supplier.is_active !== 1) throw badRequest("O fornecedor informado esta inativo.");
@@ -2811,8 +2849,8 @@ router.post("/:id/quotes", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
     const other = await oneRow<{ code: string }>(
       c.env.DB,
       `SELECT code FROM purchase_quotes
-        WHERE request_id = ? AND supplier_id <> ? AND status = 'registered'`,
-      [id, body.supplierId],
+        WHERE request_id = ? AND company_id = ? AND supplier_id <> ? AND status = 'registered'`,
+      [id, companyId, body.supplierId],
     );
     if (other) {
       throw conflict(
@@ -2822,7 +2860,7 @@ router.post("/:id/quotes", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
   }
 
   const paymentMethodId = body.paymentMethodId
-    ? (await loadPaymentMethod(c.env.DB, body.paymentMethodId)).id
+    ? (await loadPaymentMethod(c.env.DB, companyId, body.paymentMethodId)).id
     : request.payment_method_id;
   if (request.flow_revision === 3 && !paymentMethodId) {
     throw badRequest("Informe a forma de pagamento da proposta.");
@@ -2857,28 +2895,34 @@ router.post("/:id/quotes", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
   const existing = await oneRow<{ id: string; code: string }>(
     c.env.DB,
     `SELECT id, code FROM purchase_quotes
-      WHERE request_id = ? AND supplier_id = ? AND status = 'registered'`,
-    [id, body.supplierId],
+      WHERE request_id = ? AND company_id = ? AND supplier_id = ? AND status = 'registered'`,
+    [id, companyId, body.supplierId],
   );
 
   const quoteId = existing?.id ?? uuid();
-  const code = existing?.code ?? buildCode("COT", await nextCounter(c.env.DB, "purchase_quote"));
+  const code = existing?.code ?? buildCode("COT", await nextCounter(c.env.DB, companyId, "purchase_quote"));
   const rowById = new Map(rows.map((row) => [row.id, row]));
 
   const statements: D1PreparedStatement[] = [];
   if (existing) {
     statements.push(c.env.DB.prepare(`DELETE FROM purchase_quote_items WHERE quote_id = ?`).bind(quoteId));
     statements.push(
-      updateStatement(c.env.DB, "purchase_quotes", quoteId, {
-        notes: body.notes ?? null,
-        payment_method_id: paymentMethodId ?? null,
-        payment_terms: body.paymentTerms ?? null,
-        updated_at: ts,
-      }),
+      updateStatement(
+        c.env.DB,
+        "purchase_quotes",
+        quoteId,
+        {
+          notes: body.notes ?? null,
+          payment_method_id: paymentMethodId ?? null,
+          payment_terms: body.paymentTerms ?? null,
+          updated_at: ts,
+        },
+        companyId,
+      ),
     );
   } else {
     statements.push(
-      insertStatement(c.env.DB, "purchase_quotes", {
+      tenantInsertStatement(c.env.DB, companyId, "purchase_quotes", {
         id: quoteId,
         code,
         request_id: id,
@@ -2914,7 +2958,7 @@ router.post("/:id/quotes", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
   const backToQuoting = request.status === "quote_returned";
   if (backToQuoting) {
     statements.push(
-      updateStatement(c.env.DB, "purchase_requests", id, { status: "quoting", updated_at: ts }),
+      updateStatement(c.env.DB, "purchase_requests", id, { status: "quoting", updated_at: ts }, companyId),
     );
   }
 
@@ -2937,17 +2981,18 @@ router.post("/:id/quotes", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
 /** Devolve a cotação ao gestor: comprador encerra a coleta e pede a escolha. */
 router.post("/:id/quotes/return", requirePermission(PERMISSIONS.PURCHASES_ORDER), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (request.status !== "quoting") {
     throw conflict(`Somente solicitações em cotação podem ser devolvidas para aprovação. Status atual: ${request.status}.`);
   }
   const quoteCount = await countRows(
     c.env.DB,
-    `SELECT COUNT(*) FROM purchase_quotes WHERE request_id = ? AND status = 'registered'`,
-    [id],
+    `SELECT COUNT(*) FROM purchase_quotes WHERE request_id = ? AND company_id = ? AND status = 'registered'`,
+    [id, companyId],
   );
   if (quoteCount === 0) {
     throw badRequest("Registre ao menos uma proposta antes de devolver a cotação.");
@@ -2966,11 +3011,17 @@ router.post("/:id/quotes/return", requirePermission(PERMISSIONS.PURCHASES_ORDER)
   const ts = nowIso();
   const info = clientInfo(c);
   const statements: D1PreparedStatement[] = [
-    updateStatement(c.env.DB, "purchase_requests", id, {
-      status: "quote_returned",
-      ...(request.workflow_version === 2 ? { approval_stage: "award" } : {}),
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "purchase_requests",
+      id,
+      {
+        status: "quote_returned",
+        ...(request.workflow_version === 2 ? { approval_stage: "award" } : {}),
+        updated_at: ts,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -2984,7 +3035,7 @@ router.post("/:id/quotes/return", requirePermission(PERMISSIONS.PURCHASES_ORDER)
   ];
 
   if (request.flow_revision === 3) {
-    const recipients = (await purchasingResponsibleIds(c.env.DB)).filter(
+    const recipients = (await purchasingResponsibleIds(c.env.DB, companyId)).filter(
       (approverId) => approverId !== user.id,
     );
     const staged = await stageNotifications(c, recipients, {
@@ -2999,13 +3050,13 @@ router.post("/:id/quotes/return", requirePermission(PERMISSIONS.PURCHASES_ORDER)
     });
     statements.push(...staged.statements);
     await c.env.DB.batch(statements);
-    await deliverOutbox(c.env.DB, staged.emailIds);
+    await deliverOutbox(c.env.DB, companyId, staged.emailIds);
     return c.json({ ok: true, status: "quote_returned" });
   }
 
   const approverPermission =
     request.workflow_version === 2 ? PERMISSIONS.PURCHASES_AWARD : PERMISSIONS.PURCHASES_APPROVE;
-  const approvers = (await usersWithPermission(c.env.DB, approverPermission)).filter(
+  const approvers = (await usersWithPermission(c.env.DB, companyId, approverPermission)).filter(
     (approverId) => approverId !== user.id,
   );
   if (approvers.length > 0) {
@@ -3033,11 +3084,12 @@ router.post("/:id/quotes/return", requirePermission(PERMISSIONS.PURCHASES_ORDER)
  */
 router.post("/:id/quotes/:quoteId/approve", async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const quoteId = c.req.param("quoteId");
   const body = await parseBody(c, quoteDecisionBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   const isV3 = request.flow_revision === 3;
   const requiredPermission = isV3 ? PERMISSIONS.PURCHASES_AUTHORIZE : PERMISSIONS.PURCHASES_APPROVE;
@@ -3045,6 +3097,7 @@ router.post("/:id/quotes/:quoteId/approve", async (c) => {
     throw conflict(
       await permissionMessage(
         c.env.DB,
+        companyId,
         requiredPermission,
         isV3 ? "aprovar a cotação e autorizar a compra" : "aprovar a cotação",
       ),
@@ -3066,8 +3119,8 @@ router.post("/:id/quotes/:quoteId/approve", async (c) => {
   }
   const quote = await oneRow<{ id: string; code: string; status: string; supplier_id: string }>(
     c.env.DB,
-    `SELECT id, code, status, supplier_id FROM purchase_quotes WHERE id = ? AND request_id = ?`,
-    [quoteId, id],
+    `SELECT id, code, status, supplier_id FROM purchase_quotes WHERE id = ? AND request_id = ? AND company_id = ?`,
+    [quoteId, id, companyId],
   );
   if (!quote) throw notFound("Proposta não encontrada nesta solicitação.");
   if (quote.status !== "registered") {
@@ -3077,35 +3130,47 @@ router.post("/:id/quotes/:quoteId/approve", async (c) => {
   const ts = nowIso();
   const info = clientInfo(c);
   const statements: D1PreparedStatement[] = [
-    updateStatement(c.env.DB, "purchase_quotes", quoteId, {
-      status: "approved",
-      approved_by: user.id,
-      approved_at: ts,
-      approval_notes: body.notes ?? null,
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "purchase_quotes",
+      quoteId,
+      {
+        status: "approved",
+        approved_by: user.id,
+        approved_at: ts,
+        approval_notes: body.notes ?? null,
+        updated_at: ts,
+      },
+      companyId,
+    ),
     c.env.DB
       .prepare(
         `UPDATE purchase_quotes
             SET status = 'rejected',
                 approval_notes = COALESCE(approval_notes, 'Não escolhida na comparação de propostas.'),
                 updated_at = ?
-          WHERE request_id = ? AND status = 'registered' AND id <> ?`,
+          WHERE request_id = ? AND company_id = ? AND status = 'registered' AND id <> ?`,
       )
-      .bind(ts, id, quoteId),
-    updateStatement(c.env.DB, "purchase_requests", id, {
-      status: "quote_approved",
-      ...(isV3
-        ? {
-            approval_stage: "buyer",
-            approved_by: user.id,
-            approved_at: ts,
-            approval_notes: body.notes ?? null,
-            finance_status: "pending",
-          }
-        : {}),
-      updated_at: ts,
-    }),
+      .bind(ts, id, companyId, quoteId),
+    updateStatement(
+      c.env.DB,
+      "purchase_requests",
+      id,
+      {
+        status: "quote_approved",
+        ...(isV3
+          ? {
+              approval_stage: "buyer",
+              approved_by: user.id,
+              approved_at: ts,
+              approval_notes: body.notes ?? null,
+              finance_status: "pending",
+            }
+          : {}),
+        updated_at: ts,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -3133,7 +3198,7 @@ router.post("/:id/quotes/:quoteId/approve", async (c) => {
     );
     for (const item of quoteItems) {
       statements.push(
-        insertStatement(c.env.DB, "purchase_awards", {
+        tenantInsertStatement(c.env.DB, companyId, "purchase_awards", {
           id: uuid(),
           request_id: id,
           request_item_id: item.request_item_id,
@@ -3152,7 +3217,7 @@ router.post("/:id/quotes/:quoteId/approve", async (c) => {
 
   const recipients = new Set<string>();
   if (request.requester_id !== user.id) recipients.add(request.requester_id);
-  for (const buyerId of await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_ORDER)) {
+  for (const buyerId of await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER)) {
     if (buyerId !== user.id) recipients.add(buyerId);
   }
   if (isV3) {
@@ -3166,7 +3231,7 @@ router.post("/:id/quotes/:quoteId/approve", async (c) => {
     });
     statements.push(...staged.statements);
     await c.env.DB.batch(statements);
-    await deliverOutbox(c.env.DB, staged.emailIds);
+    await deliverOutbox(c.env.DB, companyId, staged.emailIds);
     return c.json({ ok: true, status: "quote_approved" });
   }
 
@@ -3191,17 +3256,18 @@ router.post("/:id/quotes/:quoteId/approve", async (c) => {
 /** Recusa a proposta devolvida: a cotação volta ao comprador para ajustes. */
 router.post("/:id/quotes/:quoteId/reject", async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const quoteId = c.req.param("quoteId");
   const body = await parseBody(c, quoteDecisionBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   const isV3 = request.flow_revision === 3;
   const requiredPermission = isV3 ? PERMISSIONS.PURCHASES_AUTHORIZE : PERMISSIONS.PURCHASES_APPROVE;
   if (!user.permissions.has(requiredPermission)) {
     throw conflict(
-      await permissionMessage(c.env.DB, requiredPermission, "revisar a cotação enviada pelo comprador"),
+      await permissionMessage(c.env.DB, companyId, requiredPermission, "revisar a cotação enviada pelo comprador"),
     );
   }
   if (request.status !== "quote_returned") {
@@ -3209,8 +3275,8 @@ router.post("/:id/quotes/:quoteId/reject", async (c) => {
   }
   const quote = await oneRow<{ id: string; code: string; status: string }>(
     c.env.DB,
-    `SELECT id, code, status FROM purchase_quotes WHERE id = ? AND request_id = ?`,
-    [quoteId, id],
+    `SELECT id, code, status FROM purchase_quotes WHERE id = ? AND request_id = ? AND company_id = ?`,
+    [quoteId, id, companyId],
   );
   if (!quote) throw notFound("Proposta não encontrada nesta solicitação.");
   if (quote.status !== "registered") {
@@ -3220,18 +3286,30 @@ router.post("/:id/quotes/:quoteId/reject", async (c) => {
   const ts = nowIso();
   const info = clientInfo(c);
   const statements: D1PreparedStatement[] = [
-    updateStatement(c.env.DB, "purchase_quotes", quoteId, {
-      status: "rejected",
-      approved_by: user.id,
-      approved_at: ts,
-      approval_notes: body.notes ?? null,
-      updated_at: ts,
-    }),
-    updateStatement(c.env.DB, "purchase_requests", id, {
-      status: "quoting",
-      ...(isV3 ? { approval_stage: "buyer" } : {}),
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "purchase_quotes",
+      quoteId,
+      {
+        status: "rejected",
+        approved_by: user.id,
+        approved_at: ts,
+        approval_notes: body.notes ?? null,
+        updated_at: ts,
+      },
+      companyId,
+    ),
+    updateStatement(
+      c.env.DB,
+      "purchase_requests",
+      id,
+      {
+        status: "quoting",
+        ...(isV3 ? { approval_stage: "buyer" } : {}),
+        updated_at: ts,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -3245,7 +3323,7 @@ router.post("/:id/quotes/:quoteId/reject", async (c) => {
     }),
   ];
 
-  const buyers = (await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_ORDER)).filter(
+  const buyers = (await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER)).filter(
     (buyerId) => buyerId !== user.id,
   );
   if (isV3) {
@@ -3259,7 +3337,7 @@ router.post("/:id/quotes/:quoteId/reject", async (c) => {
     });
     statements.push(...staged.statements);
     await c.env.DB.batch(statements);
-    await deliverOutbox(c.env.DB, staged.emailIds);
+    await deliverOutbox(c.env.DB, companyId, staged.emailIds);
     return c.json({ ok: true, status: "quoting" });
   }
 
@@ -3288,10 +3366,11 @@ router.post("/:id/quotes/:quoteId/reject", async (c) => {
  */
 router.post("/:id/award", requirePermission(PERMISSIONS.PURCHASES_AWARD), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, awardBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (request.workflow_version !== 2) {
     throw conflict("A adjudicação por item pertence ao fluxo corporativo (versão 2).");
@@ -3331,8 +3410,8 @@ router.post("/:id/award", requirePermission(PERMISSIONS.PURCHASES_AWARD), async 
             qi.request_item_id, qi.qty_milli, qi.unit_price_cents
        FROM purchase_quotes q
        JOIN purchase_quote_items qi ON qi.quote_id = q.id
-      WHERE q.request_id = ?`,
-    [id],
+      WHERE q.request_id = ? AND q.company_id = ?`,
+    [id, companyId],
   );
   const quoteItemByKey = new Map(
     quoteRows.map((row) => [`${row.id}:${row.request_item_id}`, row]),
@@ -3378,7 +3457,7 @@ router.post("/:id/award", requirePermission(PERMISSIONS.PURCHASES_AWARD), async 
 
     awardedQuoteIds.add(quote.id);
     statements.push(
-      insertStatement(c.env.DB, "purchase_awards", {
+      tenantInsertStatement(c.env.DB, companyId, "purchase_awards", {
         id: uuid(),
         request_id: id,
         request_item_id: item.id,
@@ -3423,31 +3502,37 @@ router.post("/:id/award", requirePermission(PERMISSIONS.PURCHASES_AWARD), async 
           `UPDATE purchase_quotes
               SET status = 'approved', approved_by = ?, approved_at = ?,
                   approval_notes = COALESCE(approval_notes, ?), updated_at = ?
-            WHERE request_id = ? AND status = 'registered'
+            WHERE request_id = ? AND company_id = ? AND status = 'registered'
               AND id IN (${awardedList.map(() => "?").join(",")})`,
         )
-        .bind(user.id, ts, body.notes ?? null, ts, id, ...awardedList),
+        .bind(user.id, ts, body.notes ?? null, ts, id, companyId, ...awardedList),
       c.env.DB
         .prepare(
           `UPDATE purchase_quotes
               SET status = 'rejected',
                   approval_notes = COALESCE(approval_notes, 'Não escolhida na adjudicação por item.'),
                   updated_at = ?
-            WHERE request_id = ? AND status = 'registered'
+            WHERE request_id = ? AND company_id = ? AND status = 'registered'
               AND id NOT IN (${awardedList.map(() => "?").join(",")})`,
         )
-        .bind(ts, id, ...awardedList),
+        .bind(ts, id, companyId, ...awardedList),
     );
   }
 
   statements.push(
-    updateStatement(c.env.DB, "purchase_requests", id, {
-      status: "quote_approved",
-      approval_stage: "buyer",
-      approval_notes: body.notes ?? null,
-      finance_status: "pending",
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "purchase_requests",
+      id,
+      {
+        status: "quote_approved",
+        approval_stage: "buyer",
+        approval_notes: body.notes ?? null,
+        finance_status: "pending",
+        updated_at: ts,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -3464,7 +3549,7 @@ router.post("/:id/award", requirePermission(PERMISSIONS.PURCHASES_AWARD), async 
       reason: body.notes ?? null,
       ...info,
     }),
-    outboxStatement(c.env.DB, {
+    outboxStatement(c.env.DB, companyId, {
       eventType: "purchase_request.awarded",
       aggregateType: "purchase_request",
       aggregateId: id,
@@ -3483,7 +3568,7 @@ router.post("/:id/award", requirePermission(PERMISSIONS.PURCHASES_AWARD), async 
 
   const recipients = new Set<string>();
   if (request.requester_id !== user.id) recipients.add(request.requester_id);
-  for (const buyerId of await usersWithPermission(c.env.DB, PERMISSIONS.PURCHASES_ORDER)) {
+  for (const buyerId of await usersWithPermission(c.env.DB, companyId, PERMISSIONS.PURCHASES_ORDER)) {
     if (buyerId !== user.id) recipients.add(buyerId);
   }
   if (recipients.size > 0) {
@@ -3511,10 +3596,11 @@ router.post("/:id/award", requirePermission(PERMISSIONS.PURCHASES_AWARD), async 
  */
 router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, multiOrderBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (request.workflow_version !== 2) {
     throw conflict("Pedidos por fornecedor pertencem ao fluxo corporativo (versão 2).");
@@ -3549,8 +3635,8 @@ router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
   }>(
     c.env.DB,
     `SELECT request_item_id, supplier_id, unit_price_cents
-       FROM purchase_awards WHERE request_id = ?`,
-    [id],
+       FROM purchase_awards WHERE request_id = ? AND company_id = ?`,
+    [id, companyId],
   );
   const awardByItem = new Map(awardRows.map((row) => [row.request_item_id, row]));
 
@@ -3571,8 +3657,8 @@ router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
     seenSuppliers.add(order.supplierId);
     const supplier = await oneRow<{ id: string; is_active: number }>(
       c.env.DB,
-      `SELECT id, is_active FROM suppliers WHERE id = ?`,
-      [order.supplierId],
+      `SELECT id, is_active FROM suppliers WHERE id = ? AND company_id = ?`,
+      [order.supplierId, companyId],
     );
     if (!supplier) throw notFound("Fornecedor não encontrado.");
     if (supplier.is_active !== 1) throw badRequest("O fornecedor informado está inativo.");
@@ -3647,16 +3733,16 @@ router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
   }>(
     c.env.DB,
     `SELECT cost_center_id, gl_account, payment_method_id, payment_terms
-       FROM purchase_requests WHERE id = ?`,
-    [id],
+       FROM purchase_requests WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
 
   for (const plan of orderPlans) {
     const orderId = uuid();
-    const code = buildCode("PO", await nextCounter(c.env.DB, "purchase_order"));
+    const code = buildCode("PO", await nextCounter(c.env.DB, companyId, "purchase_order"));
     createdOrders.push({ id: orderId, code, supplierId: plan.supplierId, totalCents: plan.totalCents });
     statements.push(
-      insertStatement(c.env.DB, "purchase_orders", {
+      tenantInsertStatement(c.env.DB, companyId, "purchase_orders", {
         id: orderId,
         code,
         request_id: id,
@@ -3714,7 +3800,7 @@ router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
         },
         ...info,
       }),
-      outboxStatement(c.env.DB, {
+      outboxStatement(c.env.DB, companyId, {
         eventType: "purchase_order.created",
         aggregateType: "purchase_order",
         aggregateId: orderId,
@@ -3737,12 +3823,18 @@ router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
   }
 
   statements.push(
-    updateStatement(c.env.DB, "purchase_requests", id, {
-      status: "ordered",
-      approval_stage: "receipt",
-      finance_status: "committed",
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "purchase_requests",
+      id,
+      {
+        status: "ordered",
+        approval_stage: "receipt",
+        finance_status: "committed",
+        updated_at: ts,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -3760,7 +3852,7 @@ router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
       reason: body.notes ?? null,
       ...info,
     }),
-    outboxStatement(c.env.DB, {
+    outboxStatement(c.env.DB, companyId, {
       eventType: "purchase_request.ordered",
       aggregateType: "purchase_request",
       aggregateId: id,
@@ -3800,10 +3892,11 @@ router.post("/:id/orders", requirePermission(PERMISSIONS.PURCHASES_ORDER), async
 
 router.post("/:id/order", requirePermission(PERMISSIONS.PURCHASES_ORDER), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, orderBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (request.workflow_version === 2) {
     throw conflict(
@@ -3823,8 +3916,8 @@ router.post("/:id/order", requirePermission(PERMISSIONS.PURCHASES_ORDER), async 
   // preço não for informado, o valor cotado por item.
   const approvedQuote = await oneRow<{ id: string; code: string; supplier_id: string }>(
     c.env.DB,
-    `SELECT id, code, supplier_id FROM purchase_quotes WHERE request_id = ? AND status = 'approved'`,
-    [id],
+    `SELECT id, code, supplier_id FROM purchase_quotes WHERE request_id = ? AND company_id = ? AND status = 'approved'`,
+    [id, companyId],
   );
   if (approvedQuote && body.supplierId !== approvedQuote.supplier_id) {
     throw conflict(
@@ -3844,8 +3937,8 @@ router.post("/:id/order", requirePermission(PERMISSIONS.PURCHASES_ORDER), async 
   }
   const supplier = await oneRow<{ id: string; is_active: number }>(
     c.env.DB,
-    `SELECT id, is_active FROM suppliers WHERE id = ?`,
-    [body.supplierId],
+    `SELECT id, is_active FROM suppliers WHERE id = ? AND company_id = ?`,
+    [body.supplierId, companyId],
   );
   if (!supplier) throw notFound("Fornecedor não encontrado.");
   if (supplier.is_active !== 1) throw badRequest("O fornecedor informado esta inativo.");
@@ -3891,13 +3984,19 @@ router.post("/:id/order", requirePermission(PERMISSIONS.PURCHASES_ORDER), async 
   }
 
   statements.push(
-    updateStatement(c.env.DB, "purchase_requests", id, {
-      status: "ordered",
-      approval_stage: "receipt",
-      finance_status: "committed",
-      ...(body.notes !== undefined ? { notes: body.notes ?? null } : {}),
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "purchase_requests",
+      id,
+      {
+        status: "ordered",
+        approval_stage: "receipt",
+        finance_status: "committed",
+        ...(body.notes !== undefined ? { notes: body.notes ?? null } : {}),
+        updated_at: ts,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "purchases",
@@ -3931,10 +4030,11 @@ router.post("/:id/order", requirePermission(PERMISSIONS.PURCHASES_ORDER), async 
 
 router.post("/:id/cancel", requirePermission(PERMISSIONS.PURCHASES_CANCEL), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, cancelBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
   if (request.status === "cancelled") throw conflict("Esta solicitação já está cancelada.");
   if (request.status === "received") {
@@ -3949,11 +4049,17 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.PURCHASES_CANCEL), asyn
   const ts = nowIso();
   const info = clientInfo(c);
   const statements: D1PreparedStatement[] = [
-    updateStatement(c.env.DB, "purchase_requests", id, {
-      status: "cancelled",
-      cancel_reason: body.reason,
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "purchase_requests",
+      id,
+      {
+        status: "cancelled",
+        cancel_reason: body.reason,
+        updated_at: ts,
+      },
+      companyId,
+    ),
     c.env.DB
       .prepare(
         `UPDATE purchase_request_items SET status = 'cancelled', updated_at = ?
@@ -4012,10 +4118,11 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.PURCHASES_CANCEL), asyn
  */
 router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, receiptBody);
 
-  const request = await requireRequest(c.env.DB, id);
+  const request = await requireRequest(c.env.DB, companyId, id);
   assertPurchaseVisible(user, request);
 
   // Reenvio da mesma confirmação (retry após timeout, duplo clique): devolve o
@@ -4023,8 +4130,8 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
   // faria o cliente acreditar que nada entrou quando a entrada já aconteceu.
   const previous = await oneRow<{ id: string; code: string; request_id: string }>(
     c.env.DB,
-    `SELECT id, code, request_id FROM purchase_receipts WHERE request_key = ?`,
-    [body.requestKey],
+    `SELECT id, code, request_id FROM purchase_receipts WHERE request_key = ? AND company_id = ?`,
+    [body.requestKey, companyId],
   );
   if (previous) {
     if (previous.request_id !== id) {
@@ -4039,7 +4146,7 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
     throw conflict(`Não é possível receber material de uma solicitação com status "${request.status}".`);
   }
   assertLocationAllowed(user, body.locationId);
-  await assertLocationActive(c.env.DB, body.locationId);
+  await assertLocationActive(c.env.DB, companyId, body.locationId);
 
   if (request.flow_revision === 3) {
     if (!body.invoiceNumber?.trim()) {
@@ -4093,9 +4200,9 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
     `SELECT po.id AS order_id, poi.id AS order_item_id, poi.request_item_id, po.supplier_id
        FROM purchase_order_items poi
        JOIN purchase_orders po ON po.id = poi.order_id
-      WHERE po.request_id = ?
+      WHERE po.request_id = ? AND po.company_id = ?
         AND poi.request_item_id IN (${requestItemIds.map(() => "?").join(",")})`,
-    [id, ...requestItemIds],
+    [id, companyId, ...requestItemIds],
   );
   const orderLinkByItem = new Map(orderLinks.map((row) => [row.request_item_id, row]));
   if (body.purchaseOrderId) {
@@ -4111,7 +4218,7 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
   const byId = new Map(rows.map((r) => [r.id, r]));
   const receiptId = uuid();
   const ts = nowIso();
-  const code = buildCode("REC", await nextCounter(c.env.DB, "purchase_receipt"));
+  const code = buildCode("REC", await nextCounter(c.env.DB, companyId, "purchase_receipt"));
   const receivedAt = body.receivedAt ?? ts;
 
   const movements: MovementRequest[] = [];
@@ -4138,12 +4245,20 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
   let fallbackUomId: string | null = null;
   const resolveQuickUom = async (uomId: string | null | undefined): Promise<string> => {
     if (uomId) {
-      const row = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM uoms WHERE id = ?`, [uomId]);
+      const row = await oneRow<{ id: string }>(
+        c.env.DB,
+        `SELECT id FROM uoms WHERE id = ? AND company_id = ?`,
+        [uomId, companyId],
+      );
       if (!row) throw badRequest("A unidade de medida informada para o produto novo não existe.");
       return row.id;
     }
     if (!fallbackUomId) {
-      const row = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM uoms WHERE code = 'UN' LIMIT 1`);
+      const row = await oneRow<{ id: string }>(
+        c.env.DB,
+        `SELECT id FROM uoms WHERE code = 'UN' AND company_id = ? LIMIT 1`,
+        [companyId],
+      );
       if (!row) {
         throw badRequest("Informe a unidade de medida do produto novo (nenhuma unidade padrão encontrada).");
       }
@@ -4161,8 +4276,8 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
       // anterior. O item passa a usar o produto e a unidade padrão dele.
       const product = await oneRow<{ id: string; is_active: number; uom_id: string }>(
         c.env.DB,
-        `SELECT id, is_active, uom_id FROM products WHERE id = ?`,
-        [line.productId],
+        `SELECT id, is_active, uom_id FROM products WHERE id = ? AND company_id = ?`,
+        [line.productId, companyId],
       );
       if (!product) throw badRequest("O produto informado para o recebimento não existe.");
       if (product.is_active !== 1) {
@@ -4287,7 +4402,7 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
   const quickStatements: D1PreparedStatement[] = [];
   for (const product of quickProducts) {
     quickStatements.push(
-      insertStatement(c.env.DB, "products", {
+      tenantInsertStatement(c.env.DB, companyId, "products", {
         id: product.id,
         sku: null,
         name: product.name,
@@ -4324,14 +4439,14 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
     );
   }
   const catalogManagers = quickProducts.length
-    ? await usersWithPermission(c.env.DB, PERMISSIONS.CATALOG_MANAGE)
+    ? await usersWithPermission(c.env.DB, companyId, PERMISSIONS.CATALOG_MANAGE)
     : [];
 
-  const results = await recordMovements(c.env.DB, { id: user.id, name: user.name }, movements, {
+  const results = await recordMovements(c.env.DB, companyId, { id: user.id, name: user.name }, movements, {
     preStatements: quickStatements,
     extraStatements: (recorded) => {
       const statements: D1PreparedStatement[] = [
-        insertStatement(c.env.DB, "purchase_receipts", {
+        tenantInsertStatement(c.env.DB, companyId, "purchase_receipts", {
           id: receiptId,
           code,
           request_key: body.requestKey,
@@ -4409,9 +4524,9 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
                           ELSE status
                         END,
                         updated_at = ?
-                  WHERE id = ?`,
+                  WHERE id = ? AND company_id = ?`,
               )
-              .bind(ts, orderLink.order_id),
+              .bind(ts, orderLink.order_id, companyId),
           );
         }
       });
@@ -4442,9 +4557,9 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
                       ELSE 'committed'
                     END,
                     updated_at = ?
-              WHERE id = ?`,
+              WHERE id = ? AND company_id = ?`,
           )
-          .bind(ts, id),
+          .bind(ts, id, companyId),
         auditStatement(c.env.DB, {
           actor: { id: user.id, name: user.name },
           module: "purchases",
@@ -4470,7 +4585,7 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
           reason: receiptLines.some((l) => l.hasDiscrepancy) ? "Recebimento com divergência registrada." : null,
           ...info,
         }),
-        outboxStatement(c.env.DB, {
+        outboxStatement(c.env.DB, companyId, {
           eventType: "goods_receipt.posted",
           aggregateType: "purchase_receipt",
           aggregateId: receiptId,
@@ -4554,8 +4669,8 @@ router.post("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_RECEIVE), a
   if (replay) {
     const existing = await oneRow<{ id: string; code: string }>(
       c.env.DB,
-      `SELECT id, code FROM purchase_receipts WHERE request_key = ?`,
-      [body.requestKey],
+      `SELECT id, code FROM purchase_receipts WHERE request_key = ? AND company_id = ?`,
+      [body.requestKey, companyId],
     );
     return c.json({ receipt: existing, idempotentReplay: true }, 200);
   }
@@ -4599,7 +4714,7 @@ interface RequestRow {
   returned_reason: string | null;
 }
 
-async function requireRequest(db: D1Database, id: string | undefined): Promise<RequestRow> {
+async function requireRequest(db: D1Database, companyId: string, id: string | undefined): Promise<RequestRow> {
   if (!id) throw badRequest("Solicitação não informada.");
   const row = await oneRow<RequestRow>(
     db,
@@ -4608,33 +4723,36 @@ async function requireRequest(db: D1Database, id: string | undefined): Promise<R
             department_id, purchase_mode, payment_method_id, purchasing_authorized_by,
             triage_completed_at, triage_completed_by,
             returned_at, returned_by, returned_reason
-       FROM purchase_requests WHERE id = ?`,
-    [id],
+       FROM purchase_requests WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound("Solicitação de compra não encontrada.");
   return row;
 }
 
-async function assertCostCenterActive(db: D1Database, costCenterId: string): Promise<void> {
+async function assertCostCenterActive(db: D1Database, companyId: string, costCenterId: string): Promise<void> {
   const row = await oneRow<{ is_active: number }>(
     db,
-    `SELECT is_active FROM cost_centers WHERE id = ?`,
-    [costCenterId],
+    `SELECT is_active FROM cost_centers WHERE id = ? AND company_id = ?`,
+    [costCenterId, companyId],
   );
   if (!row) throw notFound("Centro de custo não encontrado.");
   if (row.is_active !== 1) throw badRequest("O centro de custo está inativo.");
 }
 
-async function assertLocationActive(db: D1Database, locationId: string): Promise<void> {
-  const location = await oneRow<{ is_active: number }>(db, `SELECT is_active FROM locations WHERE id = ?`, [
-    locationId,
-  ]);
+async function assertLocationActive(db: D1Database, companyId: string, locationId: string): Promise<void> {
+  const location = await oneRow<{ is_active: number }>(
+    db,
+    `SELECT is_active FROM locations WHERE id = ? AND company_id = ?`,
+    [locationId, companyId],
+  );
   if (!location) throw notFound("Local não encontrado.");
   if (location.is_active !== 1) throw badRequest("Este local esta inativo.");
 }
 
 async function assertItemsReference(
   db: D1Database,
+  companyId: string,
   items: { productId?: string | null; uomId?: string | null; description?: string | null }[],
 ): Promise<void> {
   const productIds = items.map((i) => i.productId ?? null);
@@ -4644,8 +4762,8 @@ async function assertItemsReference(
   if (products.length > 0) {
     const found = await allRows<{ id: string; is_active: number }>(
       db,
-      `SELECT id, is_active FROM products WHERE id IN (${products.map(() => "?").join(",")})`,
-      products,
+      `SELECT id, is_active FROM products WHERE company_id = ? AND id IN (${products.map(() => "?").join(",")})`,
+      [companyId, ...products],
     );
     if (found.length !== products.length) throw badRequest("Um dos produtos informados não existe.");
     const inactive = found.filter((p) => p.is_active !== 1);
@@ -4656,8 +4774,8 @@ async function assertItemsReference(
   if (uoms.length > 0) {
     const found = await allRows<{ id: string }>(
       db,
-      `SELECT id FROM uoms WHERE id IN (${uoms.map(() => "?").join(",")})`,
-      uoms,
+      `SELECT id FROM uoms WHERE company_id = ? AND id IN (${uoms.map(() => "?").join(",")})`,
+      [companyId, ...uoms],
     );
     if (found.length !== uoms.length) throw badRequest("Uma das unidades de medida informadas não existe.");
   }

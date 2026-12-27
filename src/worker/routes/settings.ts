@@ -7,6 +7,7 @@ import { currentUser, requireAuth, requirePermission } from "../auth";
 import { auditStatement, clientInfo } from "../audit";
 import { allRows, insertStatement, oneRow, updateStatement } from "../db";
 import { badRequest, conflict, notFound, parseBody } from "../errors";
+import { tenantId } from "../tenant";
 import { nowIso, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -164,7 +165,9 @@ router.get("/", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) => {
   const includeHidden = url10Flag(c.req.url, "includeHidden") && user.permissions.has(PERMISSIONS.SETTINGS_MANAGE);
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT key, value, description, updated_at, updated_by FROM settings ORDER BY key`,
+    `SELECT key, value, description, updated_at, updated_by FROM settings
+      WHERE company_id = ? ORDER BY key`,
+    [tenantId(c)],
   );
   const known = new Set(SETTINGS_CATALOG.map((item) => item.key));
 
@@ -205,6 +208,7 @@ const updateBody = z.object({
  */
 router.patch("/", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, updateBody);
   const ts = nowIso();
   const info = clientInfo(c);
@@ -217,7 +221,11 @@ router.patch("/", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
     if (!definition) throw badRequest(`Configuração desconhecida: ${key}.`);
     const value = normalizeSettingValue(definition, rawValue);
 
-    const existing = await oneRow<{ value: string }>(c.env.DB, `SELECT value FROM settings WHERE key = ?`, [key]);
+    const existing = await oneRow<{ value: string }>(
+      c.env.DB,
+      `SELECT value FROM settings WHERE company_id = ? AND key = ?`,
+      [companyId, key],
+    );
     // Auditoria é lida por mais gente que a tela de configurações: credencial
     // entra apenas como estado ("configurado/alterado/removido"), nunca o valor.
     const auditFrom = definition.secret
@@ -231,12 +239,16 @@ router.patch("/", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
     if (existing) {
       statements.push(
         c.env.DB
-          .prepare(`UPDATE settings SET value = ?, updated_at = ?, updated_by = ? WHERE key = ?`)
-          .bind(value, ts, user.id, key),
+          .prepare(
+            `UPDATE settings SET value = ?, updated_at = ?, updated_by = ?
+              WHERE company_id = ? AND key = ?`,
+          )
+          .bind(value, ts, user.id, companyId, key),
       );
     } else {
       statements.push(
         insertStatement(c.env.DB, "settings", {
+          company_id: companyId,
           key,
           value,
           description: definition.description,
@@ -349,9 +361,18 @@ function assertHttpsUrl(value: string): void {
   }
 }
 
-/** Le uma configuração com valor padrão. Usado por outros módulos. */
-export async function getSetting(db: D1Database, key: string, fallback: string): Promise<string> {
-  const row = await oneRow<{ value: string }>(db, `SELECT value FROM settings WHERE key = ?`, [key]);
+/** Le uma configuração da empresa com valor padrão. Usado por outros módulos. */
+export async function getSetting(
+  db: D1Database,
+  companyId: string,
+  key: string,
+  fallback: string,
+): Promise<string> {
+  const row = await oneRow<{ value: string }>(
+    db,
+    `SELECT value FROM settings WHERE company_id = ? AND key = ?`,
+    [companyId, key],
+  );
   return row?.value ?? fallback;
 }
 
@@ -386,7 +407,8 @@ router.get("/ticket-categories", requirePermission(PERMISSIONS.SETTINGS_VIEW), a
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, name, code, default_kind, description, sort_order, is_active, created_at, updated_at
-       FROM ticket_categories ORDER BY sort_order, name`,
+       FROM ticket_categories WHERE company_id = ? ORDER BY sort_order, name`,
+    [tenantId(c)],
   );
   return c.json({
     items: rows.map((row) => ({
@@ -405,8 +427,9 @@ router.get("/ticket-categories", requirePermission(PERMISSIONS.SETTINGS_VIEW), a
 
 router.post("/ticket-categories", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, categoryBody);
-  await assertCategoryNameFree(c.env.DB, body.name, null);
+  await assertCategoryNameFree(c.env.DB, companyId, body.name, null);
 
   const id = uuid();
   const ts = nowIso();
@@ -414,6 +437,7 @@ router.post("/ticket-categories", requirePermission(PERMISSIONS.SETTINGS_MANAGE)
   await c.env.DB.batch([
     insertStatement(c.env.DB, "ticket_categories", {
       id,
+      company_id: companyId,
       name: body.name,
       code: body.code ?? null,
       default_kind: body.defaultKind,
@@ -439,29 +463,36 @@ router.post("/ticket-categories", requirePermission(PERMISSIONS.SETTINGS_MANAGE)
 
 router.patch("/ticket-categories/:id", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, categoryPatchBody);
 
   const existing = await oneRow<{ id: string; name: string; is_active: number }>(
     c.env.DB,
-    `SELECT id, name, is_active FROM ticket_categories WHERE id = ?`,
-    [id],
+    `SELECT id, name, is_active FROM ticket_categories WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!existing) throw notFound("Categoria não encontrada.");
-  if (body.name) await assertCategoryNameFree(c.env.DB, body.name, id);
+  if (body.name) await assertCategoryNameFree(c.env.DB, companyId, body.name, id);
 
   const ts = nowIso();
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "ticket_categories", id, {
-      ...(body.name !== undefined ? { name: body.name } : {}),
-      ...(body.code !== undefined ? { code: body.code ?? null } : {}),
-      ...(body.defaultKind !== undefined ? { default_kind: body.defaultKind } : {}),
-      ...(body.description !== undefined ? { description: body.description ?? null } : {}),
-      ...(body.sortOrder !== undefined ? { sort_order: body.sortOrder } : {}),
-      ...(body.isActive !== undefined ? { is_active: body.isActive ? 1 : 0 } : {}),
-      updated_at: ts,
-    }),
+    updateStatement(
+      c.env.DB,
+      "ticket_categories",
+      id,
+      {
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.code !== undefined ? { code: body.code ?? null } : {}),
+        ...(body.defaultKind !== undefined ? { default_kind: body.defaultKind } : {}),
+        ...(body.description !== undefined ? { description: body.description ?? null } : {}),
+        ...(body.sortOrder !== undefined ? { sort_order: body.sortOrder } : {}),
+        ...(body.isActive !== undefined ? { is_active: body.isActive ? 1 : 0 } : {}),
+        updated_at: ts,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "settings",
@@ -477,11 +508,17 @@ router.patch("/ticket-categories/:id", requirePermission(PERMISSIONS.SETTINGS_MA
   return c.json({ ok: true });
 });
 
-async function assertCategoryNameFree(db: D1Database, name: string, ignoreId: string | null): Promise<void> {
+async function assertCategoryNameFree(
+  db: D1Database,
+  companyId: string,
+  name: string,
+  ignoreId: string | null,
+): Promise<void> {
   const row = await oneRow<{ id: string }>(
     db,
-    `SELECT id FROM ticket_categories WHERE lower(name) = lower(?) AND (? IS NULL OR id != ?)`,
-    [name, ignoreId, ignoreId],
+    `SELECT id FROM ticket_categories
+      WHERE company_id = ? AND lower(name) = lower(?) AND (? IS NULL OR id != ?)`,
+    [companyId, name, ignoreId, ignoreId],
   );
   if (row) throw conflict("Já existe uma categoria com este nome.");
 }

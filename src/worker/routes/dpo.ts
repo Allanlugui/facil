@@ -10,6 +10,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { requireAuth, requirePermission } from "../auth";
+import { clientInfo } from "../audit";
+import { tenantId } from "../tenant";
 import { badRequest, conflict, parseBody } from "../errors";
 import {
   createDpo,
@@ -52,12 +54,12 @@ const dpoUpdateSchema = z.object({
 /* -------------------------------------------------------------------------- */
 
 router.get("/", requirePermission("dpo.view"), async (c) => {
-  const dpos = await listDpo(c.env.DB);
+  const dpos = await listDpo(c.env.DB, tenantId(c));
   return c.json({ items: dpos, total: dpos.length });
 });
 
 router.get("/active", requirePermission("dpo.view"), async (c) => {
-  const active = await getActiveDpo(c.env.DB);
+  const active = await getActiveDpo(c.env.DB, tenantId(c));
   return c.json({ item: active });
 });
 
@@ -69,7 +71,7 @@ router.post("/", requirePermission("dpo.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, dpoCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   try {
     const created = await createDpo(c.env.DB, input, user.id, user.name, meta);
@@ -92,7 +94,7 @@ router.patch("/:id", requirePermission("dpo.manage"), async (c) => {
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador do encarregado é obrigatório.");
   const input = await parseBody(c, dpoUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateDpo(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: updated });
@@ -106,7 +108,7 @@ router.post("/:id/deactivate", requirePermission("dpo.manage"), async (c) => {
 
   const body = await c.req.json().catch(() => ({}));
   const reason = typeof body.reason === "string" ? body.reason : null;
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const deactivated = await deactivateDpo(c.env.DB, param, reason, user.id, user.name, meta);
   return c.json({ item: deactivated });

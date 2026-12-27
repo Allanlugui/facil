@@ -99,9 +99,9 @@ router.get("/", requireAuth, async (c) => {
     c.env.DB,
     `SELECT a.id, a.filename, a.display_name, a.mime_type, a.size_bytes, a.storage, a.uploaded_by, a.created_at, u.name AS uploaded_by_name
        FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
-      WHERE a.entity_type = ? AND a.entity_id = ? AND a.deleted_at IS NULL
+      WHERE a.company_id = ? AND a.entity_type = ? AND a.entity_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at DESC`,
-    [entityType, entityId],
+    [user.companyId, entityType, entityId],
   );
 
   return c.json({
@@ -136,8 +136,8 @@ router.get("/:id", async (c) => {
   }>(
     c.env.DB,
     `SELECT id, entity_type, entity_id, filename, mime_type, size_bytes, content, uploaded_by, created_at, deleted_at
-       FROM attachments WHERE id = ?`,
-    [id],
+       FROM attachments WHERE id = ? AND company_id = ?`,
+    [id, user.companyId],
   );
   if (!row || row.deleted_at) throw notFound("Anexo não encontrado.");
 
@@ -190,7 +190,7 @@ router.post("/", requireAuth, async (c) => {
 
   // O limite é lido antes de materializar o corpo: um Content-Length acima do
   // teto é recusado sem carregar o arquivo inteiro na memória do Worker.
-  const maxBytes = Number(await getSetting(c.env.DB, "attachments.max_bytes", "20971520"));
+  const maxBytes = Number(await getSetting(c.env.DB, user.companyId, "attachments.max_bytes", "20971520"));
   const declaredLength = Number(c.req.header("content-length") ?? 0);
   if (Number.isFinite(declaredLength) && declaredLength > maxBytes + 1_048_576) {
     throw new ApiError(413, "PAYLOAD_TOO_LARGE", "O arquivo enviado excede o limite configurado.");
@@ -257,8 +257,8 @@ router.post("/", requireAuth, async (c) => {
     const existing = await oneRow<{ id: string; filename: string; mime_type: string; size_bytes: number }>(
       c.env.DB,
       `SELECT id, filename, mime_type, size_bytes FROM attachments
-        WHERE request_key = ? AND deleted_at IS NULL`,
-      [requestKey],
+        WHERE company_id = ? AND request_key = ? AND entity_type = ? AND entity_id = ? AND deleted_at IS NULL`,
+      [user.companyId, requestKey, entityType, entityId],
     );
     if (existing) {
       return c.json(
@@ -281,10 +281,22 @@ router.post("/", requireAuth, async (c) => {
 
   const insert = c.env.DB
     .prepare(
-      `INSERT INTO attachments (id, entity_type, entity_id, filename, mime_type, size_bytes, content, uploaded_by, created_at, request_key)
-       VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO attachments (id, company_id, entity_type, entity_id, filename, mime_type, size_bytes, content, uploaded_by, created_at, request_key)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
     )
-    .bind(id, entityType, entityId, filename, mimeType, bytes.byteLength, bytes, user.id, ts, requestKey || null);
+    .bind(
+      id,
+      user.companyId,
+      entityType,
+      entityId,
+      filename,
+      mimeType,
+      bytes.byteLength,
+      bytes,
+      user.id,
+      ts,
+      requestKey || null,
+    );
 
   try {
     await c.env.DB.batch([
@@ -303,12 +315,12 @@ router.post("/", requireAuth, async (c) => {
     // Corrida entre dois envios com a mesma chave: o UNIQUE vence um deles;
     // devolve o anexo do vencedor como replay (mesmo padrão de stock.ts).
     const message = error instanceof Error ? error.message : String(error);
-    if (requestKey && /UNIQUE constraint failed: attachments\.request_key/.test(message)) {
+    if (requestKey && /UNIQUE constraint failed: attachments\..*request_key/.test(message)) {
       const existing = await oneRow<{ id: string; filename: string; mime_type: string; size_bytes: number }>(
         c.env.DB,
         `SELECT id, filename, mime_type, size_bytes FROM attachments
-          WHERE request_key = ? AND deleted_at IS NULL`,
-        [requestKey],
+          WHERE company_id = ? AND request_key = ? AND entity_type = ? AND entity_id = ? AND deleted_at IS NULL`,
+        [user.companyId, requestKey, entityType, entityId],
       );
       if (existing) {
         return c.json(
@@ -335,8 +347,9 @@ router.delete("/:id", async (c) => {
   const id = c.req.param("id");
   const row = await oneRow<{ id: string; entity_type: string; entity_id: string; uploaded_by: string | null; filename: string; deleted_at: string | null }>(
     c.env.DB,
-    `SELECT id, entity_type, entity_id, uploaded_by, filename, deleted_at FROM attachments WHERE id = ?`,
-    [id],
+    `SELECT id, entity_type, entity_id, uploaded_by, filename, deleted_at
+       FROM attachments WHERE id = ? AND company_id = ?`,
+    [id, user.companyId],
   );
   if (!row || row.deleted_at) throw notFound("Anexo não encontrado.");
 
@@ -351,7 +364,7 @@ router.delete("/:id", async (c) => {
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM attachments WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`DELETE FROM attachments WHERE id = ? AND company_id = ?`).bind(id, user.companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "attachments",
@@ -381,13 +394,14 @@ export async function assertEntityAccess(
     if (!row) throw notFound("O registro informado não existe.");
     assertLocationAllowed(user, row.location_id);
   };
+  const companyId = user.companyId;
 
   switch (entityType) {
     case "ticket": {
       const row = await oneRow<{ requester_id: string; assignee_id: string | null; location_id: string | null }>(
         db,
-        `SELECT requester_id, assignee_id, location_id FROM tickets WHERE id = ?`,
-        [entityId],
+        `SELECT requester_id, assignee_id, location_id FROM tickets WHERE id = ? AND company_id = ?`,
+        [entityId, companyId],
       );
       if (!row) throw notFound("Ticket não encontrado.");
       const seesAll = user.permissions.has(PERMISSIONS.TICKETS_VIEW_ALL);
@@ -399,9 +413,11 @@ export async function assertEntityAccess(
     }
     case "work_order":
       await location(
-        await oneRow<{ location_id: string | null }>(db, `SELECT location_id FROM work_orders WHERE id = ?`, [
-          entityId,
-        ]),
+        await oneRow<{ location_id: string | null }>(
+          db,
+          `SELECT location_id FROM work_orders WHERE id = ? AND company_id = ?`,
+          [entityId, companyId],
+        ),
       );
       return;
     case "work_order_checklist_item":
@@ -409,8 +425,9 @@ export async function assertEntityAccess(
         await oneRow<{ location_id: string | null }>(
           db,
           `SELECT w.location_id FROM work_order_checklist_items ci
-             JOIN work_orders w ON w.id = ci.work_order_id WHERE ci.id = ?`,
-          [entityId],
+             JOIN work_orders w ON w.id = ci.work_order_id
+            WHERE ci.id = ? AND w.company_id = ?`,
+          [entityId, companyId],
         ),
       );
       return;
@@ -418,8 +435,8 @@ export async function assertEntityAccess(
       await location(
         await oneRow<{ location_id: string | null }>(
           db,
-          `SELECT location_id FROM purchase_requests WHERE id = ?`,
-          [entityId],
+          `SELECT location_id FROM purchase_requests WHERE id = ? AND company_id = ?`,
+          [entityId, companyId],
         ),
       );
       return;
@@ -428,43 +445,56 @@ export async function assertEntityAccess(
         await oneRow<{ location_id: string | null }>(
           db,
           `SELECT r.location_id FROM purchase_receipts rc
-             LEFT JOIN purchase_requests r ON r.id = rc.request_id WHERE rc.id = ?`,
-          [entityId],
+             LEFT JOIN purchase_requests r ON r.id = rc.request_id
+            WHERE rc.id = ? AND rc.company_id = ?`,
+          [entityId, companyId],
         ),
       );
       return;
     case "inventory":
       await location(
-        await oneRow<{ location_id: string | null }>(db, `SELECT location_id FROM inventories WHERE id = ?`, [
-          entityId,
-        ]),
+        await oneRow<{ location_id: string | null }>(
+          db,
+          `SELECT location_id FROM inventories WHERE id = ? AND company_id = ?`,
+          [entityId, companyId],
+        ),
       );
       return;
     case "consumption_record":
       await location(
         await oneRow<{ location_id: string | null }>(
           db,
-          `SELECT location_id FROM consumption_records WHERE id = ?`,
-          [entityId],
+          `SELECT location_id FROM consumption_records WHERE id = ? AND company_id = ?`,
+          [entityId, companyId],
         ),
       );
       return;
     case "location": {
-      const row = await oneRow<{ id: string }>(db, `SELECT id FROM locations WHERE id = ?`, [entityId]);
+      const row = await oneRow<{ id: string }>(
+        db,
+        `SELECT id FROM locations WHERE id = ? AND company_id = ?`,
+        [entityId, companyId],
+      );
       if (!row) throw notFound("Local não encontrado.");
       assertLocationAllowed(user, entityId);
       return;
     }
     case "product": {
-      const row = await oneRow<{ id: string }>(db, `SELECT id FROM products WHERE id = ?`, [entityId]);
+      const row = await oneRow<{ id: string }>(
+        db,
+        `SELECT id FROM products WHERE id = ? AND company_id = ?`,
+        [entityId, companyId],
+      );
       if (!row) throw notFound("Produto não encontrado.");
       return;
     }
     case "asset": {
       await location(
-        await oneRow<{ location_id: string | null }>(db, `SELECT location_id FROM assets WHERE id = ?`, [
-          entityId,
-        ]),
+        await oneRow<{ location_id: string | null }>(
+          db,
+          `SELECT location_id FROM assets WHERE id = ? AND company_id = ?`,
+          [entityId, companyId],
+        ),
       );
       return;
     }

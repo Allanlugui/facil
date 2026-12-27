@@ -24,6 +24,7 @@ import {
   unauthorized,
 } from "../errors";
 import { readCaptchaConfig, isCaptchaRequired, verifyCaptchaToken } from "../captcha";
+import { DEFAULT_COMPANY_ID } from "../tenant";
 import { DEFAULT_PBKDF2_ITERATIONS, hashPassword, nowIso, uuid, verifyPassword } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -88,12 +89,16 @@ function toSessionUser(user: AuthUser): SessionUser {
 /* -------------------------------------------------------------------------- */
 
 router.get("/setup-status", async (c) => {
+  // Fluxo publico sem sessao: le a empresa padrao criada pela migration 0035.
   const row = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake'`,
-  ).first<{ total: number }>();
+    `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake' AND company_id = ?`,
+  )
+    .bind(DEFAULT_COMPANY_ID)
+    .first<{ total: number }>();
   const settings = await allRows<{ key: string; value: string }>(
     c.env.DB,
-    `SELECT key, value FROM settings WHERE key IN ('company.name','ui.theme')`,
+    `SELECT key, value FROM settings WHERE company_id = ? AND key IN ('company.name','ui.theme')`,
+    [DEFAULT_COMPANY_ID],
   );
   const values = new Map(settings.map((entry) => [String(entry.key), String(entry.value)]));
   const theme = values.get("ui.theme");
@@ -114,9 +119,12 @@ router.post("/setup", async (c) => {
   // `user_intake` é o solicitante técnico das integrações, não uma conta de
   // acesso. Ele pode existir antes da instalação inicial e não pode bloquear a
   // criação do primeiro administrador.
+  const companyId = DEFAULT_COMPANY_ID;
   const existing = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake'`,
-  ).first<{ total: number }>();
+    `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake' AND company_id = ?`,
+  )
+    .bind(companyId)
+    .first<{ total: number }>();
   if ((existing?.total ?? 0) > 0) {
     throw conflict("A instalação inicial já foi concluída.");
   }
@@ -127,40 +135,60 @@ router.post("/setup", async (c) => {
   const { hash, salt, iterations } = await hashPassword(body.password);
   const statements: D1PreparedStatement[] = [];
 
+  // Garante a empresa padrao mesmo que a linha tenha sido removida no ambiente.
+  statements.push(
+    c.env.DB.prepare(
+      `INSERT INTO companies (id, slug, legal_name, trade_name, status, plan, created_at, updated_at)
+       VALUES (?, 'corpservices', ?, ?, 'active', 'standard', ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         legal_name = excluded.legal_name,
+         trade_name = excluded.trade_name,
+         updated_at = excluded.updated_at`,
+    ).bind(companyId, body.companyName, body.companyName, ts, ts),
+  );
+
   let unitId: string | null = null;
   if (body.createStarterStructure) {
     unitId = uuid();
     statements.push(
       c.env.DB.prepare(
-        `INSERT INTO units (id, name, code, notes, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 1, ?, ?)`,
-      ).bind(unitId, `${body.companyName} - Matriz`, "MATRIZ", "Unidade criada na instalação inicial.", ts, ts),
+        `INSERT INTO units (id, company_id, name, code, notes, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 1, ?, ?)`,
+      ).bind(
+        unitId,
+        companyId,
+        `${body.companyName} - Matriz`,
+        "MATRIZ",
+        "Unidade criada na instalação inicial.",
+        ts,
+        ts,
+      ),
     );
   }
 
   statements.push(
     c.env.DB.prepare(
       `INSERT INTO users
-         (id, name, email, password_hash, password_salt, password_iterations, role_id, unit_id,
+         (id, company_id, name, email, password_hash, password_salt, password_iterations, role_id, unit_id,
           is_active, must_change_password, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'role_admin', ?, 1, 0, ?, ?)`,
-    ).bind(userId, body.name, body.email, hash, salt, iterations, unitId, ts, ts),
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'role_admin', ?, 1, 0, ?, ?)`,
+    ).bind(userId, companyId, body.name, body.email, hash, salt, iterations, unitId, ts, ts),
   );
 
   statements.push(
     c.env.DB.prepare(
-      `INSERT INTO settings (key, value, description, updated_at) VALUES ('company.name', ?, ?, ?)
+      `INSERT INTO settings (company_id, key, value, description, updated_at) VALUES (?, 'company.name', ?, ?, ?)
        ON CONFLICT(company_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    ).bind(body.companyName, "Nome exibido no topo da aplicação", ts),
+    ).bind(companyId, body.companyName, "Nome exibido no topo da aplicação", ts),
   );
 
   await c.env.DB.batch(statements);
 
   if (unitId) {
-    await createStarterLocations(c.env.DB, unitId, ts);
+    await createStarterLocations(c.env.DB, companyId, unitId, ts);
   }
 
-  const info = clientInfo(c);
+  const info = { ...clientInfo(c), companyId };
   await recordAudit(c.env.DB, {
     actor: { id: userId, name: body.name },
     module: "auth",
@@ -182,14 +210,19 @@ router.post("/setup", async (c) => {
  * Estrutura inicial mínima: uma unidade e um almoxarifado central.
  * O usuário pode renomear ou remover em Estrutura. Nenhum outro dado é criado.
  */
-async function createStarterLocations(db: D1Database, unitId: string, ts: string): Promise<void> {
+async function createStarterLocations(
+  db: D1Database,
+  companyId: string,
+  unitId: string,
+  ts: string,
+): Promise<void> {
   const warehouseId = uuid();
   await db
     .prepare(
-      `INSERT INTO locations (id, unit_id, parent_id, type_id, name, code, path, notes, is_active, created_at, updated_at)
-       VALUES (?, ?, NULL, 'lt_almoxarifado', 'Almoxarifado Central', 'ALM-01', ?, 'Local de estoque criado na instalação inicial.', 1, ?, ?)`,
+      `INSERT INTO locations (id, company_id, unit_id, parent_id, type_id, name, code, path, notes, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, NULL, 'lt_almoxarifado', 'Almoxarifado Central', 'ALM-01', ?, 'Local de estoque criado na instalação inicial.', 1, ?, ?)`,
     )
-    .bind(warehouseId, unitId, "Almoxarifado Central", ts, ts)
+    .bind(warehouseId, companyId, unitId, "Almoxarifado Central", ts, ts)
     .run();
 }
 
@@ -262,10 +295,13 @@ async function loadUserForResponse(db: D1Database, userId: string): Promise<Sess
  */
 async function loadAppSettings(
   db: D1Database,
+  companyId: string,
 ): Promise<{ companyName: string | null; timezone: string; theme: string }> {
   const rows = await allRows<{ key: string; value: string }>(
     db,
-    `SELECT key, value FROM settings WHERE key IN ('company.name','company.timezone','ui.theme')`,
+    `SELECT key, value FROM settings
+      WHERE company_id = ? AND key IN ('company.name','company.timezone','ui.theme')`,
+    [companyId],
   );
   const values = new Map(rows.map((r) => [String(r.key), String(r.value)]));
   const theme = values.get("ui.theme");
@@ -278,13 +314,34 @@ async function loadAppSettings(
 
 router.post("/login", async (c) => {
   const body = await parseBody(c, loginSchema);
-  const info = clientInfo(c);
+  const infoBase = clientInfo(c);
+
+  // E-mail e unico global (F2): a empresa e resolvida pela conta, nunca pelo
+  // cliente. Conta inexistente cai na empresa padrao para captcha/rate-limit.
+  const user = await c.env.DB.prepare(
+    `SELECT id, name, company_id, password_hash, password_salt, password_iterations, is_active
+       FROM users WHERE email = ?`,
+  )
+    .bind(body.email)
+    .first<{
+      id: string;
+      name: string;
+      company_id: string | null;
+      password_hash: string | null;
+      password_salt: string | null;
+      password_iterations: number | null;
+      is_active: number;
+    }>();
+  const companyId = user?.company_id ?? DEFAULT_COMPANY_ID;
+  const info = { ...infoBase, companyId };
 
   // Captcha (camada final, D-15): quando habilitado, exige token valido antes
-  // de qualquer tentativa de autenticacao.
+  // de qualquer tentativa de autenticacao (configuracao da empresa da conta).
   const captchaRows = await allRows<{ key: string; value: string }>(
     c.env.DB,
-    `SELECT key, value FROM settings WHERE key IN ('captcha.enabled','captcha.site_key','captcha.secret_key')`,
+    `SELECT key, value FROM settings
+      WHERE company_id = ? AND key IN ('captcha.enabled','captcha.site_key','captcha.secret_key')`,
+    [companyId],
   );
   const captchaConfig = readCaptchaConfig(
     Object.fromEntries(captchaRows.map((row) => [String(row.key), String(row.value)])),
@@ -309,9 +366,10 @@ router.post("/login", async (c) => {
   const windowStart = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000).toISOString();
   const failures = await c.env.DB.prepare(
     `SELECT COUNT(*) AS total FROM audit_log
-      WHERE module = 'auth' AND action = 'login_failed' AND entity_id = ? AND created_at > ?`,
+      WHERE company_id = ? AND module = 'auth' AND action = 'login_failed'
+        AND entity_id = ? AND created_at > ?`,
   )
-    .bind(body.email, windowStart)
+    .bind(companyId, body.email, windowStart)
     .first<{ total: number }>();
 
   if ((failures?.total ?? 0) >= LOGIN_MAX_FAILURES) {
@@ -331,20 +389,6 @@ router.post("/login", async (c) => {
       `Muitas tentativas inválidas. Tente novamente em ${LOGIN_WINDOW_MINUTES} minutos.`,
     );
   }
-
-  const user = await c.env.DB.prepare(
-    `SELECT id, name, password_hash, password_salt, password_iterations, is_active
-       FROM users WHERE email = ?`,
-  )
-    .bind(body.email)
-    .first<{
-      id: string;
-      name: string;
-      password_hash: string | null;
-      password_salt: string | null;
-      password_iterations: number | null;
-      is_active: number;
-    }>();
 
   const invalid = () => unauthorized("E-mail ou senha inválidos.");
 
@@ -411,7 +455,7 @@ router.post("/login", async (c) => {
   });
 
   const sessionUser = await loadUserForResponse(c.env.DB, user.id);
-  const app = await loadAppSettings(c.env.DB);
+  const app = await loadAppSettings(c.env.DB, companyId);
   // Mobile: o token vai também no corpo — é a MESMA sessão do cookie, só
   // muda o transporte (header Authorization: Bearer no app).
   return c.json(body.mobile ? { token, user: sessionUser, app } : { user: sessionUser, app });
@@ -440,7 +484,7 @@ router.post("/logout", async (c) => {
 router.get("/me", async (c) => {
   const user = c.get("user");
   if (!user) throw unauthorized();
-  return c.json({ user: toSessionUser(user), app: await loadAppSettings(c.env.DB) });
+  return c.json({ user: toSessionUser(user), app: await loadAppSettings(c.env.DB, user.companyId) });
 });
 
 const preferencesSchema = z.object({
@@ -462,8 +506,8 @@ router.patch("/preferences", async (c) => {
   const body = await parseBody(c, preferencesSchema);
   const ts = nowIso();
 
-  await c.env.DB.prepare(`UPDATE users SET theme = ?, updated_at = ? WHERE id = ?`)
-    .bind(body.theme, ts, user.id)
+  await c.env.DB.prepare(`UPDATE users SET theme = ?, updated_at = ? WHERE id = ? AND company_id = ?`)
+    .bind(body.theme, ts, user.id, user.companyId)
     .run();
 
   await recordAudit(c.env.DB, {
@@ -489,8 +533,10 @@ router.post("/change-password", async (c) => {
   }
   assertPasswordNotFromEmail(body.newPassword, user.email);
 
-  const row = await c.env.DB.prepare(`SELECT password_hash, password_salt, password_iterations FROM users WHERE id = ?`)
-    .bind(user.id)
+  const row = await c.env.DB.prepare(
+    `SELECT password_hash, password_salt, password_iterations FROM users WHERE id = ? AND company_id = ?`,
+  )
+    .bind(user.id, user.companyId)
     .first<{ password_hash: string | null; password_salt: string | null; password_iterations: number | null }>();
   if (!row?.password_hash || !row.password_salt) throw unauthorized();
 
@@ -505,9 +551,9 @@ router.post("/change-password", async (c) => {
   const ts = nowIso();
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?,
-            must_change_password = 0, updated_at = ? WHERE id = ?`,
+            must_change_password = 0, updated_at = ? WHERE id = ? AND company_id = ?`,
   )
-    .bind(hashed.hash, hashed.salt, hashed.iterations, ts, user.id)
+    .bind(hashed.hash, hashed.salt, hashed.iterations, ts, user.id, user.companyId)
     .run();
 
   // Troca de senha inválida as demais sessões por seguranca.

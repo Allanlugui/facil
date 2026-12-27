@@ -5,6 +5,7 @@ import type { AppEnv } from "../types";
 import { currentUser, requireAuth, requirePermission } from "../auth";
 import { allRows, oneRow } from "../db";
 import { badRequest, forbidden } from "../errors";
+import { tenantId } from "../tenant";
 import { normalizeRangeBound } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -93,10 +94,11 @@ export type LowStockScope = "per_location" | "global";
  *  - `global`: o alerta compara a SOMA de todos os locais com o mínimo, que e
  *    o critério correto para itens rateados entre depósitos.
  */
-export async function lowStockScope(db: D1Database): Promise<LowStockScope> {
+export async function lowStockScope(db: D1Database, companyId: string): Promise<LowStockScope> {
   const row = await oneRow<{ value: string }>(
     db,
-    `SELECT value FROM settings WHERE key = 'stock.low_stock_scope'`,
+    `SELECT value FROM settings WHERE company_id = ? AND key = 'stock.low_stock_scope'`,
+    [companyId],
   );
   return row?.value === "global" ? "global" : "per_location";
 }
@@ -105,7 +107,7 @@ export async function lowStockScope(db: D1Database): Promise<LowStockScope> {
 function lowStockCondition(scope: LowStockScope): string {
   return scope === "global"
     ? `p.min_qty_milli > 0 AND (SELECT COALESCE(SUM(s2.qty_milli), 0) FROM stock s2
-         WHERE s2.product_id = p.id) <= p.min_qty_milli`
+         WHERE s2.product_id = p.id AND s2.company_id = p.company_id) <= p.min_qty_milli`
     : `p.min_qty_milli > 0 AND stock.qty_milli <= p.min_qty_milli`;
 }
 
@@ -119,21 +121,22 @@ const STOCK_POSITION_SQL = `
          l.id AS location_id, l.name AS location_name, l.path AS location_path,
          stock.qty_milli, stock.updated_at,
          (SELECT COALESCE(SUM(s2.qty_milli), 0) FROM stock s2
-           WHERE s2.product_id = p.id) AS total_qty_milli,
+           WHERE s2.product_id = p.id AND s2.company_id = p.company_id) AS total_qty_milli,
          (SELECT m.unit_cost_cents FROM movements m
-           WHERE m.product_id = p.id AND m.unit_cost_cents IS NOT NULL
+           WHERE m.product_id = p.id AND m.company_id = p.company_id AND m.unit_cost_cents IS NOT NULL
            ORDER BY m.occurred_at DESC LIMIT 1) AS last_cost_cents
     FROM stock
-    JOIN products p ON p.id = stock.product_id
-    JOIN locations l ON l.id = stock.location_id
-    LEFT JOIN uoms u ON u.id = p.uom_id
-    LEFT JOIN product_categories c ON c.id = p.category_id`;
+    JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
+    JOIN locations l ON l.id = stock.location_id AND l.company_id = stock.company_id
+    LEFT JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+    LEFT JOIN product_categories c ON c.id = p.category_id AND c.company_id = p.company_id`;
 
 router.get("/stock", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
-  const params: (string | number)[] = [];
-  const clauses: string[] = [];
+  const params: (string | number)[] = [companyId];
+  const clauses: string[] = ["stock.company_id = ?"];
 
   const locationId = url.searchParams.get("locationId")?.trim();
   assertLocationAllowed(locationId, user.locationScope);
@@ -158,7 +161,7 @@ router.get("/stock", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   }
 
   const onlyLow = url.searchParams.get("onlyLow") === "true";
-  const scope = await lowStockScope(c.env.DB);
+  const scope = await lowStockScope(c.env.DB, companyId);
   if (onlyLow) clauses.push(lowStockCondition(scope));
 
   const includeZero = url.searchParams.get("includeZero") !== "false";
@@ -178,7 +181,7 @@ router.get("/stock", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
     c.env.DB,
     `SELECT COUNT(*) AS lines, COALESCE(SUM(stock.qty_milli), 0) AS qty_milli
        FROM stock
-       JOIN products p ON p.id = stock.product_id
+       JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
       ${where}`,
     params,
   );
@@ -217,9 +220,10 @@ router.get("/stock", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
 
 router.get("/low-stock", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
-  const params: (string | number)[] = [];
-  const clause = scopeClause("stock.location_id", user.locationScope, params);
-  const scope = await lowStockScope(c.env.DB);
+  const companyId = tenantId(c);
+  const params: (string | number)[] = [companyId];
+  const clause = `stock.company_id = ? AND ${scopeClause("stock.location_id", user.locationScope, params)}`;
+  const scope = await lowStockScope(c.env.DB, companyId);
 
   // Escopo por local: uma linha por local abaixo do mínimo.
   // Escopo global: uma linha por PRODUTO, somando todos os locais.
@@ -293,9 +297,9 @@ interface MovementFilter {
   params: (string | number)[];
 }
 
-function buildMovementFilter(url: URL, scope: string[]): MovementFilter {
-  const params: (string | number)[] = [];
-  const clauses: string[] = [];
+function buildMovementFilter(url: URL, companyId: string, scope: string[]): MovementFilter {
+  const params: (string | number)[] = [companyId];
+  const clauses: string[] = ["m.company_id = ?"];
   const range = parseRange(url);
 
   clauses.push("m.occurred_at >= ?");
@@ -348,8 +352,9 @@ function buildMovementFilter(url: URL, scope: string[]): MovementFilter {
 
 router.get("/movements", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
-  const { clauses, params } = buildMovementFilter(url, user.locationScope);
+  const { clauses, params } = buildMovementFilter(url, companyId, user.locationScope);
   const where = `WHERE ${clauses.join(" AND ")}`;
 
   const rows = await allRows<Record<string, unknown>>(
@@ -361,11 +366,11 @@ router.get("/movements", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
             tl.name AS to_location_name, tl.path AS to_location_path,
             us.name AS user_name
        FROM movements m
-       JOIN products p ON p.id = m.product_id
+       JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
        LEFT JOIN uoms u2 ON u2.id = p.uom_id
-       LEFT JOIN locations fl ON fl.id = m.from_location_id
-       LEFT JOIN locations tl ON tl.id = m.to_location_id
-       JOIN users us ON us.id = m.user_id
+       LEFT JOIN locations fl ON fl.id = m.from_location_id AND fl.company_id = m.company_id
+       LEFT JOIN locations tl ON tl.id = m.to_location_id AND tl.company_id = m.company_id
+       JOIN users us ON us.id = m.user_id AND us.company_id = m.company_id
        ${where}
       ORDER BY m.occurred_at DESC, m.id DESC
       LIMIT 2000`,
@@ -376,7 +381,7 @@ router.get("/movements", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
     c.env.DB,
     `SELECT m.type, COUNT(*) AS count, COALESCE(SUM(m.qty_milli), 0) AS qty_milli
        FROM movements m
-       JOIN products p ON p.id = m.product_id
+       JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
        ${where}
       GROUP BY m.type
       ORDER BY m.type`,
@@ -385,7 +390,8 @@ router.get("/movements", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
 
   const totals = await oneRow<{ count: number }>(
     c.env.DB,
-    `SELECT COUNT(*) AS count FROM movements m JOIN products p ON p.id = m.product_id ${where}`,
+    `SELECT COUNT(*) AS count FROM movements m
+       JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id ${where}`,
     params,
   );
 
@@ -432,12 +438,13 @@ router.get("/movements", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
  */
 router.get("/consumption", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const range = parseConsumptionRange(url);
   const groupBy = (url.searchParams.get("groupBy") ?? "product").trim();
 
-  const params: (string | number)[] = [range.from.slice(0, 10), range.to.slice(0, 10)];
-  const clauses = ["cr.status = 'registered'", "cr.period_end >= ?", "cr.period_start <= ?"];
+  const params: (string | number)[] = [companyId, range.from.slice(0, 10), range.to.slice(0, 10)];
+  const clauses = ["cr.company_id = ?", "cr.status = 'registered'", "cr.period_end >= ?", "cr.period_start <= ?"];
 
   const locationId = url.searchParams.get("locationId")?.trim();
   assertLocationAllowed(locationId, user.locationScope);
@@ -458,9 +465,21 @@ router.get("/consumption", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c
   const where = `WHERE ${clauses.join(" AND ")}`;
 
   const groupExpressions: Record<string, { key: string; label: string; join: string }> = {
-    product: { key: "p.id", label: "p.name", join: "JOIN products p ON p.id = ci.product_id" },
-    location: { key: "l.id", label: "l.name", join: "LEFT JOIN locations l ON l.id = cr.location_id" },
-    user: { key: "us.id", label: "us.name", join: "JOIN users us ON us.id = cr.created_by" },
+    product: {
+      key: "p.id",
+      label: "p.name",
+      join: "JOIN products p ON p.id = ci.product_id AND p.company_id = cr.company_id",
+    },
+    location: {
+      key: "l.id",
+      label: "l.name",
+      join: "LEFT JOIN locations l ON l.id = cr.location_id AND l.company_id = cr.company_id",
+    },
+    user: {
+      key: "us.id",
+      label: "us.name",
+      join: "JOIN users us ON us.id = cr.created_by AND us.company_id = cr.company_id",
+    },
     // Consumo e lançado por período (semanal, mensal...): o agrupamento por
     // tempo usa o FIM do período, que e a data em que o consumo foi fechado.
     day: { key: "substr(cr.period_end, 1, 10)", label: "substr(cr.period_end, 1, 10)", join: "" },
@@ -544,10 +563,11 @@ router.get("/consumption", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c
 
 router.get("/tickets", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const range = parseRange(url);
-  const params: (string | number)[] = [range.from, range.to];
-  const clauses = ["t.created_at >= ?", "t.created_at <= ?"];
+  const params: (string | number)[] = [companyId, range.from, range.to];
+  const clauses = ["t.company_id = ?", "t.created_at >= ?", "t.created_at <= ?"];
 
   const locationId = url.searchParams.get("locationId")?.trim();
   assertLocationAllowed(locationId, user.locationScope);
@@ -571,7 +591,7 @@ router.get("/tickets", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) =>
     `SELECT COALESCE(tc.name, 'Sem categoria') AS category_name, COUNT(*) AS count,
             SUM(CASE WHEN t.status = 'resolved' THEN 1 ELSE 0 END) AS resolved_count
        FROM tickets t
-       LEFT JOIN ticket_categories tc ON tc.id = t.category_id
+       LEFT JOIN ticket_categories tc ON tc.id = t.category_id AND tc.company_id = t.company_id
        ${where}
       GROUP BY category_name ORDER BY count DESC`,
     params,
@@ -593,7 +613,7 @@ router.get("/tickets", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) =>
   const byLocation = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT COALESCE(l.name, 'Sem local') AS location_name, COUNT(*) AS count
-       FROM tickets t LEFT JOIN locations l ON l.id = t.location_id
+       FROM tickets t LEFT JOIN locations l ON l.id = t.location_id AND l.company_id = t.company_id
        ${where}
       GROUP BY location_name ORDER BY count DESC LIMIT 50`,
     params,
@@ -621,10 +641,11 @@ router.get("/tickets", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) =>
 
 router.get("/workorders", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const range = parseRange(url);
-  const params: (string | number)[] = [range.from, range.to];
-  const clauses = ["w.created_at >= ?", "w.created_at <= ?"];
+  const params: (string | number)[] = [companyId, range.from, range.to];
+  const clauses = ["w.company_id = ?", "w.created_at >= ?", "w.created_at <= ?"];
   const locationId = url.searchParams.get("locationId")?.trim();
   assertLocationAllowed(locationId, user.locationScope);
   if (locationId) {
@@ -646,7 +667,7 @@ router.get("/workorders", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c)
     `SELECT COALESCE(u.name, 'Sem responsável') AS assignee_name,
             COUNT(*) AS count,
             SUM(CASE WHEN w.status = 'done' THEN 1 ELSE 0 END) AS done_count
-       FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id
+       FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id AND u.company_id = w.company_id
        ${where}
       GROUP BY assignee_name ORDER BY count DESC LIMIT 50`,
     params,
@@ -656,7 +677,8 @@ router.get("/workorders", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c)
     `SELECT AVG(CASE WHEN w.finished_at IS NOT NULL
                      THEN (julianday(w.finished_at) - julianday(w.created_at)) * 24 END) AS avg_hours,
             (SELECT COALESCE(SUM(m.qty_milli), 0) FROM movements m
-              WHERE m.ref_type = 'work_order' AND m.type = 'maintenance_use') AS materials_milli
+              WHERE m.ref_type = 'work_order' AND m.type = 'maintenance_use'
+                AND m.company_id = w.company_id) AS materials_milli
        FROM work_orders w ${where}`,
     params,
   );
@@ -684,10 +706,11 @@ router.get("/workorders", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c)
 
 router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const range = parseRange(url);
-  const params: (string | number)[] = [range.from, range.to];
-  const clauses = ["r.created_at >= ?", "r.created_at <= ?"];
+  const params: (string | number)[] = [companyId, range.from, range.to];
+  const clauses = ["r.company_id = ?", "r.created_at >= ?", "r.created_at <= ?"];
   if (user.locationScope.length > 0) {
     clauses.push(`(r.location_id IS NULL OR r.location_id IN (${user.locationScope.map(() => "?").join(",")}))`);
     params.push(...user.locationScope);
@@ -718,8 +741,8 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
        FROM purchase_receipts rc
        JOIN purchase_receipt_items ri ON ri.receipt_id = rc.id
        LEFT JOIN movements m ON m.id = ri.movement_id
-      WHERE rc.status = 'confirmed' AND rc.received_at >= ? AND rc.received_at <= ?`,
-    [range.from, range.to],
+      WHERE rc.company_id = ? AND rc.status = 'confirmed' AND rc.received_at >= ? AND rc.received_at <= ?`,
+    [companyId, range.from, range.to],
   );
   const bySupplier = await allRows<Record<string, unknown>>(
     c.env.DB,
@@ -728,10 +751,10 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
             COALESCE(SUM(ri.qty_milli), 0) AS qty_milli
        FROM purchase_receipts rc
        JOIN purchase_receipt_items ri ON ri.receipt_id = rc.id
-       LEFT JOIN suppliers s ON s.id = rc.supplier_id
-      WHERE rc.status = 'confirmed' AND rc.received_at >= ? AND rc.received_at <= ?
+       LEFT JOIN suppliers s ON s.id = rc.supplier_id AND s.company_id = rc.company_id
+      WHERE rc.company_id = ? AND rc.status = 'confirmed' AND rc.received_at >= ? AND rc.received_at <= ?
       GROUP BY supplier_name ORDER BY qty_milli DESC LIMIT 50`,
-    [range.from, range.to],
+    [companyId, range.from, range.to],
   );
   // F-04: o ciclo de cotação (F-02) passa a fazer parte do relatório -- quantas
   // propostas foram registradas, aprovadas e recusadas no período.
@@ -739,7 +762,7 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
     c.env.DB,
     `SELECT q.status, COUNT(*) AS count
        FROM purchase_quotes q
-       JOIN purchase_requests r ON r.id = q.request_id
+       JOIN purchase_requests r ON r.id = q.request_id AND r.company_id = q.company_id
        ${where}
       GROUP BY q.status`,
     params,
@@ -758,7 +781,7 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
             ), 0) AS value_cents
        FROM purchase_request_items i
        JOIN purchase_requests r ON r.id = i.request_id
-       LEFT JOIN suppliers s ON s.id = i.supplier_id
+       LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.company_id = r.company_id
        ${where} AND i.supplier_id IS NOT NULL
       GROUP BY supplier_name
       ORDER BY value_cents DESC, supplier_name
@@ -786,9 +809,9 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
             (SELECT COUNT(*) FROM purchase_request_items i
                WHERE i.request_id = r.id AND i.purchase_mode = 'quote'
                  AND i.status NOT IN ('rejected','cancelled')) AS quote_item_count,
-            (SELECT COUNT(*) FROM purchase_quotes q WHERE q.request_id = r.id) AS quote_count,
+            (SELECT COUNT(*) FROM purchase_quotes q WHERE q.request_id = r.id AND q.company_id = r.company_id) AS quote_count,
             (SELECT GROUP_CONCAT(DISTINCT s.name) FROM purchase_request_items i
-               JOIN suppliers s ON s.id = i.supplier_id
+               JOIN suppliers s ON s.id = i.supplier_id AND s.company_id = r.company_id
               WHERE i.request_id = r.id) AS supplier_names,
             (SELECT COALESCE(SUM(
                  COALESCE(i.qty_ordered_milli, i.qty_approved_milli, i.qty_milli)
@@ -800,9 +823,9 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
             (SELECT COALESCE(SUM(i.qty_received_milli), 0) FROM purchase_request_items i
               WHERE i.request_id = r.id) AS received_qty_milli,
             (SELECT COUNT(*) FROM purchase_receipts rc
-              WHERE rc.request_id = r.id AND rc.status = 'confirmed') AS receipt_count
+              WHERE rc.request_id = r.id AND rc.company_id = r.company_id AND rc.status = 'confirmed') AS receipt_count
        FROM purchase_requests r
-       JOIN users rq ON rq.id = r.requester_id
+       JOIN users rq ON rq.id = r.requester_id AND rq.company_id = r.company_id
       WHERE ${requestClauses.join(" AND ")}
       ORDER BY r.created_at DESC, r.code DESC
       LIMIT 100`,
@@ -813,8 +836,8 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
     c.env.DB,
     `SELECT COUNT(*) AS count FROM purchase_receipt_items ri
        JOIN purchase_receipts rc ON rc.id = ri.receipt_id
-      WHERE ri.has_discrepancy = 1 AND rc.received_at >= ? AND rc.received_at <= ?`,
-    [range.from, range.to],
+      WHERE ri.has_discrepancy = 1 AND rc.company_id = ? AND rc.received_at >= ? AND rc.received_at <= ?`,
+    [companyId, range.from, range.to],
   );
 
   const expected = Number(pendingQty?.expected_milli ?? 0);
@@ -874,9 +897,10 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
 
 router.get("/inventory-variances", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
-  const params: (string | number)[] = [];
-  const clauses: string[] = [];
+  const params: (string | number)[] = [companyId];
+  const clauses: string[] = ["inv.company_id = ?"];
 
   const inventoryId = url.searchParams.get("inventoryId")?.trim();
   if (inventoryId) {
@@ -902,8 +926,8 @@ router.get("/inventory-variances", requirePermission(PERMISSIONS.REPORTS_VIEW), 
             p.name AS product_name, p.sku, u.code AS uom_code
        FROM inventory_items ii
        JOIN inventories inv ON inv.id = ii.inventory_id
-       JOIN products p ON p.id = ii.product_id
-       LEFT JOIN locations l ON l.id = inv.location_id
+       JOIN products p ON p.id = ii.product_id AND p.company_id = inv.company_id
+       LEFT JOIN locations l ON l.id = inv.location_id AND l.company_id = inv.company_id
        LEFT JOIN uoms u ON u.id = p.uom_id
        ${where}
       ORDER BY ABS(ii.difference_milli) DESC, inv.closed_at DESC
@@ -955,10 +979,11 @@ router.get("/inventory-variances", requirePermission(PERMISSIONS.REPORTS_VIEW), 
 
 router.get("/consumption-by-location", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const range = parseConsumptionRange(url);
-  const params: (string | number)[] = [range.from.slice(0, 10), range.to.slice(0, 10)];
-  const clauses = ["cr.status = 'registered'", "cr.period_end >= ?", "cr.period_start <= ?"];
+  const params: (string | number)[] = [companyId, range.from.slice(0, 10), range.to.slice(0, 10)];
+  const clauses = ["cr.company_id = ?", "cr.status = 'registered'", "cr.period_end >= ?", "cr.period_start <= ?"];
   if (user.locationScope.length > 0) {
     clauses.push(`cr.location_id IN (${user.locationScope.map(() => "?").join(",")})`);
     params.push(...user.locationScope);
@@ -974,8 +999,8 @@ router.get("/consumption-by-location", requirePermission(PERMISSIONS.REPORTS_VIE
             (SELECT COUNT(*) FROM consumption_items ci
               WHERE ci.consumption_id = cr.id AND ci.movement_id IS NOT NULL) AS deducted_item_count
        FROM consumption_records cr
-       LEFT JOIN locations l ON l.id = cr.location_id
-       JOIN users u ON u.id = cr.created_by
+       LEFT JOIN locations l ON l.id = cr.location_id AND l.company_id = cr.company_id
+       JOIN users u ON u.id = cr.created_by AND u.company_id = cr.company_id
       WHERE ${clauses.join(" AND ")}
       ORDER BY cr.period_end DESC, cr.created_at DESC LIMIT 500`,
     params,
@@ -1024,13 +1049,14 @@ function toCsv(headers: string[], rows: (string | number | null | undefined)[][]
  */
 router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const report = (url.searchParams.get("report") ?? "").trim();
 
   const RESPONSES: Record<string, () => Promise<{ filename: string; csv: string }>> = {
     "stock-position": async () => {
-      const params: (string | number)[] = [];
-      const clauses = [scopeClause("stock.location_id", user.locationScope, params)];
+      const params: (string | number)[] = [companyId];
+      const clauses = ["stock.company_id = ?", scopeClause("stock.location_id", user.locationScope, params)];
       const locationId = url.searchParams.get("locationId")?.trim();
   assertLocationAllowed(locationId, user.locationScope);
       if (locationId) {
@@ -1038,7 +1064,7 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
         clauses.push("stock.location_id = ?");
       }
       if (url.searchParams.get("onlyLow") === "true") {
-        clauses.push(lowStockCondition(await lowStockScope(c.env.DB)));
+        clauses.push(lowStockCondition(await lowStockScope(c.env.DB, companyId)));
       }
       const rows = await allRows<Record<string, unknown>>(
         c.env.DB,
@@ -1065,18 +1091,18 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
       };
     },
     movements: async () => {
-      const { clauses, params } = buildMovementFilter(url, user.locationScope);
+      const { clauses, params } = buildMovementFilter(url, companyId, user.locationScope);
       const rows = await allRows<Record<string, unknown>>(
         c.env.DB,
         `SELECT m.occurred_at, m.type, p.name AS product_name, p.sku, u2.code AS uom_code,
                 m.qty_milli, fl.path AS from_path, tl.path AS to_path, m.reason, m.counterparty,
                 us.name AS user_name, m.ref_type, m.ref_id
            FROM movements m
-           JOIN products p ON p.id = m.product_id
+           JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
            LEFT JOIN uoms u2 ON u2.id = p.uom_id
-           LEFT JOIN locations fl ON fl.id = m.from_location_id
-           LEFT JOIN locations tl ON tl.id = m.to_location_id
-           JOIN users us ON us.id = m.user_id
+           LEFT JOIN locations fl ON fl.id = m.from_location_id AND fl.company_id = m.company_id
+           LEFT JOIN locations tl ON tl.id = m.to_location_id AND tl.company_id = m.company_id
+           JOIN users us ON us.id = m.user_id AND us.company_id = m.company_id
           WHERE ${clauses.join(" AND ")}
           ORDER BY m.occurred_at DESC LIMIT 20000`,
         params,
@@ -1105,8 +1131,8 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
     },
     consumption: async () => {
       const range = parseConsumptionRange(url);
-      const params: (string | number)[] = [range.from.slice(0, 10), range.to.slice(0, 10)];
-      const clauses = ["cr.status = 'registered'", "cr.period_end >= ?", "cr.period_start <= ?"];
+      const params: (string | number)[] = [companyId, range.from.slice(0, 10), range.to.slice(0, 10)];
+      const clauses = ["cr.company_id = ?", "cr.status = 'registered'", "cr.period_end >= ?", "cr.period_start <= ?"];
       if (user.locationScope.length > 0) {
         clauses.push(`cr.location_id IN (${user.locationScope.map(() => "?").join(",")})`);
         params.push(...user.locationScope);
@@ -1119,10 +1145,10 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
                 us.name AS user_name, cr.notes
            FROM consumption_records cr
            JOIN consumption_items ci ON ci.consumption_id = cr.id
-           LEFT JOIN products p ON p.id = ci.product_id
+           LEFT JOIN products p ON p.id = ci.product_id AND p.company_id = cr.company_id
            LEFT JOIN uoms u2 ON u2.id = p.uom_id
-           LEFT JOIN locations l ON l.id = cr.location_id
-           JOIN users us ON us.id = cr.created_by
+           LEFT JOIN locations l ON l.id = cr.location_id AND l.company_id = cr.company_id
+           JOIN users us ON us.id = cr.created_by AND us.company_id = cr.company_id
           WHERE ${clauses.join(" AND ")}
           ORDER BY cr.period_end DESC, cr.created_at DESC LIMIT 20000`,
         params,
@@ -1150,8 +1176,8 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
     },
     tickets: async () => {
       const range = parseRange(url);
-      const params: (string | number)[] = [range.from, range.to];
-      const clauses = ["t.created_at >= ?", "t.created_at <= ?"];
+      const params: (string | number)[] = [companyId, range.from, range.to];
+      const clauses = ["t.company_id = ?", "t.created_at >= ?", "t.created_at <= ?"];
       if (user.locationScope.length > 0) {
         clauses.push(`(t.location_id IS NULL OR t.location_id IN (${user.locationScope.map(() => "?").join(",")}))`);
         params.push(...user.locationScope);
@@ -1161,10 +1187,10 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
         `SELECT t.code, t.title, tc.name AS category_name, l.path AS location_path, t.priority, t.status,
                 rq.name AS requester_name, asg.name AS assignee_name, t.created_at, t.resolved_at, t.resolution
            FROM tickets t
-           LEFT JOIN ticket_categories tc ON tc.id = t.category_id
-           LEFT JOIN locations l ON l.id = t.location_id
-           JOIN users rq ON rq.id = t.requester_id
-           LEFT JOIN users asg ON asg.id = t.assignee_id
+           LEFT JOIN ticket_categories tc ON tc.id = t.category_id AND tc.company_id = t.company_id
+           LEFT JOIN locations l ON l.id = t.location_id AND l.company_id = t.company_id
+           JOIN users rq ON rq.id = t.requester_id AND rq.company_id = t.company_id
+           LEFT JOIN users asg ON asg.id = t.assignee_id AND asg.company_id = t.company_id
           WHERE ${clauses.join(" AND ")}
           ORDER BY t.created_at DESC LIMIT 20000`,
         params,
@@ -1195,7 +1221,7 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
       if (statusFilter && !PURCHASE_STATUS.includes(statusFilter as (typeof PURCHASE_STATUS)[number])) {
         throw badRequest("Situação de compra inválida para o filtro.");
       }
-      const params: (string | number)[] = [range.from, range.to];
+      const params: (string | number)[] = [companyId, range.from, range.to];
       if (statusFilter) params.push(statusFilter);
       const rows = await allRows<Record<string, unknown>>(
         c.env.DB,
@@ -1206,21 +1232,21 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
                 i.status AS item_status, s.name AS supplier_name, i.unit_price_cents,
                 i.purchase_mode, i.order_ref,
                 (SELECT q2.code FROM purchase_quote_items qi
-                   JOIN purchase_quotes q2 ON q2.id = qi.quote_id
+                   JOIN purchase_quotes q2 ON q2.id = qi.quote_id AND q2.company_id = r.company_id
                   WHERE qi.request_item_id = i.id AND q2.status = 'approved'
                   LIMIT 1) AS approved_quote_code,
                 (SELECT rc.received_at FROM purchase_receipt_items ri
-                   JOIN purchase_receipts rc ON rc.id = ri.receipt_id
+                   JOIN purchase_receipts rc ON rc.id = ri.receipt_id AND rc.company_id = r.company_id
                   WHERE ri.request_item_id = i.id AND rc.status = 'confirmed'
                   ORDER BY rc.received_at DESC LIMIT 1) AS last_received_at
            FROM purchase_requests r
            JOIN purchase_request_items i ON i.request_id = r.id
            LEFT JOIN products p ON p.id = i.product_id
            LEFT JOIN uoms u2 ON u2.id = p.uom_id
-           LEFT JOIN locations l ON l.id = r.location_id
-           LEFT JOIN suppliers s ON s.id = i.supplier_id
-           JOIN users rq ON rq.id = r.requester_id
-          WHERE r.created_at >= ? AND r.created_at <= ?${statusFilter ? " AND r.status = ?" : ""}
+           LEFT JOIN locations l ON l.id = r.location_id AND l.company_id = r.company_id
+           LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.company_id = r.company_id
+           JOIN users rq ON rq.id = r.requester_id AND rq.company_id = r.company_id
+          WHERE r.company_id = ? AND r.created_at >= ? AND r.created_at <= ?${statusFilter ? " AND r.status = ?" : ""}
           ORDER BY r.created_at DESC LIMIT 20000`,
         params,
       );
@@ -1272,8 +1298,8 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
       };
     },
     "inventory-variances": async () => {
-      const params: (string | number)[] = [];
-      const clauses: string[] = ["ii.difference_milli != 0"];
+      const params: (string | number)[] = [companyId];
+      const clauses: string[] = ["inv.company_id = ?", "ii.difference_milli != 0"];
       if (url.searchParams.get("inventoryId")?.trim()) {
         params.push(url.searchParams.get("inventoryId")!.trim());
         clauses.push("inv.id = ?");
@@ -1289,8 +1315,8 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
                 ii.adjustment_movement_id, ii.is_inactive_product
            FROM inventory_items ii
            JOIN inventories inv ON inv.id = ii.inventory_id
-           JOIN products p ON p.id = ii.product_id
-           LEFT JOIN locations l ON l.id = inv.location_id
+           JOIN products p ON p.id = ii.product_id AND p.company_id = inv.company_id
+           LEFT JOIN locations l ON l.id = inv.location_id AND l.company_id = inv.company_id
            LEFT JOIN uoms u2 ON u2.id = p.uom_id
           WHERE ${clauses.join(" AND ")}
           ORDER BY ABS(ii.difference_milli) DESC LIMIT 20000`,

@@ -7,6 +7,7 @@ import { allRows, oneRow } from "../db";
 import { conflict, notFound, parseBody } from "../errors";
 import { nowIso } from "../util";
 import { runOutboxConsumer } from "../outbox-consumer";
+import { tenantId } from "../tenant";
 
 /**
  * Interface operacional do outbox de integração.
@@ -21,15 +22,16 @@ const router = new Hono<AppEnv>();
 router.use("*", requireAuth);
 
 router.get("/outbox", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const status = c.req.query("status")?.trim();
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50), 1), 200);
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["o.company_id = ?"];
+  const params: (string | number)[] = [companyId];
   if (status && ["pending", "processing", "sent", "failed"].includes(status)) {
     clauses.push("o.status = ?");
     params.push(status);
   }
-  const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
+  const where = `WHERE ${clauses.join(" AND ")}`;
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT o.id, o.event_type, o.aggregate_type, o.aggregate_id, o.idempotency_key,
@@ -40,7 +42,8 @@ router.get("/outbox", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) =>
   );
   const counts = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT status, COUNT(*) AS total FROM integration_outbox GROUP BY status`,
+    `SELECT status, COUNT(*) AS total FROM integration_outbox WHERE company_id = ? GROUP BY status`,
+    [companyId],
   );
   return c.json({
     items: rows.map((row) => ({
@@ -68,12 +71,13 @@ const ackBody = z.object({
 });
 
 router.post("/outbox/:id/ack", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, ackBody);
   const row = await oneRow<{ id: string; status: string; attempts: number }>(
     c.env.DB,
-    `SELECT id, status, attempts FROM integration_outbox WHERE id = ?`,
-    [id],
+    `SELECT id, status, attempts FROM integration_outbox WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound("Evento de integração não encontrado.");
   if (row.status === "sent") throw conflict("O evento já foi confirmado como enviado.");
@@ -85,7 +89,7 @@ router.post("/outbox/:id/ack", requirePermission(PERMISSIONS.SETTINGS_MANAGE), a
             SET status = ?, attempts = attempts + 1, last_error = ?,
                 processed_at = CASE WHEN ? = 'sent' THEN ? ELSE processed_at END,
                 next_attempt_at = CASE WHEN ? = 'failed' THEN ? ELSE NULL END
-          WHERE id = ?`,
+          WHERE id = ? AND company_id = ?`,
       )
       .bind(
         body.status,
@@ -95,6 +99,7 @@ router.post("/outbox/:id/ack", requirePermission(PERMISSIONS.SETTINGS_MANAGE), a
         body.status,
         new Date(Date.now() + 5 * 60 * 1000).toISOString(),
         id,
+        companyId,
       ),
     c.env.DB
       .prepare(
@@ -106,7 +111,8 @@ router.post("/outbox/:id/ack", requirePermission(PERMISSIONS.SETTINGS_MANAGE), a
                 sync_error = ?,
                 updated_at = ?
           WHERE id = (SELECT aggregate_id FROM integration_outbox
-                       WHERE id = ? AND aggregate_type = 'purchase_order')`,
+                       WHERE id = ? AND aggregate_type = 'purchase_order' AND company_id = ?)
+            AND company_id = ?`,
       )
       .bind(
         body.externalId ?? null,
@@ -115,6 +121,8 @@ router.post("/outbox/:id/ack", requirePermission(PERMISSIONS.SETTINGS_MANAGE), a
         body.error ?? null,
         ts,
         id,
+        companyId,
+        companyId,
       ),
   ]);
   return c.json({ ok: true, status: body.status });
@@ -124,6 +132,9 @@ router.post(
   "/outbox/process",
   requirePermission(PERMISSIONS.SETTINGS_MANAGE),
   async (c) => {
+    // Excecao documentada (F2): o consumidor do outbox e global por design --
+    // drena eventos pendentes de todas as empresas no proprio worker e filtra
+    // apenas o que esta pendente (nao expoe payload de outra empresa na API).
     const result = await runOutboxConsumer(c.env as { DB: D1Database; TICKET_INTAKE_KEY?: string | null; SERVICENOW_INSTANCE_URL?: string | null });
     return c.json({ ok: true, ...result }, result.skipped > 0 ? 202 : 200);
   },

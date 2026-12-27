@@ -319,3 +319,10 @@ A quadragésima sexta entrega foi publicada na versão **0.23.0**, em 26/12/2026
 - Migration `0035` aditiva: `companies` com a empresa padrão CorpServices, `company_id` nullable + backfill nas tabelas de dados por empresa, índices por empresa e `settings` com PK composta `(company_id, key)` mantendo o comportamento legado (leitores/escritores por `key` continuam funcionando; inserts sem `company_id` caem na empresa padrão).
 - Classificação: `permissions` é catálogo global da plataforma; tabelas derivadas via FK não duplicam a coluna. Sem isolamento de rotas (F2), sem limpeza de dados e sem UI/branding novos.
 - Fundação estrutural para o SaaS: subiu o **minor**.
+
+A quadragésima sétima entrega foi publicada na versão **0.24.0**, em 27/12/2026:
+**Isolamento multi-tenant — Fase F2 (minor)**.
+- Migration `0036` aditiva: `counters` com PK composta `(company_id, name)`, `idx_attachments_request_key` único por empresa+entidade e triggers de estoque lendo `stock.allow_negative` da empresa da linha (`settings.company_id = NEW.company_id`). Nenhum dado de negócio removido.
+- Tenant derivado só da sessão no servidor (`AuthUser.companyId`): todas as rotas e helpers escopados por `company_id`; registro de outra empresa → 404; fluxos públicos resolvem a empresa pela linha/token ou caem na empresa padrão; anexos R2 novos com prefixo `t/{company_id}/...`; settings, `/api/auth/me`, dashboard, relatórios, contadores, auditoria e outboxes por empresa (`outbox-consumer` global como exceção documentada).
+- Nova suíte `30-tenant-isolation.spec.ts` (8 cenários cross-tenant) + ajustes em `14` e `29`; 32 arquivos / 237 testes verdes. UNIQUEs globais existentes permanecem até a F3 (`company_id` ainda nullable; colisão de código/SKU entre empresas pode retornar 500).
+- Isolamento estrutural entre empresas: subiu o **minor**.

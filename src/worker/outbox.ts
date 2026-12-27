@@ -10,6 +10,7 @@ import { uuid } from "./util";
  */
 export function outboxStatement(
   db: D1Database,
+  companyId: string,
   input: {
     eventType: string;
     aggregateType: string;
@@ -22,13 +23,14 @@ export function outboxStatement(
   return db
     .prepare(
       `INSERT INTO integration_outbox
-        (id, event_type, aggregate_type, aggregate_id, idempotency_key, payload_json,
+        (id, company_id, event_type, aggregate_type, aggregate_id, idempotency_key, payload_json,
          status, attempts, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)
        ON CONFLICT(idempotency_key) DO NOTHING`,
     )
     .bind(
       uuid(),
+      companyId,
       input.eventType,
       input.aggregateType,
       input.aggregateId,

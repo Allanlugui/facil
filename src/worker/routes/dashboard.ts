@@ -3,6 +3,7 @@ import { PERMISSIONS } from "@shared/permissions";
 import type { AppEnv } from "../types";
 import { currentUser, requireAuth, requirePermission } from "../auth";
 import { allRows, countRows, oneRow } from "../db";
+import { tenantId } from "../tenant";
 import { nowIso } from "../util";
 import { lowStockScope } from "./reports";
 
@@ -18,6 +19,7 @@ router.use("*", requireAuth);
  */
 router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const now = nowIso();
   const since30 = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -33,10 +35,10 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
 
   const scopeClause =
     user.locationScope.length > 0
-      ? `stock.location_id IN (${user.locationScope.map(() => "?").join(",")})`
-      : "1=1";
-  const scopeParams = user.locationScope;
-  const lowStockAlertScope = await lowStockScope(c.env.DB);
+      ? `stock.company_id = ? AND stock.location_id IN (${user.locationScope.map(() => "?").join(",")})`
+      : "stock.company_id = ?";
+  const scopeParams: (string | number)[] = [companyId, ...user.locationScope];
+  const lowStockAlertScope = await lowStockScope(c.env.DB, companyId);
   // O painel segue o escopo configurado do alerta de estoque mínimo
   // (`stock.low_stock_scope`), igual aos relatórios: por local (uma linha por
   // local abaixo do mínimo) ou global (uma linha por produto, somando locais).
@@ -48,8 +50,8 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                 COUNT(DISTINCT stock.location_id) AS location_count,
                 u.code AS uom_code
            FROM stock
-           JOIN products p ON p.id = stock.product_id
-           LEFT JOIN uoms u ON u.id = p.uom_id
+           JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
+           LEFT JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
           WHERE p.is_active = 1 AND p.min_qty_milli > 0
             AND ${scopeClause}
           GROUP BY p.id
@@ -59,12 +61,12 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
       : `SELECT p.id, p.name, p.sku, l.id AS location_id, l.name AS location_name,
                 stock.qty_milli, p.min_qty_milli, NULL AS location_count,
                 (SELECT COALESCE(SUM(s2.qty_milli), 0) FROM stock s2
-                  WHERE s2.product_id = p.id) AS total_qty_milli,
+                  WHERE s2.product_id = p.id AND s2.company_id = p.company_id) AS total_qty_milli,
                 u.code AS uom_code
            FROM stock
-           JOIN products p ON p.id = stock.product_id
-           JOIN locations l ON l.id = stock.location_id
-           LEFT JOIN uoms u ON u.id = p.uom_id
+           JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
+           JOIN locations l ON l.id = stock.location_id AND l.company_id = stock.company_id
+           LEFT JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
           WHERE p.is_active = 1 AND p.min_qty_milli > 0
             AND stock.qty_milli <= p.min_qty_milli
             AND ${scopeClause}
@@ -108,9 +110,9 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
             `SELECT COALESCE(SUM(ci.qty_milli), 0) AS qty_milli, COUNT(DISTINCT cr.id) AS records
                FROM consumption_records cr
                JOIN consumption_items ci ON ci.consumption_id = cr.id
-              WHERE cr.status = 'registered' AND cr.period_end >= ?
+              WHERE cr.company_id = ? AND cr.status = 'registered' AND cr.period_end >= ?
                 ${user.locationScope.length > 0 ? `AND cr.location_id IN (${user.locationScope.map(() => "?").join(",")})` : ""}`,
-            [since30.slice(0, 10), ...scopeParams],
+            [companyId, since30.slice(0, 10), ...user.locationScope],
           )
         : Promise.resolve(null),
       can(PERMISSIONS.TICKETS_VIEW)
@@ -122,8 +124,8 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                SUM(CASE WHEN t.priority IN ('high','urgent') AND t.status IN ('open','in_progress','waiting_material','converted') THEN 1 ELSE 0 END) AS critical_count,
                SUM(CASE WHEN t.status = 'resolved' AND t.resolved_at >= ? THEN 1 ELSE 0 END) AS resolved_30d
              FROM tickets t
-            WHERE 1=1 ${ticketScope}`,
-            [since30, ...ticketParams],
+            WHERE t.company_id = ? ${ticketScope}`,
+            [since30, companyId, ...ticketParams],
           )
         : Promise.resolve(null),
       can(PERMISSIONS.WORKORDERS_VIEW)
@@ -135,8 +137,9 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                SUM(CASE WHEN status = 'waiting_material' THEN 1 ELSE 0 END) AS waiting_material_count,
                SUM(CASE WHEN status = 'done' AND finished_at >= ? THEN 1 ELSE 0 END) AS done_30d,
                SUM(CASE WHEN assignee_id = ? AND status IN ('open','planned','in_progress','waiting_material') THEN 1 ELSE 0 END) AS mine_open
-             FROM work_orders`,
-            [since30, user.id],
+             FROM work_orders
+             WHERE company_id = ?`,
+            [since30, user.id, companyId],
           )
         : Promise.resolve(null),
       can(PERMISSIONS.PURCHASES_VIEW)
@@ -149,13 +152,15 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                SUM(CASE WHEN status = 'partially_received' THEN 1 ELSE 0 END) AS partially_received,
                COUNT(*) AS total_open
              FROM purchase_requests
-             WHERE status NOT IN ('received','cancelled','rejected')`,
+             WHERE company_id = ? AND status NOT IN ('received','cancelled','rejected')`,
+            [companyId],
           )
         : Promise.resolve(null),
       can(PERMISSIONS.INVENTORY_VIEW)
         ? oneRow<{ open_count: number }>(
             c.env.DB,
-            `SELECT COUNT(*) AS open_count FROM inventories WHERE status IN ('open','counting')`,
+            `SELECT COUNT(*) AS open_count FROM inventories WHERE company_id = ? AND status IN ('open','counting')`,
+            [companyId],
           )
         : Promise.resolve(null),
       can(PERMISSIONS.STOCK_VIEW)
@@ -167,17 +172,18 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                     u.name AS user_name,
                     COALESCE(fl.path, tl.path) AS location_path
                FROM movements m
-               JOIN products p ON p.id = m.product_id
-               LEFT JOIN locations fl ON fl.id = m.from_location_id
-               LEFT JOIN locations tl ON tl.id = m.to_location_id
-               JOIN users u ON u.id = m.user_id
-              ${user.locationScope.length > 0
-                ? `WHERE (m.from_location_id IN (${user.locationScope.map(() => "?").join(",")})
+               JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
+               LEFT JOIN locations fl ON fl.id = m.from_location_id AND fl.company_id = m.company_id
+               LEFT JOIN locations tl ON tl.id = m.to_location_id AND tl.company_id = m.company_id
+               JOIN users u ON u.id = m.user_id AND u.company_id = m.company_id
+              WHERE m.company_id = ?
+               ${user.locationScope.length > 0
+                 ? `AND (m.from_location_id IN (${user.locationScope.map(() => "?").join(",")})
                           OR m.to_location_id IN (${user.locationScope.map(() => "?").join(",")}))`
-                : ""}
+                 : ""}
               ORDER BY m.occurred_at DESC, m.id DESC
               LIMIT 12`,
-            user.locationScope.length > 0 ? [...scopeParams, ...scopeParams] : [],
+            [companyId, ...user.locationScope, ...user.locationScope],
           )
         : Promise.resolve([]),
       // --- Visões por perfil (F-20) -----------------------------------------
@@ -188,10 +194,10 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
             c.env.DB,
             `SELECT t.id, t.code, t.title, t.status, t.priority, t.created_at, t.updated_at
                FROM tickets t
-              WHERE (t.requester_id = ? OR t.assignee_id = ?)
+              WHERE t.company_id = ? AND (t.requester_id = ? OR t.assignee_id = ?)
               ORDER BY t.updated_at DESC, t.id DESC
               LIMIT 8`,
-            [user.id, user.id],
+            [companyId, user.id, user.id],
           )
         : Promise.resolve([]),
       // Números das ordens atribuídas a mim (visão do técnico).
@@ -202,8 +208,8 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                SUM(CASE WHEN status IN ('open','planned','in_progress','waiting_material') THEN 1 ELSE 0 END) AS open_count,
                SUM(CASE WHEN status = 'waiting_material' THEN 1 ELSE 0 END) AS waiting_material_count,
                SUM(CASE WHEN status = 'done' AND finished_at >= ? THEN 1 ELSE 0 END) AS done_30d
-             FROM work_orders WHERE assignee_id = ?`,
-            [since30, user.id],
+             FROM work_orders WHERE company_id = ? AND assignee_id = ?`,
+            [since30, companyId, user.id],
           )
         : Promise.resolve(null),
       // Etapas obrigatórias (criadas pelo gerente de facilities) pendentes nas
@@ -213,12 +219,13 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
             c.env.DB,
             `SELECT COUNT(*) FROM work_order_checklist_items ci
                JOIN work_orders w ON w.id = ci.work_order_id
-               JOIN users cu ON cu.id = ci.created_by
-               JOIN roles cr ON cr.id = cu.role_id
-              WHERE w.assignee_id = ?
+               JOIN users cu ON cu.id = ci.created_by AND cu.company_id = w.company_id
+               JOIN roles cr ON cr.id = cu.role_id AND cr.company_id = w.company_id
+              WHERE w.company_id = ?
+                AND w.assignee_id = ?
                 AND w.status IN ('open','planned','in_progress','waiting_material')
                 AND ci.is_done = 0 AND cr.code = 'facilities_manager'`,
-            [user.id],
+            [companyId, user.id],
           )
         : Promise.resolve(0),
       // Minhas ordens ativas, com o progresso do checklist por ordem.
@@ -231,18 +238,19 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                       WHERE ci.work_order_id = w.id AND ci.is_done = 0) AS checklist_pending,
                     (SELECT COUNT(*) FROM work_order_checklist_items ci
                        JOIN users cu ON cu.id = ci.created_by
-                       JOIN roles cr ON cr.id = cu.role_id
+                       JOIN roles cr ON cr.id = cu.role_id AND cr.company_id = w.company_id
                       WHERE ci.work_order_id = w.id AND ci.is_done = 0
                         AND cr.code = 'facilities_manager') AS checklist_manager_pending
                FROM work_orders w
-               LEFT JOIN locations l ON l.id = w.location_id
-              WHERE w.assignee_id = ?
+               LEFT JOIN locations l ON l.id = w.location_id AND l.company_id = w.company_id
+              WHERE w.company_id = ?
+                AND w.assignee_id = ?
                 AND w.status IN ('open','planned','in_progress','waiting_material')
               ORDER BY CASE w.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
                                        WHEN 'normal' THEN 2 ELSE 3 END,
                        w.planned_at IS NULL, w.planned_at, w.created_at DESC
               LIMIT 8`,
-            [user.id],
+            [companyId, user.id],
           )
         : Promise.resolve([]),
       // Ordens paradas por checklist obrigatório do gerente (visão de gestão).
@@ -253,13 +261,15 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                     COUNT(*) AS pending_count, MIN(ci.created_at) AS since
                FROM work_order_checklist_items ci
                JOIN work_orders w ON w.id = ci.work_order_id
-               JOIN users cu ON cu.id = ci.created_by
-               JOIN roles cr ON cr.id = cu.role_id
+               JOIN users cu ON cu.id = ci.created_by AND cu.company_id = w.company_id
+               JOIN roles cr ON cr.id = cu.role_id AND cr.company_id = w.company_id
               WHERE ci.is_done = 0 AND cr.code = 'facilities_manager'
+                AND w.company_id = ?
                 AND w.status NOT IN ('done','cancelled')
               GROUP BY w.id
               ORDER BY since ASC
               LIMIT 5`,
+            [companyId],
           )
         : Promise.resolve([]),
       // Solicitações aguardando a decisão de quem aprova compras.
@@ -269,12 +279,13 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
             `SELECT pr.id, pr.code, pr.justification, pr.priority, pr.created_at,
                     ru.name AS requester_name
                FROM purchase_requests pr
-               JOIN users ru ON ru.id = pr.requester_id
-              WHERE pr.status = 'pending_approval' AND pr.returned_at IS NULL
+               JOIN users ru ON ru.id = pr.requester_id AND ru.company_id = pr.company_id
+              WHERE pr.company_id = ? AND pr.status = 'pending_approval' AND pr.returned_at IS NULL
               ORDER BY CASE pr.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
                                         WHEN 'normal' THEN 2 ELSE 3 END,
                        pr.created_at
               LIMIT 5`,
+            [companyId],
           )
         : Promise.resolve([]),
       // Pedidos para registrar (visão do comprador): solicitações aprovadas
@@ -286,12 +297,14 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                     pr.approved_at, pr.created_at,
                     ru.name AS requester_name
                FROM purchase_requests pr
-               JOIN users ru ON ru.id = pr.requester_id
-              WHERE pr.status IN ('approved','quoting','quote_returned','quote_approved','purchasing')
+               JOIN users ru ON ru.id = pr.requester_id AND ru.company_id = pr.company_id
+              WHERE pr.company_id = ?
+                AND pr.status IN ('approved','quoting','quote_returned','quote_approved','purchasing')
               ORDER BY CASE pr.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1
                                         WHEN 'normal' THEN 2 ELSE 3 END,
                        COALESCE(pr.approved_at, pr.created_at)
               LIMIT 6`,
+            [companyId],
           )
         : Promise.resolve([]),
       // Pedidos a receber (visão do comprador): já pedidos, com recebimento
@@ -302,10 +315,11 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
             `SELECT pr.id, pr.code, pr.priority, pr.status, pr.updated_at,
                     ru.name AS requester_name
                FROM purchase_requests pr
-               JOIN users ru ON ru.id = pr.requester_id
-              WHERE pr.status IN ('ordered','partially_received')
+               JOIN users ru ON ru.id = pr.requester_id AND ru.company_id = pr.company_id
+              WHERE pr.company_id = ? AND pr.status IN ('ordered','partially_received')
               ORDER BY pr.updated_at DESC, pr.id DESC
               LIMIT 6`,
+            [companyId],
           )
         : Promise.resolve([]),
     ]);
@@ -452,15 +466,17 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
  */
 router.get("/alerts", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const can = (code: string) => user.permissions.has(code);
   const ticketsAll = can(PERMISSIONS.TICKETS_VIEW_ALL);
   const ticketScope = ticketsAll ? "" : "AND (t.requester_id = ? OR t.assignee_id = ?)";
   const ticketParams = ticketsAll ? [] : [user.id, user.id];
   const scopeClause =
     user.locationScope.length > 0
-      ? `stock.location_id IN (${user.locationScope.map(() => "?").join(",")})`
-      : "1=1";
-  const alertScope = await lowStockScope(c.env.DB);
+      ? `stock.company_id = ? AND stock.location_id IN (${user.locationScope.map(() => "?").join(",")})`
+      : "stock.company_id = ?";
+  const scopeParams: (string | number)[] = [companyId, ...user.locationScope];
+  const alertScope = await lowStockScope(c.env.DB, companyId);
 
   // No escopo global o alerta e por produto (soma dos locais), então o count
   // agrupa por produto antes de contar.
@@ -468,11 +484,11 @@ router.get("/alerts", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) =
     alertScope === "global"
       ? `SELECT COUNT(*) AS count FROM (
            SELECT p.id FROM stock
-             JOIN products p ON p.id = stock.product_id
+             JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
             WHERE p.is_active = 1 AND p.min_qty_milli > 0 AND ${scopeClause}
             GROUP BY p.id HAVING SUM(stock.qty_milli) <= p.min_qty_milli)`
       : `SELECT COUNT(*) AS count FROM stock
-           JOIN products p ON p.id = stock.product_id
+           JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
           WHERE p.is_active = 1 AND p.min_qty_milli > 0
             AND stock.qty_milli <= p.min_qty_milli
             AND ${scopeClause}`;
@@ -483,33 +499,38 @@ router.get("/alerts", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) =
   // a visibilidade de /api/tickets.
   const [lowStock, waitingMaterial, criticalTickets, pendingApprovals, incompleteProducts] = await Promise.all([
     can(PERMISSIONS.STOCK_VIEW)
-      ? allRows<Record<string, unknown>>(c.env.DB, lowStockQuery, user.locationScope)
+      ? allRows<Record<string, unknown>>(c.env.DB, lowStockQuery, scopeParams)
       : Promise.resolve([]),
     can(PERMISSIONS.WORKORDERS_VIEW)
       ? countRows(
           c.env.DB,
-          `SELECT COUNT(*) FROM work_orders WHERE status = 'waiting_material'`,
+          `SELECT COUNT(*) FROM work_orders WHERE company_id = ? AND status = 'waiting_material'`,
+          [companyId],
         )
       : Promise.resolve(0),
     can(PERMISSIONS.TICKETS_VIEW)
       ? countRows(
           c.env.DB,
           `SELECT COUNT(*) FROM tickets t
-            WHERE t.status IN ('open','in_progress','waiting_material','converted')
+            WHERE t.company_id = ?
+              AND t.status IN ('open','in_progress','waiting_material','converted')
               AND t.priority IN ('high','urgent') ${ticketScope}`,
-          ticketParams,
+          [companyId, ...ticketParams],
         )
       : Promise.resolve(0),
     can(PERMISSIONS.PURCHASES_APPROVE)
       ? countRows(
           c.env.DB,
-          `SELECT COUNT(*) FROM purchase_requests WHERE status = 'pending_approval' AND returned_at IS NULL`,
+          `SELECT COUNT(*) FROM purchase_requests WHERE company_id = ? AND status = 'pending_approval' AND returned_at IS NULL`,
+          [companyId],
         )
       : Promise.resolve(0),
     // Cadastro rápido (recebimento): o alerta fica com quem pode corrigir o
     // catálogo e só desaparece quando o cadastro for completado.
     can(PERMISSIONS.CATALOG_MANAGE)
-      ? countRows(c.env.DB, `SELECT COUNT(*) FROM products WHERE catalog_status = 'incomplete'`)
+      ? countRows(c.env.DB, `SELECT COUNT(*) FROM products WHERE company_id = ? AND catalog_status = 'incomplete'`, [
+          companyId,
+        ])
       : Promise.resolve(0),
   ]);
 

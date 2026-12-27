@@ -5,6 +5,8 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  /** Empresa (tenant) do usuario. Sempre lida do banco na sessao (F2). */
+  companyId: string;
   roleId: string;
   roleCode: string;
   roleName: string;

@@ -21,7 +21,7 @@ import {
   updateStatement,
   WhereBuilder,
 } from "./db";
-import { recordAudit } from "./audit";
+import { recordAudit, type AuditMeta } from "./audit";
 import { badRequest, conflict, notFound } from "./errors";
 import { nowIso, uuid } from "./util";
 import type {
@@ -102,6 +102,7 @@ const SELECT_MEASURE = `
 
 export async function listSecurityMeasures(
   db: D1Database,
+  companyId: string,
   filters: {
     type?: string;
     category?: string;
@@ -111,6 +112,7 @@ export async function listSecurityMeasures(
   } = {},
 ): Promise<{ items: SecurityMeasure[]; total: number }> {
   const w = new WhereBuilder();
+  w.add("sm.company_id = ?", companyId);
   if (filters.type) w.add("sm.type = ?", filters.type);
   if (filters.category) w.add("sm.category = ?", filters.category);
   if (filters.implementationStatus)
@@ -139,12 +141,13 @@ export async function listSecurityMeasures(
 
 export async function getSecurityMeasure(
   db: D1Database,
+  companyId: string,
   id: string,
 ): Promise<SecurityMeasure | null> {
   const row = await oneRow<SecurityMeasureRow>(
     db,
-    `${SELECT_MEASURE} WHERE sm.id = ?`,
-    [id],
+    `${SELECT_MEASURE} WHERE sm.id = ? AND sm.company_id = ?`,
+    [id, companyId],
   );
   if (!row) return null;
   return toSecurityMeasure(row);
@@ -152,12 +155,13 @@ export async function getSecurityMeasure(
 
 export async function getSecurityMeasureByCode(
   db: D1Database,
+  companyId: string,
   code: string,
 ): Promise<SecurityMeasure | null> {
   const row = await oneRow<SecurityMeasureRow>(
     db,
-    `${SELECT_MEASURE} WHERE sm.code = ?`,
-    [code],
+    `${SELECT_MEASURE} WHERE sm.code = ? AND sm.company_id = ?`,
+    [code, companyId],
   );
   if (!row) return null;
   return toSecurityMeasure(row);
@@ -165,12 +169,14 @@ export async function getSecurityMeasureByCode(
 
 export async function getActiveSecurityMeasures(
   db: D1Database,
+  companyId: string,
 ): Promise<{ items: SecurityMeasure[]; total: number }> {
   const rows = await allRows<SecurityMeasureRow>(
     db,
     `${SELECT_MEASURE}
-      WHERE sm.is_active = 1
+      WHERE sm.is_active = 1 AND sm.company_id = ?
       ORDER BY sm.code ASC`,
+    [companyId],
   );
   return { items: rows.map(toSecurityMeasure), total: rows.length };
 }
@@ -184,12 +190,13 @@ export async function createSecurityMeasure(
   input: SecurityMeasureCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<SecurityMeasure> {
+  const companyId = meta.companyId;
   const existing = await oneRow<{ id: string }>(
     db,
-    `SELECT id FROM security_measures WHERE code = ?`,
-    [input.code],
+    `SELECT id FROM security_measures WHERE code = ? AND company_id = ?`,
+    [input.code, companyId],
   );
   if (existing) throw conflict(`Já existe uma medida com o código "${input.code}".`);
 
@@ -197,6 +204,7 @@ export async function createSecurityMeasure(
   const ts = nowIso();
   await insertStatement(db, "security_measures", {
     id,
+    company_id: companyId,
     code: input.code,
     name: input.name,
     description: input.description ?? null,
@@ -224,7 +232,7 @@ export async function createSecurityMeasure(
     ...meta,
   });
 
-  const created = await getSecurityMeasure(db, id);
+  const created = await getSecurityMeasure(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar medida após criação.");
   return created;
 }
@@ -239,9 +247,10 @@ export async function updateSecurityMeasure(
   input: SecurityMeasureUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<SecurityMeasure> {
-  const existing = await getSecurityMeasure(db, id);
+  const companyId = meta.companyId;
+  const existing = await getSecurityMeasure(db, companyId, id);
   if (!existing) throw notFound("Medida de segurança não encontrada.");
 
   const before = { ...existing };
@@ -263,7 +272,7 @@ export async function updateSecurityMeasure(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "security_measures", id, data).run();
+    await updateStatement(db, "security_measures", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -277,7 +286,7 @@ export async function updateSecurityMeasure(
     });
   }
 
-  const updated = await getSecurityMeasure(db, id);
+  const updated = await getSecurityMeasure(db, companyId, id);
   if (!updated) throw notFound("Medida de segurança não encontrada após atualização.");
   return updated;
 }
@@ -292,20 +301,27 @@ export async function deactivateSecurityMeasure(
   reason: string | null,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<SecurityMeasure> {
-  const existing = await getSecurityMeasure(db, id);
+  const companyId = meta.companyId;
+  const existing = await getSecurityMeasure(db, companyId, id);
   if (!existing) throw notFound("Medida de segurança não encontrada.");
   if (!existing.is_active) throw badRequest("A medida já está desativada.");
 
   const ts = nowIso();
-  await updateStatement(db, "security_measures", id, {
-    is_active: 0,
-    deactivated_at: ts,
-    deactivated_by: actorId,
-    deactivation_reason: reason ?? null,
-    updated_at: ts,
-  }).run();
+  await updateStatement(
+    db,
+    "security_measures",
+    id,
+    {
+      is_active: 0,
+      deactivated_at: ts,
+      deactivated_by: actorId,
+      deactivation_reason: reason ?? null,
+      updated_at: ts,
+    },
+    companyId,
+  ).run();
 
   await recordAudit(db, {
     actor: { id: actorId, name: actorName },
@@ -318,7 +334,7 @@ export async function deactivateSecurityMeasure(
     ...meta,
   });
 
-  const deactivated = await getSecurityMeasure(db, id);
+  const deactivated = await getSecurityMeasure(db, companyId, id);
   if (!deactivated) throw notFound("Medida de segurança não encontrada após desativação.");
   return deactivated;
 }

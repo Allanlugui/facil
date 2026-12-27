@@ -169,7 +169,7 @@ describe("29: fundação SaaS multi-tenant (migration 0035)", () => {
     );
     expect(indexes).toHaveLength(COMPANY_TABLES.length);
 
-    // settings: PK composta (company_id, key); counters mantém PK por name.
+    // settings: PK composta (company_id, key); counters (0036): PK (company_id, name).
     const settingsPk = (await tableColumns("settings"))
       .filter((column) => column.pk > 0)
       .sort((a, b) => a.pk - b.pk)
@@ -178,8 +178,9 @@ describe("29: fundação SaaS multi-tenant (migration 0035)", () => {
 
     const countersPk = (await tableColumns("counters"))
       .filter((column) => column.pk > 0)
+      .sort((a, b) => a.pk - b.pk)
       .map((column) => column.name);
-    expect(countersPk).toEqual(["name"]);
+    expect(countersPk).toEqual(["company_id", "name"]);
 
     // Triggers de estoque recriados apontando para a tabela `settings` atual.
     const triggers = await queryAll<{ name: string; sql: string }>(
@@ -276,11 +277,13 @@ describe("29: fundação SaaS multi-tenant (migration 0035)", () => {
       const structure = await createStructure(admin);
       const productId = await createProduct(admin, { name: "Produto Trigger SaaS" });
       const ts = "2026-01-01T00:00:00.000Z";
+      // 0036: o trigger le `settings` da empresa da linha (`NEW.company_id`);
+      // sem company_id o COALESCE cai em 'false' e bloquearia sempre.
       const insertNegative = () =>
         env.DB.prepare(
-          "INSERT INTO stock (product_id, location_id, qty_milli, updated_at) VALUES (?, ?, -1, ?)",
+          "INSERT INTO stock (company_id, product_id, location_id, qty_milli, updated_at) VALUES (?, ?, ?, -1, ?)",
         )
-          .bind(productId, structure.warehouseId, ts)
+          .bind(DEFAULT_COMPANY_ID, productId, structure.warehouseId, ts)
           .run();
 
       await expect(insertNegative()).rejects.toThrow(/INSUFFICIENT_STOCK/);

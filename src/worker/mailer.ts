@@ -42,12 +42,13 @@ export interface QueuedEmailStatement {
   statement: D1PreparedStatement;
 }
 
-export function queueEmail(db: D1Database, email: QueuedEmail): QueuedEmailStatement {
+export function queueEmail(db: D1Database, companyId: string, email: QueuedEmail): QueuedEmailStatement {
   const id = uuid();
   return {
     id,
     statement: insertStatement(db, "email_outbox", {
       id,
+      company_id: companyId,
       to_email: email.to,
       subject: email.subject,
       body: email.body,
@@ -84,12 +85,13 @@ export function mailConfigured(config: MailConfig): boolean {
   return config.apiKey !== "" && config.from !== "";
 }
 
-export async function readMailConfig(db: D1Database): Promise<MailConfig> {
+export async function readMailConfig(db: D1Database, companyId: string): Promise<MailConfig> {
   const rows = await allRows<{ key: string; value: string }>(
     db,
     `SELECT key, value FROM settings
-      WHERE key IN ('mail.enabled','mail.provider','mail.api_key','mail.from',
+      WHERE company_id = ? AND key IN ('mail.enabled','mail.provider','mail.api_key','mail.from',
                     'mail.relay_url','mail.relay_secret','mail.gmail_app_password','company.name')`,
+    [companyId],
   );
   const map = new Map(rows.map((row) => [row.key, row.value]));
   return {
@@ -117,10 +119,14 @@ export interface DeliveryResult {
  * Tenta entregar os e-mails informados. Idempotente: linhas ja `sent` sao
  * ignoradas. Sem provedor configurado, retorna `skipped` e nao altera nada.
  */
-export async function deliverOutbox(db: D1Database, ids: string[]): Promise<DeliveryResult> {
+export async function deliverOutbox(
+  db: D1Database,
+  companyId: string,
+  ids: string[],
+): Promise<DeliveryResult> {
   if (ids.length === 0) return { attempted: 0, sent: 0, failed: 0, skipped: false, error: null };
 
-  const config = await readMailConfig(db);
+  const config = await readMailConfig(db, companyId);
   if (!mailConfigured(config)) {
     return { attempted: 0, sent: 0, failed: 0, skipped: true, error: null };
   }
@@ -133,22 +139,25 @@ export async function deliverOutbox(db: D1Database, ids: string[]): Promise<Deli
   for (const id of ids) {
     const row = await oneRow<{ id: string; to_email: string; subject: string; body: string; status: string }>(
       db,
-      `SELECT id, to_email, subject, body, status FROM email_outbox WHERE id = ?`,
-      [id],
+      `SELECT id, to_email, subject, body, status FROM email_outbox WHERE id = ? AND company_id = ?`,
+      [id, companyId],
     );
     if (!row || row.status === "sent") continue;
     attempted += 1;
     try {
       await sendWithProvider(config, { to: row.to_email, subject: row.subject, body: row.body });
       await db
-        .prepare(`UPDATE email_outbox SET status = 'sent', sent_at = ?, error = NULL WHERE id = ?`)
-        .bind(nowIso(), id)
+        .prepare(`UPDATE email_outbox SET status = 'sent', sent_at = ?, error = NULL WHERE id = ? AND company_id = ?`)
+        .bind(nowIso(), id, companyId)
         .run();
       sent += 1;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message.slice(0, 500) : "Falha desconhecida no envio.";
       lastError = message;
-      await db.prepare(`UPDATE email_outbox SET status = 'failed', error = ? WHERE id = ?`).bind(message, id).run();
+      await db
+        .prepare(`UPDATE email_outbox SET status = 'failed', error = ? WHERE id = ? AND company_id = ?`)
+        .bind(message, id, companyId)
+        .run();
       failed += 1;
     }
   }

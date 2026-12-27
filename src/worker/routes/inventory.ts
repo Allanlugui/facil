@@ -7,6 +7,7 @@ import { auditStatement, clientInfo } from "../audit";
 import { allRows, countRows, normalizePage, offsetOf, oneRow } from "../db";
 import { badRequest, conflict, notFound, parseBody } from "../errors";
 import { recordMovements, type MovementRequest } from "../stock";
+import { tenantId } from "../tenant";
 import { buildCode, nextCounter, nowIso, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -40,10 +41,11 @@ function isoWeek(date: Date): number {
  * anual ou livre). Assim a periodicidade configurada muda o sistema de fato,
  * sem obrigar o usuário a digitar o período em toda abertura.
  */
-async function defaultPeriodLabel(db: D1Database, reference = new Date()): Promise<string> {
+async function defaultPeriodLabel(db: D1Database, companyId: string, reference = new Date()): Promise<string> {
   const row = await oneRow<{ value: string }>(
     db,
-    `SELECT value FROM settings WHERE key = 'inventory.periodicity'`,
+    `SELECT value FROM settings WHERE key = 'inventory.periodicity' AND company_id = ?`,
+    [companyId],
   );
   const periodicity = row?.value ?? "monthly";
   const year = reference.getUTCFullYear();
@@ -126,14 +128,15 @@ const INVENTORY_SELECT = `
 
 router.get("/", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["i.company_id = ?"];
+  const params: (string | number)[] = [companyId];
   const status = url.searchParams.get("status")?.trim();
   const locationId = url.searchParams.get("locationId")?.trim();
   const period = url.searchParams.get("period")?.trim();
@@ -167,8 +170,13 @@ router.get("/", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c) => {
 
 router.get("/:id", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${INVENTORY_SELECT} WHERE i.id = ?`, [id]);
+  const row = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `${INVENTORY_SELECT} WHERE i.id = ? AND i.company_id = ?`,
+    [id, companyId],
+  );
   if (!row) throw notFound("Inventário não encontrado.");
   assertLocationAllowed(user, row.location_id ? String(row.location_id) : null);
   return c.json({ inventory: mapInventory(row) });
@@ -201,7 +209,8 @@ router.get("/:id/items", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c
   const search = url.searchParams.get("search")?.trim();
 
   const user = currentUser(c);
-  const inventory = await requireInventory(c.env.DB, id);
+  const companyId = tenantId(c);
+  const inventory = await requireInventory(c.env.DB, companyId, id);
   assertLocationAllowed(user, inventory.location_id);
 
   const clauses = ["ii.inventory_id = ?"];
@@ -226,8 +235,13 @@ router.get("/:id/items", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c
 /** Relatório de fechamento / acompanhamento do ciclo. */
 router.get("/:id/report", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const inventory = await oneRow<Record<string, unknown>>(c.env.DB, `${INVENTORY_SELECT} WHERE i.id = ?`, [id]);
+  const inventory = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `${INVENTORY_SELECT} WHERE i.id = ? AND i.company_id = ?`,
+    [id, companyId],
+  );
   if (!inventory) throw notFound("Inventário não encontrado.");
   assertLocationAllowed(user, inventory.location_id ? String(inventory.location_id) : null);
 
@@ -298,48 +312,51 @@ router.get("/:id/report", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (
  */
 router.post("/", requirePermission(PERMISSIONS.INVENTORY_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, openBody);
   assertLocationAllowed(user, body.locationId);
 
   const location = await oneRow<{ id: string; name: string; is_active: number }>(
     c.env.DB,
-    `SELECT id, name, is_active FROM locations WHERE id = ?`,
-    [body.locationId],
+    `SELECT id, name, is_active FROM locations WHERE id = ? AND company_id = ?`,
+    [body.locationId, companyId],
   );
   if (!location) throw notFound("Local não encontrado.");
   if (location.is_active !== 1) throw badRequest("Não é possível abrir inventário em um local inativo.");
 
   const open = await oneRow<{ id: string; code: string }>(
     c.env.DB,
-    `SELECT id, code FROM inventories WHERE location_id = ? AND status = 'open'`,
-    [body.locationId],
+    `SELECT id, code FROM inventories WHERE location_id = ? AND status = 'open' AND company_id = ?`,
+    [body.locationId, companyId],
   );
   if (open) throw conflict(`Já existe um inventário aberto para este local (${open.code}).`);
 
   const id = uuid();
   const ts = nowIso();
-  const code = buildCode("INV", await nextCounter(c.env.DB, "inventory"));
-  const periodLabel = body.periodLabel?.trim() || (await defaultPeriodLabel(c.env.DB));
+  const code = buildCode("INV", await nextCounter(c.env.DB, companyId, "inventory"));
+  const periodLabel = body.periodLabel?.trim() || (await defaultPeriodLabel(c.env.DB, companyId));
 
   const candidates = await allRows<{ id: string; qty_milli: number; is_active: number }>(
     c.env.DB,
     `SELECT p.id, COALESCE(s.qty_milli, 0) AS qty_milli, p.is_active
        FROM products p
-       LEFT JOIN stock s ON s.product_id = p.id AND s.location_id = ?
-      WHERE COALESCE(s.qty_milli, 0) <> 0
-         OR EXISTS (SELECT 1 FROM movements m
-                     WHERE m.product_id = p.id
-                       AND (m.from_location_id = ? OR m.to_location_id = ?))
-         OR (p.is_active = 1 AND p.min_qty_milli > 0)
+       LEFT JOIN stock s ON s.product_id = p.id AND s.location_id = ? AND s.company_id = p.company_id
+      WHERE p.company_id = ?
+        AND (COALESCE(s.qty_milli, 0) <> 0
+          OR EXISTS (SELECT 1 FROM movements m
+                      WHERE m.product_id = p.id
+                        AND m.company_id = ?
+                        AND (m.from_location_id = ? OR m.to_location_id = ?))
+          OR (p.is_active = 1 AND p.min_qty_milli > 0))
       ORDER BY p.name`,
-    [body.locationId, body.locationId, body.locationId],
+    [body.locationId, companyId, companyId, body.locationId, body.locationId],
   );
 
   const info = clientInfo(c);
   const header = c.env.DB.prepare(
-    `INSERT INTO inventories (id, code, period_label, location_id, status, opened_by, opened_at, notes)
-     VALUES (?,?,?,?,'open',?,?,?)`,
-  ).bind(id, code, periodLabel, body.locationId, user.id, ts, body.notes ?? null);
+    `INSERT INTO inventories (id, company_id, code, period_label, location_id, status, opened_by, opened_at, notes)
+     VALUES (?,?,?,?,?,'open',?,?,?)`,
+  ).bind(id, companyId, code, periodLabel, body.locationId, user.id, ts, body.notes ?? null);
 
   const itemStatements = candidates.map((p) =>
     c.env.DB
@@ -378,7 +395,8 @@ router.post("/", requirePermission(PERMISSIONS.INVENTORY_CREATE), async (c) => {
  */
 router.post("/:id/sync-items", requirePermission(PERMISSIONS.INVENTORY_CREATE), async (c) => {
   const user = currentUser(c);
-  const inventory = await requireInventory(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const inventory = await requireInventory(c.env.DB, companyId, c.req.param("id"));
   assertLocationAllowed(user, inventory.location_id);
   if (inventory.status !== "open") throw conflict("Somente inventários abertos podem receber novos itens.");
 
@@ -386,12 +404,13 @@ router.post("/:id/sync-items", requirePermission(PERMISSIONS.INVENTORY_CREATE), 
     c.env.DB,
     `SELECT p.id, COALESCE(s.qty_milli, 0) AS qty_milli, p.created_at
        FROM products p
-       LEFT JOIN stock s ON s.product_id = p.id AND s.location_id = ?
-      WHERE p.is_active = 1
+       LEFT JOIN stock s ON s.product_id = p.id AND s.location_id = ? AND s.company_id = p.company_id
+      WHERE p.company_id = ?
+        AND p.is_active = 1
         AND NOT EXISTS (SELECT 1 FROM inventory_items ii
                          WHERE ii.inventory_id = ? AND ii.product_id = p.id)
       ORDER BY p.name`,
-    [inventory.location_id, inventory.id],
+    [inventory.location_id, companyId, inventory.id],
   );
 
   if (missing.length === 0) return c.json({ ok: true, added: 0 });
@@ -440,7 +459,8 @@ router.post("/:id/sync-items", requirePermission(PERMISSIONS.INVENTORY_CREATE), 
  */
 router.post("/:id/items/:itemId/count", requirePermission(PERMISSIONS.INVENTORY_COUNT), async (c) => {
   const user = currentUser(c);
-  const inventory = await requireInventory(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const inventory = await requireInventory(c.env.DB, companyId, c.req.param("id"));
   const itemId = c.req.param("itemId");
   const body = await parseBody(c, countBody);
 
@@ -542,7 +562,8 @@ router.post("/:id/items/:itemId/count", requirePermission(PERMISSIONS.INVENTORY_
 /** Dispensa um item do ciclo, com justificativa registrada. */
 router.post("/:id/items/:itemId/skip", requirePermission(PERMISSIONS.INVENTORY_COUNT), async (c) => {
   const user = currentUser(c);
-  const inventory = await requireInventory(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const inventory = await requireInventory(c.env.DB, companyId, c.req.param("id"));
   assertLocationAllowed(user, inventory.location_id);
   const itemId = c.req.param("itemId");
   const body = await parseBody(c, skipBody);
@@ -595,7 +616,8 @@ router.post("/:id/items/:itemId/skip", requirePermission(PERMISSIONS.INVENTORY_C
  */
 router.post("/:id/items/:itemId/adjust", requirePermission(PERMISSIONS.INVENTORY_ADJUST), async (c) => {
   const user = currentUser(c);
-  const inventory = await requireInventory(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const inventory = await requireInventory(c.env.DB, companyId, c.req.param("id"));
   const itemId = c.req.param("itemId");
   const body = await parseBody(c, adjustBody);
 
@@ -621,8 +643,8 @@ router.post("/:id/items/:itemId/adjust", requirePermission(PERMISSIONS.INVENTORY
 
   const live = await oneRow<{ qty_milli: number }>(
     c.env.DB,
-    `SELECT COALESCE(qty_milli, 0) AS qty_milli FROM stock WHERE product_id = ? AND location_id = ?`,
-    [item.product_id, inventory.location_id],
+    `SELECT COALESCE(qty_milli, 0) AS qty_milli FROM stock WHERE product_id = ? AND location_id = ? AND company_id = ?`,
+    [item.product_id, inventory.location_id, companyId],
   );
   const liveMilli = live?.qty_milli ?? 0;
   const delta = item.counted_qty_milli - liveMilli;
@@ -659,7 +681,7 @@ router.post("/:id/items/:itemId/adjust", requirePermission(PERMISSIONS.INVENTORY
       userId: user.id,
     };
 
-    const [movement] = await recordMovements(c.env.DB, { id: user.id, name: user.name }, [request], {
+    const [movement] = await recordMovements(c.env.DB, companyId, { id: user.id, name: user.name }, [request], {
       // O id do movimento já está disponível ao montar o lote, portanto o item
       // e atualizado e vinculado DENTRO da mesma transação.
       extraStatements: (recorded) => [
@@ -694,7 +716,8 @@ router.post("/:id/items/:itemId/adjust", requirePermission(PERMISSIONS.INVENTORY
 
 router.post("/:id/close", requirePermission(PERMISSIONS.INVENTORY_CLOSE), async (c) => {
   const user = currentUser(c);
-  const inventory = await requireInventory(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const inventory = await requireInventory(c.env.DB, companyId, c.req.param("id"));
   const body = await parseBody(c, closeBody);
 
   if (inventory.status !== "open") throw conflict("Este inventário não está aberto.");
@@ -732,8 +755,8 @@ router.post("/:id/close", requirePermission(PERMISSIONS.INVENTORY_CLOSE), async 
   const info = clientInfo(c);
   await c.env.DB.batch([
     c.env.DB
-      .prepare(`UPDATE inventories SET status = 'closed', closed_by = ?, closed_at = ? WHERE id = ?`)
-      .bind(user.id, ts, inventory.id),
+      .prepare(`UPDATE inventories SET status = 'closed', closed_by = ?, closed_at = ? WHERE id = ? AND company_id = ?`)
+      .bind(user.id, ts, inventory.id, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "inventory",
@@ -757,7 +780,8 @@ router.post("/:id/close", requirePermission(PERMISSIONS.INVENTORY_CLOSE), async 
  */
 router.post("/:id/reopen", requirePermission(PERMISSIONS.INVENTORY_REOPEN), async (c) => {
   const user = currentUser(c);
-  const inventory = await requireInventory(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const inventory = await requireInventory(c.env.DB, companyId, c.req.param("id"));
   const body = await parseBody(c, reopenBody);
 
   if (inventory.status !== "closed") throw conflict("Somente inventários encerrados podem ser reabertos.");
@@ -768,9 +792,9 @@ router.post("/:id/reopen", requirePermission(PERMISSIONS.INVENTORY_REOPEN), asyn
     c.env.DB
       .prepare(
         `UPDATE inventories SET status = 'open', closed_by = NULL, closed_at = NULL,
-                reopen_count = reopen_count + 1 WHERE id = ?`,
+                reopen_count = reopen_count + 1 WHERE id = ? AND company_id = ?`,
       )
-      .bind(inventory.id),
+      .bind(inventory.id, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "inventory",
@@ -800,12 +824,12 @@ interface InventoryRow {
   period_label: string;
 }
 
-async function requireInventory(db: D1Database, id: string | undefined): Promise<InventoryRow> {
+async function requireInventory(db: D1Database, companyId: string, id: string | undefined): Promise<InventoryRow> {
   if (!id) throw badRequest("Inventário não informado.");
   const row = await oneRow<InventoryRow>(
     db,
-    `SELECT id, code, location_id, status, reopen_count, period_label FROM inventories WHERE id = ?`,
-    [id],
+    `SELECT id, code, location_id, status, reopen_count, period_label FROM inventories WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound("Inventário não encontrado.");
   return row;

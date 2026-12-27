@@ -51,8 +51,9 @@ export async function recordMaterialUse(
   const productIds = [...new Set(input.items.map((i) => i.productId))];
   const products = await allRows<{ id: string; is_active: number; name: string }>(
     db,
-    `SELECT id, is_active, name FROM products WHERE id IN (${productIds.map(() => "?").join(",")})`,
-    productIds,
+    `SELECT id, is_active, name FROM products
+      WHERE company_id = ? AND id IN (${productIds.map(() => "?").join(",")})`,
+    [user.companyId, ...productIds],
   );
   if (products.length !== productIds.length) throw badRequest("Um dos produtos informados não existe.");
   const inactive = products.filter((p) => p.is_active !== 1);
@@ -76,9 +77,9 @@ export async function recordMaterialUse(
     productName: products.find((p) => p.id === item.productId)?.name,
   }));
 
-  await assertSufficientStock(db, requests);
+  await assertSufficientStock(db, user.companyId, requests);
 
-  return recordMovements(db, { id: user.id, name: user.name }, requests, {
+  return recordMovements(db, user.companyId, { id: user.id, name: user.name }, requests, {
     extraStatements: extraStatements
       ? (results) => extraStatements(results)
       : undefined,
@@ -104,6 +105,7 @@ export interface MaterialUseRow {
 /** Materiais utilizados em um ticket ou ordem de serviço, em ordem cronológica. */
 export async function listMaterialUse(
   db: D1Database,
+  companyId: string,
   refType: "ticket" | "work_order",
   refId: string,
 ): Promise<MaterialUseRow[]> {
@@ -118,9 +120,9 @@ export async function listMaterialUse(
        JOIN uoms u ON u.id = p.uom_id
        LEFT JOIN locations l ON l.id = m.from_location_id
        JOIN users us ON us.id = m.user_id
-      WHERE m.ref_type = ? AND m.ref_id = ? AND m.type = 'maintenance_use'
+      WHERE m.company_id = ? AND m.ref_type = ? AND m.ref_id = ? AND m.type = 'maintenance_use'
       ORDER BY m.occurred_at, m.id`,
-    [refType, refId],
+    [companyId, refType, refId],
   );
 
   return rows.map((r) => ({

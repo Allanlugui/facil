@@ -2,10 +2,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { auditStatement, clientInfo } from "../audit";
-import { allRows, countRows, insertStatement, oneRow } from "../db";
+import { allRows, countRows, oneRow } from "../db";
 import { ApiError, parseBody } from "../errors";
 import { notificationStatements, usersWithPermission } from "../notify";
 import { outboxStatement } from "../outbox";
+import { DEFAULT_COMPANY_ID, tenantInsertStatement } from "../tenant";
 import { buildCode, nextCounter, nowIso, uuid } from "../util";
 import { PERMISSIONS } from "@shared/permissions";
 
@@ -53,13 +54,16 @@ router.post("/tickets", async (c) => {
   }
 
   const body = await parseBody(c, intakeBody);
+  // Fluxo publico autenticado por chave de servico: sem sessao, o tenant e a
+  // empresa padrao da instalacao (unica empresa provisionada nesta fase).
+  const companyId = DEFAULT_COMPANY_ID;
   const ip = c.req.header("cf-connecting-ip") ?? c.req.header("x-forwarded-for") ?? "unknown";
   const ts = nowIso();
   const since = new Date(Date.now() - 10 * 60 * 1000).toISOString();
   const recent = await countRows(
     c.env.DB,
-    `SELECT COUNT(*) FROM ticket_intake_events WHERE ip = ? AND created_at >= ?`,
-    [ip, since],
+    `SELECT COUNT(*) FROM ticket_intake_events WHERE ip = ? AND created_at >= ? AND company_id = ?`,
+    [ip, since, companyId],
   );
   if (recent >= 30) {
     throw new ApiError(429, "RATE_LIMITED", "Muitas chamadas de integração. Tente novamente em alguns minutos.");
@@ -71,30 +75,30 @@ router.post("/tickets", async (c) => {
   await c.env.DB
     .prepare(
       `INSERT OR IGNORE INTO users
-         (id, name, email, password_hash, password_salt, password_iterations, role_id,
+         (id, company_id, name, email, password_hash, password_salt, password_iterations, role_id,
           unit_id, employee_code, phone, job_title, notes, is_active, must_change_password,
           last_login_at, created_at, updated_at)
        VALUES
-         ('user_intake', 'Integracao externa', 'intake@local.invalid', NULL, NULL, NULL,
+         ('user_intake', ?, 'Integracao externa', 'intake@local.invalid', NULL, NULL, NULL,
           'role_requester', NULL, NULL, NULL, 'Canal externo',
           'Solicitante tecnico dos tickets recebidos por API. Nao utilize para login.',
           1, 0, NULL, ?, ?)`,
     )
-    .bind(ts, ts)
+    .bind(companyId, ts, ts)
     .run();
 
   const existing = await oneRow<{ id: string; code: string }>(
     c.env.DB,
-    `SELECT id, code FROM tickets WHERE source = ? AND external_ref = ?`,
-    [body.source, body.externalRef],
+    `SELECT id, code FROM tickets WHERE source = ? AND external_ref = ? AND company_id = ?`,
+    [body.source, body.externalRef, companyId],
   );
   if (existing) {
     await c.env.DB
       .prepare(
-        `INSERT INTO ticket_intake_events (id, source, ip, external_ref, ticket_id, outcome, created_at)
-         VALUES (?, ?, ?, ?, ?, 'duplicate', ?)`,
+        `INSERT INTO ticket_intake_events (id, company_id, source, ip, external_ref, ticket_id, outcome, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'duplicate', ?)`,
       )
-      .bind(uuid(), body.source, ip, body.externalRef, existing.id, ts)
+      .bind(uuid(), companyId, body.source, ip, body.externalRef, existing.id, ts)
       .run();
     return c.json({ id: existing.id, code: existing.code, duplicate: true }, 200);
   }
@@ -102,20 +106,20 @@ router.post("/tickets", async (c) => {
   const category = body.categoryCode
     ? await oneRow<{ id: string }>(
         c.env.DB,
-        `SELECT id FROM ticket_categories WHERE code = ? AND is_active = 1`,
-        [body.categoryCode],
+        `SELECT id FROM ticket_categories WHERE code = ? AND is_active = 1 AND company_id = ?`,
+        [body.categoryCode, companyId],
       )
     : null;
   const location = body.locationCode
     ? await oneRow<{ id: string }>(
         c.env.DB,
-        `SELECT id FROM locations WHERE code = ? AND is_active = 1`,
-        [body.locationCode],
+        `SELECT id FROM locations WHERE code = ? AND is_active = 1 AND company_id = ?`,
+        [body.locationCode, companyId],
       )
     : null;
 
   const id = uuid();
-  const code = buildCode("TCK", await nextCounter(c.env.DB, "ticket"));
+  const code = buildCode("TCK", await nextCounter(c.env.DB, companyId, "ticket"));
   const info = clientInfo(c);
   const contact = [
     body.requester.name,
@@ -128,9 +132,9 @@ router.post("/tickets", async (c) => {
     .filter(Boolean)
     .join("\n\n");
 
-  const assignees = await usersWithPermission(c.env.DB, PERMISSIONS.TICKETS_ASSIGN);
+  const assignees = await usersWithPermission(c.env.DB, companyId, PERMISSIONS.TICKETS_ASSIGN);
   const statements: D1PreparedStatement[] = [
-    insertStatement(c.env.DB, "tickets", {
+    tenantInsertStatement(c.env.DB, companyId, "tickets", {
       id,
       code,
       title: body.title,
@@ -149,7 +153,7 @@ router.post("/tickets", async (c) => {
       created_at: ts,
       updated_at: ts,
     }),
-    insertStatement(c.env.DB, "ticket_intake_events", {
+    tenantInsertStatement(c.env.DB, companyId, "ticket_intake_events", {
       id: uuid(),
       source: body.source,
       ip,
@@ -184,7 +188,7 @@ router.post("/tickets", async (c) => {
       entityId: id,
       createdAt: ts,
     }),
-    outboxStatement(c.env.DB, {
+    outboxStatement(c.env.DB, companyId, {
       eventType: "ticket.intake.received",
       aggregateType: "ticket",
       aggregateId: id,
@@ -212,8 +216,8 @@ router.post("/tickets", async (c) => {
     // grava; a perdedora devolve o ticket existente em vez de um erro 500.
     const raced = await oneRow<{ id: string; code: string }>(
       c.env.DB,
-      `SELECT id, code FROM tickets WHERE source = ? AND external_ref = ?`,
-      [body.source, body.externalRef],
+      `SELECT id, code FROM tickets WHERE source = ? AND external_ref = ? AND company_id = ?`,
+      [body.source, body.externalRef, companyId],
     );
     if (raced) {
       return c.json({ id: raced.id, code: raced.code, duplicate: true }, 200);
@@ -237,8 +241,10 @@ router.get("/events", async (c) => {
     `SELECT e.id, e.source, e.external_ref, e.ticket_id, e.outcome, e.created_at,
             t.code AS ticket_code
        FROM ticket_intake_events e
-       LEFT JOIN tickets t ON t.id = e.ticket_id
+       LEFT JOIN tickets t ON t.id = e.ticket_id AND t.company_id = e.company_id
+      WHERE e.company_id = ?
       ORDER BY e.created_at DESC LIMIT 100`,
+    [DEFAULT_COMPANY_ID],
   );
   return c.json({
     items: rows.map((row) => ({

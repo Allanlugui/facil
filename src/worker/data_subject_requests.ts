@@ -26,9 +26,9 @@ import {
   updateStatement,
   WhereBuilder,
 } from "./db";
-import { recordAudit } from "./audit";
+import { recordAudit, type AuditMeta } from "./audit";
 import { badRequest, notFound } from "./errors";
-import { nowIso, uuid } from "./util";
+import { nextCounter, nowIso, uuid } from "./util";
 import type {
   DataSubjectRequest,
   DataSubjectRequestCreate,
@@ -91,6 +91,7 @@ function toDsr(r: DsrRow): DataSubjectRequest {
 
 export async function listDataSubjectRequests(
   db: D1Database,
+  companyId: string,
   filters: {
     dataSubjectId?: string;
     status?: string;
@@ -99,6 +100,7 @@ export async function listDataSubjectRequests(
   } = {},
 ): Promise<{ items: DataSubjectRequest[]; total: number }> {
   const w = new WhereBuilder();
+  w.add("dsr.company_id = ?", companyId);
   if (filters.dataSubjectId) w.add("dsr.data_subject_id = ?", filters.dataSubjectId);
   if (filters.status) w.add("dsr.status = ?", filters.status);
   if (filters.requestType) w.add("dsr.request_type = ?", filters.requestType);
@@ -133,6 +135,7 @@ export async function listDataSubjectRequests(
 
 export async function getDataSubjectRequest(
   db: D1Database,
+  companyId: string,
   id: string,
 ): Promise<DataSubjectRequest | null> {
   const row = await oneRow<DsrRow>(
@@ -146,8 +149,8 @@ export async function getDataSubjectRequest(
        FROM data_subject_requests dsr
        JOIN data_subjects ds ON ds.id = dsr.data_subject_id
        LEFT JOIN users ru ON ru.id = dsr.responsible_user_id
-      WHERE dsr.id = ?`,
-    [id],
+      WHERE dsr.id = ? AND dsr.company_id = ?`,
+    [id, companyId],
   );
   if (!row) return null;
   return toDsr(row);
@@ -155,6 +158,7 @@ export async function getDataSubjectRequest(
 
 export async function getDataSubjectRequestByCode(
   db: D1Database,
+  companyId: string,
   code: string,
 ): Promise<DataSubjectRequest | null> {
   const row = await oneRow<DsrRow>(
@@ -168,8 +172,8 @@ export async function getDataSubjectRequestByCode(
        FROM data_subject_requests dsr
        JOIN data_subjects ds ON ds.id = dsr.data_subject_id
        LEFT JOIN users ru ON ru.id = dsr.responsible_user_id
-      WHERE dsr.code = ?`,
-    [code],
+      WHERE dsr.code = ? AND dsr.company_id = ?`,
+    [code, companyId],
   );
   if (!row) return null;
   return toDsr(row);
@@ -177,6 +181,7 @@ export async function getDataSubjectRequestByCode(
 
 export async function listDataSubjectRequestsForSubject(
   db: D1Database,
+  companyId: string,
   subjectId: string,
 ): Promise<DataSubjectRequest[]> {
   const rows = await allRows<DsrRow>(
@@ -190,9 +195,9 @@ export async function listDataSubjectRequestsForSubject(
        FROM data_subject_requests dsr
        JOIN data_subjects ds ON ds.id = dsr.data_subject_id
        LEFT JOIN users ru ON ru.id = dsr.responsible_user_id
-      WHERE dsr.data_subject_id = ?
+      WHERE dsr.data_subject_id = ? AND dsr.company_id = ?
       ORDER BY dsr.requested_at DESC`,
-    [subjectId],
+    [subjectId, companyId],
   );
   return rows.map(toDsr);
 }
@@ -206,13 +211,14 @@ export async function createDataSubjectRequest(
   input: DataSubjectRequestCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataSubjectRequest> {
+  const companyId = meta.companyId;
   // Valida titular
   const subject = await oneRow<{ id: string; is_active: number }>(
     db,
-    `SELECT id, is_active FROM data_subjects WHERE id = ?`,
-    [input.data_subject_id],
+    `SELECT id, is_active FROM data_subjects WHERE id = ? AND company_id = ?`,
+    [input.data_subject_id, companyId],
   );
   if (!subject) throw badRequest("Titular informado não existe.");
   if (!subject.is_active) throw badRequest("O titular informado está inativo.");
@@ -221,13 +227,14 @@ export async function createDataSubjectRequest(
   const requestedAt = input.requested_at || nowIso();
   const dueDate = addDaysIsoDate(requestedAt, 15);
 
-  const counter = await requireCounter(db, "dsr");
+  const counter = await nextCounter(db, companyId, "dsr");
   const code = `DSR-${new Date().getUTCFullYear()}-${String(counter).padStart(6, "0")}`;
   const id = uuid();
   const ts = nowIso();
 
   await insertStatement(db, "data_subject_requests", {
     id,
+    company_id: companyId,
     code,
     data_subject_id: input.data_subject_id,
     request_type: input.request_type,
@@ -253,7 +260,7 @@ export async function createDataSubjectRequest(
     ...meta,
   });
 
-  const created = await getDataSubjectRequest(db, id);
+  const created = await getDataSubjectRequest(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar solicitação após criação.");
   return created;
 }
@@ -268,9 +275,10 @@ export async function updateDataSubjectRequest(
   input: DataSubjectRequestUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataSubjectRequest> {
-  const existing = await getDataSubjectRequest(db, id);
+  const companyId = meta.companyId;
+  const existing = await getDataSubjectRequest(db, companyId, id);
   if (!existing) throw notFound("Solicitação não encontrada.");
 
   const before = { ...existing };
@@ -285,7 +293,7 @@ export async function updateDataSubjectRequest(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "data_subject_requests", id, data).run();
+    await updateStatement(db, "data_subject_requests", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -299,26 +307,9 @@ export async function updateDataSubjectRequest(
     });
   }
 
-  const updated = await getDataSubjectRequest(db, id);
+  const updated = await getDataSubjectRequest(db, companyId, id);
   if (!updated) throw notFound("Solicitação não encontrada após atualização.");
   return updated;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Contador                                                                   */
-/* -------------------------------------------------------------------------- */
-
-async function requireCounter(db: D1Database, name: string): Promise<number> {
-  const row = await db
-    .prepare(
-      `INSERT INTO counters (name, value) VALUES (?, 1)
-       ON CONFLICT(name) DO UPDATE SET value = counters.value + 1
-       RETURNING value`,
-    )
-    .bind(name)
-    .first<{ value: number }>();
-  if (!row) throw new Error(`Falha ao incrementar o contador "${name}".`);
-  return row.value;
 }
 
 /* -------------------------------------------------------------------------- */

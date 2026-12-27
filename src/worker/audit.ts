@@ -1,5 +1,6 @@
 import type { Context } from "hono";
 import type { AppEnv } from "./types";
+import { companyOfContext } from "./tenant";
 import { nowIso, uuid } from "./util";
 
 export interface AuditActor {
@@ -7,7 +8,20 @@ export interface AuditActor {
   name: string;
 }
 
+/**
+ * Cabecalho do cliente para auditoria e escopo (`clientInfo(c)`).
+ * `companyId` vem da sessao; libs LGPD recebem este objeto e usam o tenant
+ * tanto para escopar queries quanto para gravar `audit_log.company_id`.
+ */
+export interface AuditMeta {
+  ip: string | null;
+  userAgent: string | null;
+  companyId: string;
+}
+
 export interface AuditInput {
+  /** Empresa dona do evento. Sessao autenticada = empresa do usuario. */
+  companyId: string;
   actor: AuditActor | null;
   module: string;
   action: string;
@@ -39,12 +53,13 @@ export function auditStatement(db: D1Database, input: AuditInput): D1PreparedSta
   return db
     .prepare(
       `INSERT INTO audit_log
-         (id, actor_id, actor_name, module, action, entity_type, entity_id,
+         (id, company_id, actor_id, actor_name, module, action, entity_type, entity_id,
           before_json, after_json, result, reason, ip, user_agent, created_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       uuid(),
+      input.companyId,
       input.actor?.id ?? null,
       input.actor?.name ?? "sistema",
       input.module,
@@ -66,11 +81,17 @@ export async function recordAudit(db: D1Database, input: AuditInput): Promise<vo
   await auditStatement(db, input).run();
 }
 
-/** IP e user-agent do cliente. Armazenados apenas para auditoria. */
-export function clientInfo(c: Context<AppEnv>): { ip: string | null; userAgent: string | null } {
+/**
+ * IP, user-agent e empresa do cliente para auditoria.
+ *
+ * A empresa sai sempre da sessao (`c.get("user")`); em rotas publicas sem
+ * sessao cai na empresa padrao (fluxos de login/setup/intake).
+ */
+export function clientInfo(c: Context<AppEnv>): AuditMeta {
   const headers = c.req.raw.headers;
   return {
     ip: headers.get("cf-connecting-ip") ?? headers.get("x-forwarded-for") ?? null,
     userAgent: headers.get("user-agent")?.slice(0, 500) ?? null,
+    companyId: companyOfContext(c),
   };
 }

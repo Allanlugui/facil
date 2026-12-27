@@ -16,7 +16,7 @@ import {
   oneRow,
   updateStatement,
 } from "./db";
-import { recordAudit } from "./audit";
+import { recordAudit, type AuditMeta } from "./audit";
 import { badRequest, conflict, notFound } from "./errors";
 import { nowIso, uuid } from "./util";
 import type {
@@ -75,56 +75,70 @@ function toDpo(r: DpoRow): DataProtectionOfficer {
 /* Listagem                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export async function listDpo(db: D1Database): Promise<DataProtectionOfficer[]> {
+export async function listDpo(db: D1Database, companyId: string): Promise<DataProtectionOfficer[]> {
   const rows = await allRows<DpoRow>(
     db,
     `SELECT id, code, name, email, phone, department, active_from, active_until,
             is_active, created_by, created_at, updated_at,
             deactivated_at, deactivated_by, deactivation_reason
        FROM data_protection_officers
+      WHERE company_id = ?
       ORDER BY active_from DESC, name ASC`,
+    [companyId],
   );
   return rows.map(toDpo);
 }
 
-export async function getDpo(db: D1Database, id: string): Promise<DataProtectionOfficer | null> {
+export async function getDpo(
+  db: D1Database,
+  companyId: string,
+  id: string,
+): Promise<DataProtectionOfficer | null> {
   const row = await oneRow<DpoRow>(
     db,
     `SELECT id, code, name, email, phone, department, active_from, active_until,
             is_active, created_by, created_at, updated_at,
             deactivated_at, deactivated_by, deactivation_reason
        FROM data_protection_officers
-      WHERE id = ?`,
-    [id],
+      WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) return null;
   return toDpo(row);
 }
 
-export async function getDpoByCode(db: D1Database, code: string): Promise<DataProtectionOfficer | null> {
+export async function getDpoByCode(
+  db: D1Database,
+  companyId: string,
+  code: string,
+): Promise<DataProtectionOfficer | null> {
   const row = await oneRow<DpoRow>(
     db,
     `SELECT id, code, name, email, phone, department, active_from, active_until,
             is_active, created_by, created_at, updated_at,
             deactivated_at, deactivated_by, deactivation_reason
        FROM data_protection_officers
-      WHERE code = ?`,
-    [code],
+      WHERE code = ? AND company_id = ?`,
+    [code, companyId],
   );
   if (!row) return null;
   return toDpo(row);
 }
 
-export async function getActiveDpo(db: D1Database): Promise<DataProtectionOfficer | null> {
+export async function getActiveDpo(
+  db: D1Database,
+  companyId: string,
+): Promise<DataProtectionOfficer | null> {
   const row = await oneRow<DpoRow>(
     db,
     `SELECT id, code, name, email, phone, department, active_from, active_until,
             is_active, created_by, created_at, updated_at,
             deactivated_at, deactivated_by, deactivation_reason
        FROM data_protection_officers
-      WHERE is_active = 1
+      WHERE company_id = ? AND is_active = 1
       ORDER BY active_from DESC
       LIMIT 1`,
+    [companyId],
   );
   if (!row) return null;
   return toDpo(row);
@@ -139,32 +153,39 @@ export async function createDpo(
   input: DataProtectionOfficerCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataProtectionOfficer> {
+  const companyId = meta.companyId;
   const existingCode = await oneRow<{ id: string }>(
     db,
-    `SELECT id FROM data_protection_officers WHERE code = ?`,
-    [input.code],
+    `SELECT id FROM data_protection_officers WHERE code = ? AND company_id = ?`,
+    [input.code, companyId],
   );
   if (existingCode) throw conflict(`Já existe um encarregado com o código "${input.code}".`);
 
   const existingEmail = await oneRow<{ id: string }>(
     db,
-    `SELECT id FROM data_protection_officers WHERE email = ?`,
-    [input.email],
+    `SELECT id FROM data_protection_officers WHERE email = ? AND company_id = ?`,
+    [input.email, companyId],
   );
   if (existingEmail) throw conflict(`Já existe um encarregado com o e-mail "${input.email}".`);
 
   // Só um encarregado ativo por vez: desativa o anterior, se houver.
-  const currentActive = await getActiveDpo(db);
+  const currentActive = await getActiveDpo(db, companyId);
   if (currentActive) {
-    await updateStatement(db, "data_protection_officers", currentActive.id, {
-      is_active: 0,
-      deactivated_at: nowIso(),
-      deactivated_by: actorId,
-      deactivation_reason: "Substituído por novo encarregado designado.",
-      updated_at: nowIso(),
-    }).run();
+    await updateStatement(
+      db,
+      "data_protection_officers",
+      currentActive.id,
+      {
+        is_active: 0,
+        deactivated_at: nowIso(),
+        deactivated_by: actorId,
+        deactivation_reason: "Substituído por novo encarregado designado.",
+        updated_at: nowIso(),
+      },
+      companyId,
+    ).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -182,6 +203,7 @@ export async function createDpo(
   const ts = nowIso();
   await insertStatement(db, "data_protection_officers", {
     id,
+    company_id: companyId,
     code: input.code,
     name: input.name,
     email: input.email,
@@ -205,7 +227,7 @@ export async function createDpo(
     ...meta,
   });
 
-  const created = await getDpo(db, id);
+  const created = await getDpo(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar encarregado após criação.");
   return created;
 }
@@ -220,9 +242,10 @@ export async function updateDpo(
   input: DataProtectionOfficerUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataProtectionOfficer> {
-  const existing = await getDpo(db, id);
+  const companyId = meta.companyId;
+  const existing = await getDpo(db, companyId, id);
   if (!existing) throw notFound("Encarregado não encontrado.");
 
   const before = { ...existing };
@@ -238,7 +261,7 @@ export async function updateDpo(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "data_protection_officers", id, data).run();
+    await updateStatement(db, "data_protection_officers", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -252,7 +275,7 @@ export async function updateDpo(
     });
   }
 
-  const updated = await getDpo(db, id);
+  const updated = await getDpo(db, companyId, id);
   if (!updated) throw notFound("Encarregado não encontrado após atualização.");
   return updated;
 }
@@ -267,20 +290,27 @@ export async function deactivateDpo(
   reason: string | null,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataProtectionOfficer> {
-  const existing = await getDpo(db, id);
+  const companyId = meta.companyId;
+  const existing = await getDpo(db, companyId, id);
   if (!existing) throw notFound("Encarregado não encontrado.");
   if (!existing.is_active) throw badRequest("O encarregado já está desativado.");
 
   const ts = nowIso();
-  await updateStatement(db, "data_protection_officers", id, {
-    is_active: 0,
-    deactivated_at: ts,
-    deactivated_by: actorId,
-    deactivation_reason: reason ?? null,
-    updated_at: ts,
-  }).run();
+  await updateStatement(
+    db,
+    "data_protection_officers",
+    id,
+    {
+      is_active: 0,
+      deactivated_at: ts,
+      deactivated_by: actorId,
+      deactivation_reason: reason ?? null,
+      updated_at: ts,
+    },
+    companyId,
+  ).run();
 
   await recordAudit(db, {
     actor: { id: actorId, name: actorName },
@@ -293,7 +323,7 @@ export async function deactivateDpo(
     ...meta,
   });
 
-  const deactivated = await getDpo(db, id);
+  const deactivated = await getDpo(db, companyId, id);
   if (!deactivated) throw notFound("Encarregado não encontrado após desativação.");
   return deactivated;
 }

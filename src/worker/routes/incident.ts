@@ -10,6 +10,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { requireAuth, requirePermission } from "../auth";
+import { clientInfo } from "../audit";
+import { tenantId } from "../tenant";
 import { badRequest, conflict, parseBody, parseQuery } from "../errors";
 import {
   createSecurityIncident,
@@ -80,7 +82,7 @@ const listIncidentQuery = z.object({
 router.get("/", requirePermission("incident.view"), async (c) => {
   const { status, severity, search } = parseQuery(c, listIncidentQuery);
 
-  const { items, total } = await listSecurityIncidents(c.env.DB, { status, severity, search });
+  const { items, total } = await listSecurityIncidents(c.env.DB, tenantId(c), { status, severity, search });
   return c.json({ items, total });
 });
 
@@ -92,7 +94,7 @@ router.post("/", requirePermission("incident.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, incidentCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   try {
     const created = await createSecurityIncident(c.env.DB, input, user.id, user.name, meta);
@@ -115,7 +117,7 @@ router.patch("/:id", requirePermission("incident.manage"), async (c) => {
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador do incidente é obrigatório.");
   const input = await parseBody(c, incidentUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateSecurityIncident(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: updated });

@@ -22,9 +22,9 @@ import {
   updateStatement,
   WhereBuilder,
 } from "./db";
-import { recordAudit } from "./audit";
+import { recordAudit, type AuditMeta } from "./audit";
 import { badRequest, conflict, notFound } from "./errors";
-import { nowIso, uuid } from "./util";
+import { nextCounter, nowIso, uuid } from "./util";
 import type {
   Consent,
   ConsentCreate,
@@ -133,35 +133,45 @@ function toConsent(r: ConsentRow): Consent {
 /* Titulares de dados                                                         */
 /* -------------------------------------------------------------------------- */
 
-export async function listDataSubjects(db: D1Database): Promise<DataSubject[]> {
+export async function listDataSubjects(db: D1Database, companyId: string): Promise<DataSubject[]> {
   const rows = await allRows<DataSubjectRow>(
     db,
     `SELECT id, code, name, email, document, role, is_active, created_at, updated_at
        FROM data_subjects
+      WHERE company_id = ?
       ORDER BY name ASC`,
+    [companyId],
   );
   return rows.map(toDataSubject);
 }
 
-export async function getDataSubject(db: D1Database, id: string): Promise<DataSubject | null> {
+export async function getDataSubject(
+  db: D1Database,
+  companyId: string,
+  id: string,
+): Promise<DataSubject | null> {
   const row = await oneRow<DataSubjectRow>(
     db,
     `SELECT id, code, name, email, document, role, is_active, created_at, updated_at
        FROM data_subjects
-      WHERE id = ?`,
-    [id],
+      WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) return null;
   return toDataSubject(row);
 }
 
-export async function getDataSubjectByCode(db: D1Database, code: string): Promise<DataSubject | null> {
+export async function getDataSubjectByCode(
+  db: D1Database,
+  companyId: string,
+  code: string,
+): Promise<DataSubject | null> {
   const row = await oneRow<DataSubjectRow>(
     db,
     `SELECT id, code, name, email, document, role, is_active, created_at, updated_at
        FROM data_subjects
-      WHERE code = ?`,
-    [code],
+      WHERE code = ? AND company_id = ?`,
+    [code, companyId],
   );
   if (!row) return null;
   return toDataSubject(row);
@@ -172,12 +182,13 @@ export async function createDataSubject(
   input: DataSubjectCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataSubject> {
+  const companyId = meta.companyId;
   const existing = await oneRow<{ id: string }>(
     db,
-    `SELECT id FROM data_subjects WHERE code = ?`,
-    [input.code],
+    `SELECT id FROM data_subjects WHERE code = ? AND company_id = ?`,
+    [input.code, companyId],
   );
   if (existing) throw conflict(`Já existe um titular com o código "${input.code}".`);
 
@@ -185,6 +196,7 @@ export async function createDataSubject(
   const ts = nowIso();
   await insertStatement(db, "data_subjects", {
     id,
+    company_id: companyId,
     code: input.code,
     name: input.name,
     email: input.email ?? null,
@@ -205,7 +217,7 @@ export async function createDataSubject(
     ...meta,
   });
 
-  const created = await getDataSubject(db, id);
+  const created = await getDataSubject(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar titular após criação.");
   return created;
 }
@@ -216,9 +228,10 @@ export async function updateDataSubject(
   input: DataSubjectUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataSubject> {
-  const existing = await getDataSubject(db, id);
+  const companyId = meta.companyId;
+  const existing = await getDataSubject(db, companyId, id);
   if (!existing) throw notFound("Titular não encontrado.");
 
   const before = { ...existing };
@@ -232,7 +245,7 @@ export async function updateDataSubject(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "data_subjects", id, data).run();
+    await updateStatement(db, "data_subjects", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -246,7 +259,7 @@ export async function updateDataSubject(
     });
   }
 
-  const updated = await getDataSubject(db, id);
+  const updated = await getDataSubject(db, companyId, id);
   if (!updated) throw notFound("Titular não encontrado após atualização.");
   return updated;
 }
@@ -257,6 +270,7 @@ export async function updateDataSubject(
 
 export async function listConsents(
   db: D1Database,
+  companyId: string,
   { page, pageSize }: { page: number; pageSize: number },
   filters: {
     dataSubjectId?: string;
@@ -267,6 +281,7 @@ export async function listConsents(
   } = {},
 ): Promise<{ items: Consent[]; total: number }> {
   const w = new WhereBuilder();
+  w.add("c.company_id = ?", companyId);
   if (filters.dataSubjectId) w.add("c.data_subject_id = ?", filters.dataSubjectId);
   if (filters.operationId) w.add("c.operation_id = ?", filters.operationId);
   if (filters.status) w.add("c.status = ?", filters.status);
@@ -306,7 +321,11 @@ export async function listConsents(
   return { items: items.map(toConsent), total };
 }
 
-export async function getConsent(db: D1Database, id: string): Promise<Consent | null> {
+export async function getConsent(
+  db: D1Database,
+  companyId: string,
+  id: string,
+): Promise<Consent | null> {
   const row = await oneRow<ConsentRow>(
     db,
     `SELECT c.id, c.code, c.data_subject_id,
@@ -325,14 +344,18 @@ export async function getConsent(db: D1Database, id: string): Promise<Consent | 
        JOIN legal_bases lb ON lb.id = c.legal_base_id
        JOIN users u ON u.id = c.consented_by
        LEFT JOIN users ur ON ur.id = c.revoked_by
-      WHERE c.id = ?`,
-    [id],
+      WHERE c.id = ? AND c.company_id = ?`,
+    [id, companyId],
   );
   if (!row) return null;
   return toConsent(row);
 }
 
-export async function getConsentByCode(db: D1Database, code: string): Promise<Consent | null> {
+export async function getConsentByCode(
+  db: D1Database,
+  companyId: string,
+  code: string,
+): Promise<Consent | null> {
   const row = await oneRow<ConsentRow>(
     db,
     `SELECT c.id, c.code, c.data_subject_id,
@@ -351,8 +374,8 @@ export async function getConsentByCode(db: D1Database, code: string): Promise<Co
        JOIN legal_bases lb ON lb.id = c.legal_base_id
        JOIN users u ON u.id = c.consented_by
        LEFT JOIN users ur ON ur.id = c.revoked_by
-      WHERE c.code = ?`,
-    [code],
+      WHERE c.code = ? AND c.company_id = ?`,
+    [code, companyId],
   );
   if (!row) return null;
   return toConsent(row);
@@ -360,6 +383,7 @@ export async function getConsentByCode(db: D1Database, code: string): Promise<Co
 
 export async function listConsentsForSubject(
   db: D1Database,
+  companyId: string,
   subjectId: string,
 ): Promise<Consent[]> {
   const rows = await allRows<ConsentRow>(
@@ -380,9 +404,9 @@ export async function listConsentsForSubject(
        JOIN legal_bases lb ON lb.id = c.legal_base_id
        JOIN users u ON u.id = c.consented_by
        LEFT JOIN users ur ON ur.id = c.revoked_by
-      WHERE c.data_subject_id = ?
+      WHERE c.data_subject_id = ? AND c.company_id = ?
       ORDER BY c.consented_at DESC`,
-    [subjectId],
+    [subjectId, companyId],
   );
   return rows.map(toConsent);
 }
@@ -392,10 +416,11 @@ export async function createConsent(
   input: ConsentCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<Consent> {
+  const companyId = meta.companyId;
   // Valida titular
-  const subject = await getDataSubject(db, input.data_subject_id);
+  const subject = await getDataSubject(db, companyId, input.data_subject_id);
   if (!subject) throw badRequest("Titular informado não existe.");
   if (!subject.is_active) throw badRequest("O titular informado está inativo.");
 
@@ -405,8 +430,8 @@ export async function createConsent(
     `SELECT dpo.id, dpo.legal_base_id, lb.is_active
        FROM data_processing_operations dpo
        JOIN legal_bases lb ON lb.id = dpo.legal_base_id
-      WHERE dpo.id = ?`,
-    [input.operation_id],
+      WHERE dpo.id = ? AND dpo.company_id = ?`,
+    [input.operation_id, companyId],
   );
   if (!operationRow) throw badRequest("Operação de tratamento informada não existe.");
   if (!operationRow.is_active) throw badRequest("A operação de tratamento informada está inativa.");
@@ -414,8 +439,8 @@ export async function createConsent(
   // Valida base legal: deve ser consentimento e ativa
   const baseRow = await oneRow<{ id: string; code: string; is_active: number }>(
     db,
-    `SELECT id, code, is_active FROM legal_bases WHERE id = ?`,
-    [input.legal_base_id],
+    `SELECT id, code, is_active FROM legal_bases WHERE id = ? AND company_id = ?`,
+    [input.legal_base_id, companyId],
   );
   if (!baseRow) throw badRequest("Base legal informada não existe.");
   if (!baseRow.is_active) throw badRequest("A base legal informada está inativa.");
@@ -427,14 +452,14 @@ export async function createConsent(
   const existingActive = await oneRow<{ id: string }>(
     db,
     `SELECT id FROM consents
-      WHERE data_subject_id = ? AND operation_id = ? AND status = 'active'`,
-    [input.data_subject_id, input.operation_id],
+      WHERE data_subject_id = ? AND operation_id = ? AND status = 'active' AND company_id = ?`,
+    [input.data_subject_id, input.operation_id, companyId],
   );
   if (existingActive) {
     throw conflict("Já existe um consentimento ativo para este titular nesta operação.");
   }
 
-  const counter = await requireCounter(db, "consent");
+  const counter = await nextCounter(db, companyId, "consent");
   const code = `CONS-${new Date().getUTCFullYear()}-${String(counter).padStart(6, "0")}`;
   const id = uuid();
   const ts = nowIso();
@@ -448,6 +473,7 @@ export async function createConsent(
 
   await insertStatement(db, "consents", {
     id,
+    company_id: companyId,
     code,
     data_subject_id: input.data_subject_id,
     operation_id: input.operation_id,
@@ -477,7 +503,7 @@ export async function createConsent(
     ...meta,
   });
 
-  const created = await getConsent(db, id);
+  const created = await getConsent(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar consentimento após criação.");
   return created;
 }
@@ -488,9 +514,10 @@ export async function updateConsent(
   input: ConsentUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<Consent> {
-  const existing = await getConsent(db, id);
+  const companyId = meta.companyId;
+  const existing = await getConsent(db, companyId, id);
   if (!existing) throw notFound("Consentimento não encontrado.");
 
   // Somente consentimentos ativos podem ser editados (revogados ficam imutáveis como prova)
@@ -514,7 +541,7 @@ export async function updateConsent(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "consents", id, data).run();
+    await updateStatement(db, "consents", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -528,7 +555,7 @@ export async function updateConsent(
     });
   }
 
-  const updated = await getConsent(db, id);
+  const updated = await getConsent(db, companyId, id);
   if (!updated) throw notFound("Consentimento não encontrado após atualização.");
   return updated;
 }
@@ -539,9 +566,10 @@ export async function revokeConsent(
   input: ConsentRevoke,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<Consent> {
-  const existing = await getConsent(db, id);
+  const companyId = meta.companyId;
+  const existing = await getConsent(db, companyId, id);
   if (!existing) throw notFound("Consentimento não encontrado.");
 
   if (existing.status !== "active") {
@@ -549,13 +577,19 @@ export async function revokeConsent(
   }
 
   const ts = nowIso();
-  await updateStatement(db, "consents", id, {
-    status: "revoked",
-    revoked_at: ts,
-    revoked_by: actorId,
-    revocation_reason: input.revocation_reason ?? null,
-    updated_at: ts,
-  }).run();
+  await updateStatement(
+    db,
+    "consents",
+    id,
+    {
+      status: "revoked",
+      revoked_at: ts,
+      revoked_by: actorId,
+      revocation_reason: input.revocation_reason ?? null,
+      updated_at: ts,
+    },
+    companyId,
+  ).run();
 
   await recordAudit(db, {
     actor: { id: actorId, name: actorName },
@@ -568,24 +602,7 @@ export async function revokeConsent(
     ...meta,
   });
 
-  const revoked = await getConsent(db, id);
+  const revoked = await getConsent(db, companyId, id);
   if (!revoked) throw notFound("Consentimento não encontrado após revogação.");
   return revoked;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Contador                                                                   */
-/* -------------------------------------------------------------------------- */
-
-async function requireCounter(db: D1Database, name: string): Promise<number> {
-  const row = await db
-    .prepare(
-      `INSERT INTO counters (name, value) VALUES (?, 1)
-       ON CONFLICT(name) DO UPDATE SET value = counters.value + 1
-       RETURNING value`,
-    )
-    .bind(name)
-    .first<{ value: number }>();
-  if (!row) throw new Error(`Falha ao incrementar o contador "${name}".`);
-  return row.value;
 }

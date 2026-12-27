@@ -17,6 +17,7 @@ import { forbidden, notFound } from "../errors";
 import { humanSize } from "../files";
 import { listMaterialUse } from "../materials";
 import { getSetting } from "./settings";
+import { tenantId } from "../tenant";
 import { nowIso, uuid } from "../util";
 
 /**
@@ -48,8 +49,8 @@ interface Identity {
   timezone: string;
 }
 
-async function loadIdentity(db: D1Database): Promise<Identity> {
-  const get = (key: string, fallback: string) => getSetting(db, key, fallback);
+async function loadIdentity(db: D1Database, companyId: string): Promise<Identity> {
+  const get = (key: string, fallback: string) => getSetting(db, companyId, key, fallback);
   return {
     name: (await get("company.name", "")).trim(),
     legalName: (await get("company.legal_name", "")).trim(),
@@ -448,7 +449,7 @@ async function saveGeneratedPdf(
     bytes: Uint8Array;
     kind: string;
     code: string;
-    requestInfo: { ip: string | null; userAgent: string | null };
+    requestInfo: { ip: string | null; userAgent: string | null; companyId: string };
     db: D1Database;
   },
 ): Promise<GeneratedDocument> {
@@ -458,11 +459,12 @@ async function saveGeneratedPdf(
     args.db
       .prepare(
         `INSERT INTO attachments
-           (id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key, uploaded_by, author_name, created_at)
-         VALUES (?,?,?,?,?,?,?, 'd1', NULL, ?, ?, ?)`,
+           (id, company_id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key, uploaded_by, author_name, created_at)
+         VALUES (?,?,?,?,?,?,?,?, 'd1', NULL, ?, ?, ?)`,
       )
       .bind(
         id,
+        args.requestInfo.companyId,
         args.entityType,
         args.entityId,
         args.filename,
@@ -492,15 +494,15 @@ async function saveGeneratedPdf(
   };
 }
 
-async function attachmentRows(db: D1Database, entityType: string, entityId: string) {
+async function attachmentRows(db: D1Database, companyId: string, entityType: string, entityId: string) {
   return allRows<Record<string, unknown>>(
     db,
     `SELECT COALESCE(a.display_name, a.filename) AS filename, a.mime_type, a.size_bytes, a.created_at,
             COALESCE(u.name, a.author_name, '-') AS uploaded_by_name
        FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
-      WHERE a.entity_type = ? AND a.entity_id = ? AND a.deleted_at IS NULL
+      WHERE a.entity_type = ? AND a.entity_id = ? AND a.company_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at ASC, a.id ASC`,
-    [entityType, entityId],
+    [entityType, entityId, companyId],
   );
 }
 
@@ -551,6 +553,7 @@ function drawMaterials(
 
 router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const info = clientInfo(c);
 
@@ -571,8 +574,8 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
        LEFT JOIN users asg ON asg.id = t.assignee_id
        LEFT JOIN users rb ON rb.id = t.resolved_by
        LEFT JOIN work_orders wo ON wo.ticket_id = t.id
-      WHERE t.id = ?`,
-    [id],
+      WHERE t.id = ? AND t.company_id = ?`,
+    [id, companyId],
   );
   if (!ticket) throw notFound("Ticket não encontrado.");
 
@@ -586,7 +589,7 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
   }
   assertLocationAllowed(user, ticket.location_id ? String(ticket.location_id) : null);
 
-  const identity = await loadIdentity(c.env.DB);
+  const identity = await loadIdentity(c.env.DB, companyId);
   const ts = nowIso();
   const emittedAt = formatDateTimePdf(ts, identity.timezone);
 
@@ -600,8 +603,8 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
   const visibleComments = comments.filter(
     (cm) => Number(cm.is_internal) === 0 || seesAll,
   );
-  const materials = await listMaterialUse(c.env.DB, "ticket", id);
-  const attachments = await attachmentRows(c.env.DB, "ticket", id);
+  const materials = await listMaterialUse(c.env.DB, companyId, "ticket", id);
+  const attachments = await attachmentRows(c.env.DB, companyId, "ticket", id);
 
   const builder = new PdfBuilder();
   await builder.init();
@@ -701,6 +704,7 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
 
 router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const info = clientInfo(c);
 
@@ -724,20 +728,20 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
        LEFT JOIN tickets t ON t.id = w.ticket_id
        LEFT JOIN users rq ON rq.id = t.requester_id
        LEFT JOIN work_orders pw ON pw.id = w.parent_work_order_id
-      WHERE w.id = ?`,
-    [id],
+      WHERE w.id = ? AND w.company_id = ?`,
+    [id, companyId],
   );
   if (!wo) throw notFound("Ordem de serviço não encontrada.");
   assertLocationAllowed(user, wo.location_id ? String(wo.location_id) : null);
 
-  const identity = await loadIdentity(c.env.DB);
+  const identity = await loadIdentity(c.env.DB, companyId);
   const ts = nowIso();
   const emittedAt = formatDateTimePdf(ts, identity.timezone);
 
   const children = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `SELECT code, title, status FROM work_orders WHERE parent_work_order_id = ? ORDER BY created_at ASC, id ASC`,
-    [id],
+    `SELECT code, title, status FROM work_orders WHERE parent_work_order_id = ? AND company_id = ? ORDER BY created_at ASC, id ASC`,
+    [id, companyId],
   );
   const checklist = await allRows<Record<string, unknown>>(
     c.env.DB,
@@ -763,8 +767,8 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
     list.push(String(photo.filename));
     photosByItem.set(itemId, list);
   }
-  const materials = await listMaterialUse(c.env.DB, "work_order", id);
-  const attachments = await attachmentRows(c.env.DB, "work_order", id);
+  const materials = await listMaterialUse(c.env.DB, companyId, "work_order", id);
+  const attachments = await attachmentRows(c.env.DB, companyId, "work_order", id);
 
   const builder = new PdfBuilder();
   await builder.init();

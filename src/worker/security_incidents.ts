@@ -19,9 +19,9 @@ import {
   updateStatement,
   WhereBuilder,
 } from "./db";
-import { recordAudit } from "./audit";
+import { recordAudit, type AuditMeta } from "./audit";
 import { badRequest, notFound } from "./errors";
-import { nowIso, uuid } from "./util";
+import { nextCounter, nowIso, uuid } from "./util";
 import type {
   SecurityIncident,
   SecurityIncidentCreate,
@@ -108,6 +108,7 @@ const SELECT_INCIDENT = `
 
 export async function listSecurityIncidents(
   db: D1Database,
+  companyId: string,
   filters: {
     status?: string;
     severity?: string;
@@ -115,6 +116,7 @@ export async function listSecurityIncidents(
   } = {},
 ): Promise<{ items: SecurityIncident[]; total: number }> {
   const w = new WhereBuilder();
+  w.add("si.company_id = ?", companyId);
   if (filters.status) w.add("si.status = ?", filters.status);
   if (filters.severity) w.add("si.severity = ?", filters.severity);
   if (filters.search) {
@@ -140,18 +142,28 @@ export async function listSecurityIncidents(
 
 export async function getSecurityIncident(
   db: D1Database,
+  companyId: string,
   id: string,
 ): Promise<SecurityIncident | null> {
-  const row = await oneRow<IncidentRow>(db, `${SELECT_INCIDENT} WHERE si.id = ?`, [id]);
+  const row = await oneRow<IncidentRow>(
+    db,
+    `${SELECT_INCIDENT} WHERE si.id = ? AND si.company_id = ?`,
+    [id, companyId],
+  );
   if (!row) return null;
   return toIncident(row);
 }
 
 export async function getSecurityIncidentByCode(
   db: D1Database,
+  companyId: string,
   code: string,
 ): Promise<SecurityIncident | null> {
-  const row = await oneRow<IncidentRow>(db, `${SELECT_INCIDENT} WHERE si.code = ?`, [code]);
+  const row = await oneRow<IncidentRow>(
+    db,
+    `${SELECT_INCIDENT} WHERE si.code = ? AND si.company_id = ?`,
+    [code, companyId],
+  );
   if (!row) return null;
   return toIncident(row);
 }
@@ -165,15 +177,17 @@ export async function createSecurityIncident(
   input: SecurityIncidentCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<SecurityIncident> {
-  const counter = await requireCounter(db, "incident");
+  const companyId = meta.companyId;
+  const counter = await nextCounter(db, companyId, "incident");
   const code = `INC-${new Date().getUTCFullYear()}-${String(counter).padStart(6, "0")}`;
   const id = uuid();
   const ts = nowIso();
 
   await insertStatement(db, "security_incidents", {
     id,
+    company_id: companyId,
     code,
     title: input.title,
     description: input.description,
@@ -207,7 +221,7 @@ export async function createSecurityIncident(
     ...meta,
   });
 
-  const created = await getSecurityIncident(db, id);
+  const created = await getSecurityIncident(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar incidente após criação.");
   return created;
 }
@@ -222,9 +236,10 @@ export async function updateSecurityIncident(
   input: SecurityIncidentUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<SecurityIncident> {
-  const existing = await getSecurityIncident(db, id);
+  const companyId = meta.companyId;
+  const existing = await getSecurityIncident(db, companyId, id);
   if (!existing) throw notFound("Incidente não encontrado.");
 
   // Incidente resolvido não aceita alteração de conteúdo (imutável como prova)
@@ -260,7 +275,7 @@ export async function updateSecurityIncident(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "security_incidents", id, data).run();
+    await updateStatement(db, "security_incidents", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -274,24 +289,7 @@ export async function updateSecurityIncident(
     });
   }
 
-  const updated = await getSecurityIncident(db, id);
+  const updated = await getSecurityIncident(db, companyId, id);
   if (!updated) throw notFound("Incidente não encontrado após atualização.");
   return updated;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Contador                                                                   */
-/* -------------------------------------------------------------------------- */
-
-async function requireCounter(db: D1Database, name: string): Promise<number> {
-  const row = await db
-    .prepare(
-      `INSERT INTO counters (name, value) VALUES (?, 1)
-       ON CONFLICT(name) DO UPDATE SET value = counters.value + 1
-       RETURNING value`,
-    )
-    .bind(name)
-    .first<{ value: number }>();
-  if (!row) throw new Error(`Falha ao incrementar o contador "${name}".`);
-  return row.value;
 }

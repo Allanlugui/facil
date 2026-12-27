@@ -7,6 +7,7 @@ import { auditStatement, clientInfo } from "../audit";
 import { allRows, countRows, insertStatement, normalizePage, offsetOf, oneRow } from "../db";
 import { badRequest, conflict, notFound, parseBody } from "../errors";
 import { assertSufficientStock, recordMovements, type MovementRequest } from "../stock";
+import { tenantId } from "../tenant";
 import { buildCode, nextCounter, normalizeRangeBound, nowIso, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -66,14 +67,15 @@ const CONSUMPTION_SELECT = `
 
 router.get("/", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["cr.company_id = ?"];
+  const params: (string | number)[] = [companyId];
   const fromRaw = url.searchParams.get("periodFrom")?.trim();
   const toRaw = url.searchParams.get("periodTo")?.trim();
   const from = fromRaw ? normalizeRangeBound(fromRaw, false) : undefined;
@@ -133,6 +135,7 @@ router.get("/", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c) => {
  * Soma apenas itens de lançamentos não cancelados.
  */
 router.get("/summary", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const fromRaw = url.searchParams.get("periodFrom")?.trim();
   const toRaw = url.searchParams.get("periodTo")?.trim();
@@ -146,8 +149,8 @@ router.get("/summary", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c
     throw badRequest("groupBy deve ser product, location ou category.");
   }
 
-  const clauses = ["cr.status <> 'cancelled'", "cr.period_start <= ?", "cr.period_end >= ?"];
-  const params: (string | number)[] = [to, from];
+  const clauses = ["cr.company_id = ?", "cr.status <> 'cancelled'", "cr.period_start <= ?", "cr.period_end >= ?"];
+  const params: (string | number)[] = [companyId, to, from];
   if (locationId) {
     clauses.push("(ci.location_id = ? OR cr.location_id = ?)");
     params.push(locationId, locationId);
@@ -200,8 +203,13 @@ router.get("/summary", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c
 
 router.get("/:id", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${CONSUMPTION_SELECT} WHERE cr.id = ?`, [id]);
+  const row = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `${CONSUMPTION_SELECT} WHERE cr.id = ? AND cr.company_id = ?`,
+    [id, companyId],
+  );
   if (!row) throw notFound("Lançamento de consumo não encontrado.");
   assertLocationAllowed(user, row.location_id ? String(row.location_id) : null);
 
@@ -250,16 +258,18 @@ router.get("/:id", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c) =>
  * (`consumption.periodicity`). Mantem o comportamento configurável sem
  * duplicar a regra no cliente.
  */
-async function readDefaultPeriodicity(db: D1Database): Promise<string> {
+async function readDefaultPeriodicity(db: D1Database, companyId: string): Promise<string> {
   const row = await oneRow<{ value: string }>(
     db,
-    `SELECT value FROM settings WHERE key = 'consumption.periodicity'`,
+    `SELECT value FROM settings WHERE key = 'consumption.periodicity' AND company_id = ?`,
+    [companyId],
   );
   return row?.value ?? "weekly";
 }
 
 router.post("/", requirePermission(PERMISSIONS.CONSUMPTION_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, consumptionBody);
 
   /**
@@ -268,8 +278,8 @@ router.post("/", requirePermission(PERMISSIONS.CONSUMPTION_CREATE), async (c) =>
    */
   const replay = await oneRow<{ id: string; code: string }>(
     c.env.DB,
-    `SELECT id, code FROM consumption_records WHERE request_key = ?`,
-    [body.requestKey],
+    `SELECT id, code FROM consumption_records WHERE request_key = ? AND company_id = ?`,
+    [body.requestKey, companyId],
   );
   if (replay) {
     const movements = await allRows<{ id: string }>(
@@ -305,8 +315,8 @@ router.post("/", requirePermission(PERMISSIONS.CONSUMPTION_CREATE), async (c) =>
     );
   }
 
-  await assertProductsActive(c.env.DB, body.items.map((i) => i.productId));
-  await assertLocationsActive(c.env.DB, [
+  await assertProductsActive(c.env.DB, companyId, body.items.map((i) => i.productId));
+  await assertLocationsActive(c.env.DB, companyId, [
     body.locationId ?? null,
     body.deductFromLocationId ?? null,
     ...body.items.map((i) => i.locationId ?? null),
@@ -315,9 +325,9 @@ router.post("/", requirePermission(PERMISSIONS.CONSUMPTION_CREATE), async (c) =>
 
   const consumptionId = uuid();
   const ts = nowIso();
-  const code = buildCode("CON", await nextCounter(c.env.DB, "consumption"));
+  const code = buildCode("CON", await nextCounter(c.env.DB, companyId, "consumption"));
   const info = clientInfo(c);
-  const periodicity = body.periodicity ?? (await readDefaultPeriodicity(c.env.DB));
+  const periodicity = body.periodicity ?? (await readDefaultPeriodicity(c.env.DB, companyId));
 
   const itemIds = body.items.map(() => uuid());
   const deduct = Boolean(body.deductFromLocationId);
@@ -339,10 +349,11 @@ router.post("/", requirePermission(PERMISSIONS.CONSUMPTION_CREATE), async (c) =>
       }))
     : [];
 
-  if (deduct) await assertSufficientStock(c.env.DB, movementRequests);
+  if (deduct) await assertSufficientStock(c.env.DB, companyId, movementRequests);
 
   const recordStatement = insertStatement(c.env.DB, "consumption_records", {
     id: consumptionId,
+    company_id: companyId,
     code,
     period_start: body.periodStart,
     period_end: body.periodEnd,
@@ -398,7 +409,7 @@ router.post("/", requirePermission(PERMISSIONS.CONSUMPTION_CREATE), async (c) =>
   let movements: { id: string }[] = [];
   try {
     if (deduct) {
-      const recorded = await recordMovements(c.env.DB, { id: user.id, name: user.name }, movementRequests, {
+      const recorded = await recordMovements(c.env.DB, companyId, { id: user.id, name: user.name }, movementRequests, {
         extraStatements: (results) => buildExtraStatements(results.map((r) => r.id)),
       });
       movements = recorded.map((r) => ({ id: r.id }));
@@ -413,8 +424,8 @@ router.post("/", requirePermission(PERMISSIONS.CONSUMPTION_CREATE), async (c) =>
     if (/idx_consumption_request_key|UNIQUE constraint failed: consumption_records\.request_key/.test(message)) {
       const winner = await oneRow<{ id: string; code: string }>(
         c.env.DB,
-        `SELECT id, code FROM consumption_records WHERE request_key = ?`,
-        [body.requestKey],
+        `SELECT id, code FROM consumption_records WHERE request_key = ? AND company_id = ?`,
+        [body.requestKey, companyId],
       );
       if (winner) {
         const winnerMovements = await allRows<{ id: string }>(
@@ -463,13 +474,14 @@ const cancelBody = z.object({
  */
 router.post("/:id/cancel", requirePermission(PERMISSIONS.CONSUMPTION_CANCEL), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, cancelBody);
 
   const record = await oneRow<{ id: string; code: string; status: string; location_id: string | null }>(
     c.env.DB,
-    `SELECT id, code, status, location_id FROM consumption_records WHERE id = ?`,
-    [id],
+    `SELECT id, code, status, location_id FROM consumption_records WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!record) throw notFound("Lançamento de consumo não encontrado.");
   if (record.status === "cancelled") throw conflict("Este lançamento já está cancelado.");
@@ -512,8 +524,8 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.CONSUMPTION_CANCEL), as
   const info = clientInfo(c);
   const statements = [
     c.env.DB.prepare(
-      `UPDATE consumption_records SET status = 'cancelled', cancel_reason = ?, cancelled_at = ?, cancelled_by = ? WHERE id = ?`,
-    ).bind(body.reason, ts, user.id, id),
+      `UPDATE consumption_records SET status = 'cancelled', cancel_reason = ?, cancelled_at = ?, cancelled_by = ? WHERE id = ? AND company_id = ?`,
+    ).bind(body.reason, ts, user.id, id, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "consumption",
@@ -528,7 +540,7 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.CONSUMPTION_CANCEL), as
   ];
 
   if (reversals.length > 0) {
-    await recordMovements(c.env.DB, { id: user.id, name: user.name }, reversals, {
+    await recordMovements(c.env.DB, companyId, { id: user.id, name: user.name }, reversals, {
       extraStatements: statements,
     });
   } else {
@@ -552,12 +564,12 @@ function findDuplicateProducts(ids: string[]): string[] {
   return [...duplicates];
 }
 
-async function assertProductsActive(db: D1Database, ids: string[]): Promise<void> {
+async function assertProductsActive(db: D1Database, companyId: string, ids: string[]): Promise<void> {
   const unique = [...new Set(ids)];
   const rows = await allRows<{ id: string; is_active: number; name: string }>(
     db,
-    `SELECT id, is_active, name FROM products WHERE id IN (${unique.map(() => "?").join(",")})`,
-    unique,
+    `SELECT id, is_active, name FROM products WHERE id IN (${unique.map(() => "?").join(",")}) AND company_id = ?`,
+    [...unique, companyId],
   );
   if (rows.length !== unique.length) throw badRequest("Um dos produtos informados não existe.");
   const inactive = rows.filter((r) => r.is_active !== 1);
@@ -566,13 +578,13 @@ async function assertProductsActive(db: D1Database, ids: string[]): Promise<void
   }
 }
 
-async function assertLocationsActive(db: D1Database, ids: (string | null)[]): Promise<void> {
+async function assertLocationsActive(db: D1Database, companyId: string, ids: (string | null)[]): Promise<void> {
   const unique = [...new Set(ids.filter((v): v is string => Boolean(v)))];
   if (unique.length === 0) return;
   const rows = await allRows<{ id: string; is_active: number; name: string }>(
     db,
-    `SELECT id, is_active, name FROM locations WHERE id IN (${unique.map(() => "?").join(",")})`,
-    unique,
+    `SELECT id, is_active, name FROM locations WHERE id IN (${unique.map(() => "?").join(",")}) AND company_id = ?`,
+    [...unique, companyId],
   );
   if (rows.length !== unique.length) throw badRequest("Um dos locais informados não existe.");
   const inactive = rows.filter((r) => r.is_active !== 1);

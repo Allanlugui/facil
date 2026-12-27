@@ -5,6 +5,7 @@ import type { AuthUser, AppEnv } from "./types";
 import type { PermissionCode } from "@shared/permissions";
 import { passwordChangeRequired, badRequest, forbidden, unauthorized } from "./errors";
 import { recordAudit, clientInfo } from "./audit";
+import { DEFAULT_COMPANY_ID } from "./tenant";
 import { SESSION_TTL_SECONDS, nowIso, randomToken, sha256Hex } from "./util";
 
 export const SESSION_COOKIE = "facil_session";
@@ -13,6 +14,7 @@ interface SessionRow {
   id: string;
   name: string;
   email: string;
+  company_id: string | null;
   role_id: string;
   role_code: string;
   role_name: string;
@@ -62,7 +64,7 @@ export async function resolveUser(db: D1Database, token: string): Promise<AuthUs
   const now = nowIso();
   const row = await db
     .prepare(
-      `SELECT u.id, u.name, u.email, u.role_id, u.unit_id, u.department_id,
+      `SELECT u.id, u.name, u.email, u.company_id, u.role_id, u.unit_id, u.department_id,
               u.must_change_password, u.theme,
               d.name AS department_name, d.is_purchasing AS department_is_purchasing,
               r.code AS role_code, r.name AS role_name, s.token_hash
@@ -92,6 +94,8 @@ export async function resolveUser(db: D1Database, token: string): Promise<AuthUs
     id: row.id,
     name: row.name,
     email: row.email,
+    // Linhas legadas sem company_id pertencem a empresa padrao (backfill 0035).
+    companyId: row.company_id ?? DEFAULT_COMPANY_ID,
     roleId: row.role_id,
     roleCode: row.role_code,
     roleName: row.role_name,
@@ -277,6 +281,7 @@ export function assertCan(user: AuthUser, code: PermissionCode): void {
  */
 export async function permissionMessage(
   db: D1Database,
+  companyId: string,
   code: PermissionCode,
   action: string,
 ): Promise<string> {
@@ -285,11 +290,11 @@ export async function permissionMessage(
       `SELECT DISTINCT u.name
          FROM users u
          JOIN role_permissions rp ON rp.role_id = u.role_id
-        WHERE u.is_active = 1 AND rp.permission_code = ?
+        WHERE u.is_active = 1 AND rp.permission_code = ? AND u.company_id = ?
         ORDER BY u.name
         LIMIT 3`,
     )
-    .bind(code)
+    .bind(code, companyId)
     .all<{ name: string }>();
 
   const names = (rows.results ?? []).map((row) => row.name).filter(Boolean);

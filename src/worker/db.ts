@@ -34,12 +34,15 @@ export function buildUpdate(
   table: string,
   id: string,
   data: Record<string, unknown>,
+  companyId?: string,
 ): { sql: string; values: SqlValue[] } {
   const columns = Object.keys(data);
   if (columns.length === 0) throw new Error(`UPDATE em ${table} sem colunas.`);
+  // Com `companyId`, o UPDATE so atinge a linha da empresa da sessao (F2).
+  const where = companyId ? "WHERE id = ? AND company_id = ?" : "WHERE id = ?";
   return {
-    sql: `UPDATE ${table} SET ${columns.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`,
-    values: [...columns.map((c) => normalizeValue(data[c])), id],
+    sql: `UPDATE ${table} SET ${columns.map((c) => `${c} = ?`).join(", ")} ${where}`,
+    values: [...columns.map((c) => normalizeValue(data[c])), id, ...(companyId ? [companyId] : [])],
   };
 }
 
@@ -57,8 +60,9 @@ export function updateStatement(
   table: string,
   id: string,
   data: Record<string, unknown>,
+  companyId?: string,
 ): D1PreparedStatement {
-  const { sql, values } = buildUpdate(table, id, data);
+  const { sql, values } = buildUpdate(table, id, data, companyId);
   return db.prepare(sql).bind(...values);
 }
 
@@ -75,8 +79,9 @@ export async function updateRecord(
   table: string,
   id: string,
   data: Record<string, unknown>,
+  companyId?: string,
 ): Promise<void> {
-  await updateStatement(db, table, id, data).run();
+  await updateStatement(db, table, id, data, companyId).run();
 }
 
 export async function allRows<T>(

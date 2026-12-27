@@ -8,11 +8,12 @@ import {
 } from "@shared/types";
 import type { AppEnv, AuthUser } from "../types";
 import { assertLocationAllowed, currentUser, requireAuth, requirePermission } from "../auth";
-import { auditStatement, clientInfo } from "../audit";
+import { auditStatement, clientInfo, type AuditMeta } from "../audit";
 import { allRows, countRows, insertStatement, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
 import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
 import { listMaterialUse, recordMaterialUse } from "../materials";
 import { notificationStatement } from "../notify";
+import { tenantId, tenantInsertStatement } from "../tenant";
 import { buildCode, nextCounter, nowIso, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -143,26 +144,29 @@ const WORK_ORDER_SELECT = `
          (SELECT COUNT(*) FROM work_order_checklist_items ci
            WHERE ci.work_order_id = w.id AND ci.is_done = 1) AS checklist_done_count,
          (SELECT COALESCE(SUM(m.qty_milli), 0) FROM movements m
-           WHERE m.ref_type = 'work_order' AND m.ref_id = w.id AND m.type = 'maintenance_use') AS material_qty_milli,
+           WHERE m.ref_type = 'work_order' AND m.ref_id = w.id AND m.company_id = w.company_id
+             AND m.type = 'maintenance_use') AS material_qty_milli,
          (SELECT COUNT(*) FROM movements m
-           WHERE m.ref_type = 'work_order' AND m.ref_id = w.id AND m.type = 'maintenance_use') AS material_item_count
+           WHERE m.ref_type = 'work_order' AND m.ref_id = w.id AND m.company_id = w.company_id
+             AND m.type = 'maintenance_use') AS material_item_count
     FROM work_orders w
-    LEFT JOIN ticket_categories c ON c.id = w.category_id
-    LEFT JOIN locations l ON l.id = w.location_id
-    LEFT JOIN users asg ON asg.id = w.assignee_id
-    JOIN users cb ON cb.id = w.created_by
-    LEFT JOIN tickets t ON t.id = w.ticket_id`;
+    LEFT JOIN ticket_categories c ON c.id = w.category_id AND c.company_id = w.company_id
+    LEFT JOIN locations l ON l.id = w.location_id AND l.company_id = w.company_id
+    LEFT JOIN users asg ON asg.id = w.assignee_id AND asg.company_id = w.company_id
+    JOIN users cb ON cb.id = w.created_by AND cb.company_id = w.company_id
+    LEFT JOIN tickets t ON t.id = w.ticket_id AND t.company_id = w.company_id`;
 
 router.get("/", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["w.company_id = ?"];
+  const params: (string | number)[] = [companyId];
 
   const status = url.searchParams.get("status")?.trim();
   const priority = url.searchParams.get("priority")?.trim();
@@ -221,8 +225,13 @@ router.get("/", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => {
 
 router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${WORK_ORDER_SELECT} WHERE w.id = ?`, [id]);
+  const row = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `${WORK_ORDER_SELECT} WHERE w.id = ? AND w.company_id = ?`,
+    [id, companyId],
+  );
   if (!row) throw notFound("Ordem de serviço não encontrada.");
   assertLocationAllowed(user, row.location_id ? String(row.location_id) : null);
 
@@ -244,8 +253,8 @@ router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => 
           c.env.DB,
           `SELECT w.id, w.code, w.title, w.status, w.priority, u.name AS assignee_name
              FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id
-            WHERE w.id = ?`,
-          [String(row.parent_work_order_id)],
+            WHERE w.id = ? AND w.company_id = ?`,
+          [String(row.parent_work_order_id), companyId],
         )
       : null;
   const children = managerView
@@ -253,9 +262,9 @@ router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => 
         c.env.DB,
         `SELECT w.id, w.code, w.title, w.status, w.priority, u.name AS assignee_name
            FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id
-          WHERE w.parent_work_order_id = ?
+          WHERE w.parent_work_order_id = ? AND w.company_id = ?
           ORDER BY w.created_at, w.id`,
-        [id],
+        [id, companyId],
       )
     : [];
 
@@ -271,8 +280,8 @@ router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => 
       userName: String(e.user_name),
       createdAt: String(e.created_at),
     })),
-    checklist: await listChecklist(c.env.DB, id),
-    materials: await listMaterialUse(c.env.DB, "work_order", id),
+    checklist: await listChecklist(c.env.DB, companyId, id),
+    materials: await listMaterialUse(c.env.DB, companyId, "work_order", id),
     parent: parent ? mapRelatedWorkOrder(parent) : null,
     children: children.map(mapRelatedWorkOrder),
   });
@@ -284,14 +293,15 @@ router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => 
 
 router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, createBody);
 
   let ticketId: string | null = null;
   if (body.ticketId) {
     const ticket = await oneRow<{ id: string; status: string; code: string }>(
       c.env.DB,
-      `SELECT id, status, code FROM tickets WHERE id = ?`,
-      [body.ticketId],
+      `SELECT id, status, code FROM tickets WHERE id = ? AND company_id = ?`,
+      [body.ticketId, companyId],
     );
     if (!ticket) throw notFound("Ticket de origem não encontrado.");
     if (ticket.status === "cancelled" || ticket.status === "resolved") {
@@ -302,8 +312,8 @@ router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => 
       // já existe para o chamado, em vez de abrir uma segunda ordem.
       const existing = await oneRow<{ id: string; code: string; status: string }>(
         c.env.DB,
-        `SELECT id, code, status FROM work_orders WHERE ticket_id = ?`,
-        [ticket.id],
+        `SELECT id, code, status FROM work_orders WHERE ticket_id = ? AND company_id = ?`,
+        [ticket.id, companyId],
       );
       if (existing) return c.json({ workOrder: existing, idempotentReplay: true }, 200);
       throw conflict("Este ticket já possui uma ordem de serviço vinculada.");
@@ -317,8 +327,8 @@ router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => 
   if (body.parentWorkOrderId) {
     parent = await oneRow<{ id: string; code: string; status: string }>(
       c.env.DB,
-      `SELECT id, code, status FROM work_orders WHERE id = ?`,
-      [body.parentWorkOrderId],
+      `SELECT id, code, status FROM work_orders WHERE id = ? AND company_id = ?`,
+      [body.parentWorkOrderId, companyId],
     );
     if (!parent) throw notFound("Ordem de serviço pai não encontrada.");
     if (parent.status === "cancelled") {
@@ -327,17 +337,17 @@ router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => 
   }
 
   assertLocationAllowed(user, body.locationId ?? null);
-  if (body.locationId) await assertLocationActive(c.env.DB, body.locationId);
-  if (body.categoryId) await assertCategoryActive(c.env.DB, body.categoryId);
-  if (body.assigneeId) await assertUserActive(c.env.DB, body.assigneeId);
+  if (body.locationId) await assertLocationActive(c.env.DB, companyId, body.locationId);
+  if (body.categoryId) await assertCategoryActive(c.env.DB, companyId, body.categoryId);
+  if (body.assigneeId) await assertUserActive(c.env.DB, companyId, body.assigneeId);
 
   const id = uuid();
   const ts = nowIso();
-  const code = buildCode("OS", await nextCounter(c.env.DB, "work_order"));
+  const code = buildCode("OS", await nextCounter(c.env.DB, companyId, "work_order"));
   const info = clientInfo(c);
 
   const statements: D1PreparedStatement[] = [
-    insertStatement(c.env.DB, "work_orders", {
+    tenantInsertStatement(c.env.DB, companyId, "work_orders", {
       id,
       code,
       ticket_id: ticketId,
@@ -390,7 +400,9 @@ router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => 
 
   if (ticketId) {
     statements.push(
-      c.env.DB.prepare(`UPDATE tickets SET status = 'converted', updated_at = ? WHERE id = ?`).bind(ts, ticketId),
+      c.env.DB
+        .prepare(`UPDATE tickets SET status = 'converted', updated_at = ? WHERE id = ? AND company_id = ?`)
+        .bind(ts, ticketId, companyId),
     );
   }
 
@@ -416,8 +428,8 @@ router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => 
     if (/UNIQUE constraint failed: work_orders\.ticket_id/.test(message)) {
       const existing = await oneRow<{ id: string; code: string; status: string }>(
         c.env.DB,
-        `SELECT id, code, status FROM work_orders WHERE ticket_id = ?`,
-        [ticketId],
+        `SELECT id, code, status FROM work_orders WHERE ticket_id = ? AND company_id = ?`,
+        [ticketId, companyId],
       );
       if (existing) return c.json({ workOrder: existing, idempotentReplay: true }, 200);
     }
@@ -441,6 +453,7 @@ router.post("/", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => 
  */
 router.post("/:id/duplicate", requirePermission(PERMISSIONS.WORKORDERS_CREATE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, duplicateBody);
 
@@ -448,8 +461,8 @@ router.post("/:id/duplicate", requirePermission(PERMISSIONS.WORKORDERS_CREATE), 
     c.env.DB,
     `SELECT id, code, title, description, category_id, location_id, assignee_id, priority,
             requires_material, planned_at, notes
-       FROM work_orders WHERE id = ?`,
-    [id],
+       FROM work_orders WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!source) throw notFound("Ordem de serviço não encontrada.");
   assertLocationAllowed(user, source.location_id ? String(source.location_id) : null);
@@ -458,11 +471,11 @@ router.post("/:id/duplicate", requirePermission(PERMISSIONS.WORKORDERS_CREATE), 
     body.locationId !== undefined ? (body.locationId ?? null) : source.location_id ? String(source.location_id) : null;
   if (locationId) {
     assertLocationAllowed(user, locationId);
-    await assertLocationActive(c.env.DB, locationId);
+    await assertLocationActive(c.env.DB, companyId, locationId);
   }
   const assigneeId =
     body.assigneeId !== undefined ? (body.assigneeId ?? null) : source.assignee_id ? String(source.assignee_id) : null;
-  if (assigneeId) await assertUserActive(c.env.DB, assigneeId);
+  if (assigneeId) await assertUserActive(c.env.DB, companyId, assigneeId);
 
   const checklist = await allRows<Record<string, unknown>>(
     c.env.DB,
@@ -473,12 +486,12 @@ router.post("/:id/duplicate", requirePermission(PERMISSIONS.WORKORDERS_CREATE), 
 
   const newId = uuid();
   const ts = nowIso();
-  const code = buildCode("OS", await nextCounter(c.env.DB, "work_order"));
+  const code = buildCode("OS", await nextCounter(c.env.DB, companyId, "work_order"));
   const info = clientInfo(c);
   const title = body.title ?? String(source.title);
 
   const statements: D1PreparedStatement[] = [
-    insertStatement(c.env.DB, "work_orders", {
+    tenantInsertStatement(c.env.DB, companyId, "work_orders", {
       id: newId,
       code,
       ticket_id: null,
@@ -553,10 +566,11 @@ router.post("/:id/duplicate", requirePermission(PERMISSIONS.WORKORDERS_CREATE), 
 
 router.patch("/:id", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, updateBody);
 
-  const before = await requireWorkOrder(c.env.DB, id);
+  const before = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, before.location_id);
   assertWorkOrderExecutor(user, before);
   if (["done", "cancelled"].includes(before.status)) {
@@ -564,9 +578,9 @@ router.patch("/:id", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), async (c
   }
 
   assertLocationAllowed(user, body.locationId ?? null);
-  if (body.locationId) await assertLocationActive(c.env.DB, body.locationId);
-  if (body.categoryId) await assertCategoryActive(c.env.DB, body.categoryId);
-  if (body.assigneeId) await assertUserActive(c.env.DB, body.assigneeId);
+  if (body.locationId) await assertLocationActive(c.env.DB, companyId, body.locationId);
+  if (body.categoryId) await assertCategoryActive(c.env.DB, companyId, body.categoryId);
+  if (body.assigneeId) await assertUserActive(c.env.DB, companyId, body.assigneeId);
 
   const ts = nowIso();
   const updated = {
@@ -584,7 +598,7 @@ router.patch("/:id", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), async (c
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "work_orders", id, updated),
+    updateStatement(c.env.DB, "work_orders", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "workorders",
@@ -611,10 +625,11 @@ const STATUS_TIMESTAMP_COLUMN: Partial<Record<WorkOrderStatus, string>> = {
 
 router.post("/:id/status", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, statusBody);
 
-  const before = await requireWorkOrder(c.env.DB, id);
+  const before = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, before.location_id);
   assertWorkOrderExecutor(user, before);
 
@@ -648,7 +663,7 @@ router.post("/:id/status", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), as
   if (timestampColumn) update[timestampColumn] = ts;
 
   const statements: D1PreparedStatement[] = [
-    updateStatement(c.env.DB, "work_orders", id, update),
+    updateStatement(c.env.DB, "work_orders", id, update, companyId),
     insertStatement(c.env.DB, "work_order_events", {
       id: uuid(),
       work_order_id: id,
@@ -677,6 +692,7 @@ router.post("/:id/status", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), as
   if (body.status === "cancelled") {
     const sync = await planTicketSync(
       c.env.DB,
+      companyId,
       id,
       "cancelled",
       body.body ?? `Ordem ${before.code} cancelada.`,
@@ -694,21 +710,22 @@ router.post("/:id/status", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), as
 
 router.post("/:id/assign", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, assignBody);
 
-  const before = await requireWorkOrder(c.env.DB, id);
+  const before = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, before.location_id);
   assertWorkOrderExecutor(user, before);
   if (["done", "cancelled"].includes(before.status)) {
     throw conflict(`Uma ordem ${before.status} não pode ser reatribuida.`);
   }
-  if (body.assigneeId) await assertUserActive(c.env.DB, body.assigneeId);
+  if (body.assigneeId) await assertUserActive(c.env.DB, companyId, body.assigneeId);
 
   const ts = nowIso();
   const info = clientInfo(c);
   const statements: D1PreparedStatement[] = [
-    updateStatement(c.env.DB, "work_orders", id, { assignee_id: body.assigneeId ?? null, updated_at: ts }),
+    updateStatement(c.env.DB, "work_orders", id, { assignee_id: body.assigneeId ?? null, updated_at: ts }, companyId),
     insertStatement(c.env.DB, "work_order_events", {
       id: uuid(),
       work_order_id: id,
@@ -753,10 +770,11 @@ router.post("/:id/assign", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), as
 
 router.post("/:id/comments", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, commentBody);
 
-  const workOrder = await requireWorkOrder(c.env.DB, id);
+  const workOrder = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, workOrder.location_id);
   const ts = nowIso();
   const info = clientInfo(c);
@@ -802,10 +820,11 @@ router.post("/:id/comments", requirePermission(PERMISSIONS.WORKORDERS_VIEW), asy
  */
 router.post("/:id/checklist", requirePermission(PERMISSIONS.WORKORDERS_EXECUTE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, checklistCreateBody);
 
-  const workOrder = await requireWorkOrder(c.env.DB, id);
+  const workOrder = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, workOrder.location_id);
   assertChecklistOwner(user, workOrder);
   if (workOrder.status === "cancelled") {
@@ -882,11 +901,12 @@ router.patch(
   requirePermission(PERMISSIONS.WORKORDERS_EXECUTE),
   async (c) => {
     const user = currentUser(c);
+    const companyId = tenantId(c);
     const id = c.req.param("id");
     const itemId = c.req.param("itemId");
     const body = await parseBody(c, checklistUpdateBody);
 
-    const workOrder = await requireWorkOrder(c.env.DB, id);
+    const workOrder = await requireWorkOrder(c.env.DB, companyId, id);
     assertLocationAllowed(user, workOrder.location_id);
     assertChecklistOwner(user, workOrder);
     const item = await requireChecklistItem(c.env.DB, id, itemId);
@@ -955,10 +975,11 @@ router.delete(
   requirePermission(PERMISSIONS.WORKORDERS_EXECUTE),
   async (c) => {
     const user = currentUser(c);
+    const companyId = tenantId(c);
     const id = c.req.param("id");
     const itemId = c.req.param("itemId");
 
-    const workOrder = await requireWorkOrder(c.env.DB, id);
+    const workOrder = await requireWorkOrder(c.env.DB, companyId, id);
     assertLocationAllowed(user, workOrder.location_id);
     assertChecklistOwner(user, workOrder);
     const item = await requireChecklistItem(c.env.DB, id, itemId);
@@ -968,8 +989,8 @@ router.delete(
     await c.env.DB.batch([
       // As fotos do item saem junto: nada de anexo órfão.
       c.env.DB.prepare(
-        `DELETE FROM attachments WHERE entity_type = 'work_order_checklist_item' AND entity_id = ?`,
-      ).bind(itemId),
+        `DELETE FROM attachments WHERE entity_type = 'work_order_checklist_item' AND entity_id = ? AND company_id = ?`,
+      ).bind(itemId, companyId),
       c.env.DB.prepare(`DELETE FROM work_order_checklist_items WHERE id = ? AND work_order_id = ?`).bind(
         itemId,
         id,
@@ -1014,10 +1035,11 @@ router.delete(
  */
 router.post("/:id/materials", requirePermission(PERMISSIONS.WORKORDERS_MATERIAL), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, materialBody);
 
-  const workOrder = await requireWorkOrder(c.env.DB, id);
+  const workOrder = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, workOrder.location_id);
   assertWorkOrderExecutor(user, workOrder);
   if (workOrder.status === "cancelled") throw conflict("Ordem cancelada não recebe material.");
@@ -1025,7 +1047,7 @@ router.post("/:id/materials", requirePermission(PERMISSIONS.WORKORDERS_MATERIAL)
     throw conflict("A ordem já foi concluída. Reabra o fluxo antes de registrar novo material.");
   }
   assertLocationAllowed(user, body.fromLocationId);
-  await assertLocationActive(c.env.DB, body.fromLocationId);
+  await assertLocationActive(c.env.DB, companyId, body.fromLocationId);
 
   const info = clientInfo(c);
   const ts = nowIso();
@@ -1072,7 +1094,7 @@ router.post("/:id/materials", requirePermission(PERMISSIONS.WORKORDERS_MATERIAL)
         // Ao registrar material, uma OS "aguardando material" volta para execução.
         if (workOrder.status === "waiting_material") {
           statements.push(
-            updateStatement(c.env.DB, "work_orders", id, { status: "in_progress", updated_at: ts }),
+            updateStatement(c.env.DB, "work_orders", id, { status: "in_progress", updated_at: ts }, companyId),
           );
         }
         return statements;
@@ -1091,7 +1113,7 @@ router.post("/:id/materials", requirePermission(PERMISSIONS.WORKORDERS_MATERIAL)
       (error as { code?: string }).code === "INSUFFICIENT_STOCK"
     ) {
       await c.env.DB.batch([
-        updateStatement(c.env.DB, "work_orders", id, { status: "waiting_material", updated_at: ts }),
+        updateStatement(c.env.DB, "work_orders", id, { status: "waiting_material", updated_at: ts }, companyId),
         insertStatement(c.env.DB, "work_order_events", {
           id: uuid(),
           work_order_id: id,
@@ -1118,10 +1140,11 @@ router.post("/:id/materials", requirePermission(PERMISSIONS.WORKORDERS_MATERIAL)
  */
 router.post("/:id/close", requirePermission(PERMISSIONS.WORKORDERS_CLOSE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, closeBody);
 
-  const before = await requireWorkOrder(c.env.DB, id);
+  const before = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, before.location_id);
   assertWorkOrderExecutor(user, before);
   if (before.status === "done") throw conflict("Esta ordem de serviço já foi concluída.");
@@ -1134,10 +1157,11 @@ router.post("/:id/close", requirePermission(PERMISSIONS.WORKORDERS_CLOSE), async
     c.env.DB,
     `SELECT ci.label
        FROM work_order_checklist_items ci
+       JOIN work_orders w ON w.id = ci.work_order_id
        JOIN users u ON u.id = ci.created_by
        JOIN roles r ON r.id = u.role_id
-      WHERE ci.work_order_id = ? AND ci.is_done = 0 AND r.code = 'facilities_manager'`,
-    [id],
+      WHERE ci.work_order_id = ? AND w.company_id = ? AND ci.is_done = 0 AND r.code = 'facilities_manager'`,
+    [id, companyId],
   );
   if (pending.length > 0) {
     throw conflict(
@@ -1155,7 +1179,7 @@ router.post("/:id/close", requirePermission(PERMISSIONS.WORKORDERS_CLOSE), async
       finished_at: ts,
       updated_at: ts,
       ...(body.notes !== undefined ? { notes: body.notes ?? null } : {}),
-    }),
+    }, companyId),
     insertStatement(c.env.DB, "work_order_events", {
       id: uuid(),
       work_order_id: id,
@@ -1181,7 +1205,7 @@ router.post("/:id/close", requirePermission(PERMISSIONS.WORKORDERS_CLOSE), async
   // 0.16.0: concluída a execução (principal + filhas terminais), o chamado
   // de origem é resolvido automaticamente. Sem esse desfecho, o aviso ao
   // solicitante aponta para o chamado (onde ele acompanha a execução).
-  const sync = await planTicketSync(c.env.DB, id, "done", body.result, user, ts, info);
+  const sync = await planTicketSync(c.env.DB, companyId, id, "done", body.result, user, ts, info);
   statements.push(...sync.statements);
   if (!sync.outcome && sync.requesterId && sync.requesterId !== user.id) {
     statements.push(
@@ -1205,10 +1229,11 @@ router.post("/:id/close", requirePermission(PERMISSIONS.WORKORDERS_CLOSE), async
 
 router.post("/:id/cancel", requirePermission(PERMISSIONS.WORKORDERS_CANCEL), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, cancelBody);
 
-  const before = await requireWorkOrder(c.env.DB, id);
+  const before = await requireWorkOrder(c.env.DB, companyId, id);
   assertLocationAllowed(user, before.location_id);
   if (before.status === "done") {
     throw conflict("Uma ordem concluída não pode ser cancelada. Registre um novo atendimento se necessário.");
@@ -1222,7 +1247,7 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.WORKORDERS_CANCEL), asy
       status: "cancelled",
       cancel_reason: body.reason,
       updated_at: ts,
-    }),
+    }, companyId),
     insertStatement(c.env.DB, "work_order_events", {
       id: uuid(),
       work_order_id: id,
@@ -1248,7 +1273,7 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.WORKORDERS_CANCEL), asy
 
   // 0.16.0: cancelada a execução por completo, o chamado de origem é
   // cancelado automaticamente; senão o aviso aponta para o acompanhamento.
-  const sync = await planTicketSync(c.env.DB, id, "cancelled", body.reason, user, ts, info);
+  const sync = await planTicketSync(c.env.DB, companyId, id, "cancelled", body.reason, user, ts, info);
   statements.push(...sync.statements);
   if (!sync.outcome && sync.requesterId && sync.requesterId !== user.id) {
     statements.push(
@@ -1286,13 +1311,13 @@ interface WorkOrderRow {
   ticket_id: string | null;
 }
 
-async function requireWorkOrder(db: D1Database, id: string | undefined): Promise<WorkOrderRow> {
+async function requireWorkOrder(db: D1Database, companyId: string, id: string | undefined): Promise<WorkOrderRow> {
   if (!id) throw badRequest("Ordem de serviço não informada.");
   const row = await oneRow<WorkOrderRow>(
     db,
     `SELECT id, code, status, priority, title, description, location_id, assignee_id, ticket_id
-       FROM work_orders WHERE id = ?`,
-    [id],
+       FROM work_orders WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound("Ordem de serviço não encontrada.");
   return row;
@@ -1348,7 +1373,7 @@ interface ChecklistPhotoRow {
  * anexos (`entity_type = 'work_order_checklist_item'`); aqui elas vão junto do
  * item para o técnico não precisar de uma requisição por etapa.
  */
-async function listChecklist(db: D1Database, workOrderId: string) {
+async function listChecklist(db: D1Database, companyId: string, workOrderId: string) {
   const items = await allRows<ChecklistItemRow>(
     db,
     `SELECT ci.id, ci.label, ci.notes, ci.sort_order, ci.is_done, ci.done_at, ci.done_by,
@@ -1372,9 +1397,10 @@ async function listChecklist(db: D1Database, workOrderId: string) {
           `SELECT a.id, a.entity_id, a.filename, a.mime_type, a.size_bytes, a.uploaded_by, a.created_at
              FROM attachments a
             WHERE a.entity_type = 'work_order_checklist_item'
+              AND a.company_id = ?
               AND a.entity_id IN (SELECT id FROM work_order_checklist_items WHERE work_order_id = ?)
             ORDER BY a.created_at, a.id`,
-          [workOrderId],
+          [companyId, workOrderId],
         );
 
   return items.map((item) => ({
@@ -1426,8 +1452,12 @@ async function requireChecklistItem(
   return row;
 }
 
-async function assertUserActive(db: D1Database, userId: string): Promise<void> {
-  const user = await oneRow<{ is_active: number }>(db, `SELECT is_active FROM users WHERE id = ?`, [userId]);
+async function assertUserActive(db: D1Database, companyId: string, userId: string): Promise<void> {
+  const user = await oneRow<{ is_active: number }>(
+    db,
+    `SELECT is_active FROM users WHERE id = ? AND company_id = ?`,
+    [userId, companyId],
+  );
   if (!user) throw notFound("Usuário não encontrado.");
   if (user.is_active !== 1) throw badRequest("O usuário informado esta inativo.");
 }
@@ -1456,19 +1486,20 @@ interface TicketSyncPlan {
  */
 async function planTicketSync(
   db: D1Database,
+  companyId: string,
   currentWorkOrderId: string,
   nextStatus: "done" | "cancelled",
   terminalText: string,
   actor: AuthUser,
   ts: string,
-  info: { ip: string | null; userAgent: string | null },
+  info: AuditMeta,
 ): Promise<TicketSyncPlan> {
   const empty: TicketSyncPlan = { statements: [], ticketId: null, ticketCode: null, requesterId: null, outcome: null };
 
   const current = await oneRow<{ id: string; ticket_id: string | null; parent_work_order_id: string | null }>(
     db,
-    `SELECT id, ticket_id, parent_work_order_id FROM work_orders WHERE id = ?`,
-    [currentWorkOrderId],
+    `SELECT id, ticket_id, parent_work_order_id FROM work_orders WHERE id = ? AND company_id = ?`,
+    [currentWorkOrderId, companyId],
   );
   if (!current) return empty;
 
@@ -1479,8 +1510,8 @@ async function planTicketSync(
   while (!root.ticket_id && root.parent_work_order_id && !seen.has(root.parent_work_order_id)) {
     const parent = await oneRow<{ id: string; ticket_id: string | null; parent_work_order_id: string | null }>(
       db,
-      `SELECT id, ticket_id, parent_work_order_id FROM work_orders WHERE id = ?`,
-      [root.parent_work_order_id],
+      `SELECT id, ticket_id, parent_work_order_id FROM work_orders WHERE id = ? AND company_id = ?`,
+      [root.parent_work_order_id, companyId],
     );
     if (!parent) break;
     seen.add(parent.id);
@@ -1490,8 +1521,8 @@ async function planTicketSync(
 
   const ticket = await oneRow<{ id: string; code: string; status: string; requester_id: string }>(
     db,
-    `SELECT id, code, status, requester_id FROM tickets WHERE id = ?`,
-    [root.ticket_id],
+    `SELECT id, code, status, requester_id FROM tickets WHERE id = ? AND company_id = ?`,
+    [root.ticket_id, companyId],
   );
   if (!ticket) return empty;
   const base: TicketSyncPlan = {
@@ -1506,13 +1537,13 @@ async function planTicketSync(
   const tree = await allRows<Record<string, unknown>>(
     db,
     `WITH RECURSIVE tree(id) AS (
-       SELECT id FROM work_orders WHERE id = ?
+       SELECT id FROM work_orders WHERE id = ? AND company_id = ?
        UNION ALL
-       SELECT w.id FROM work_orders w JOIN tree ON w.parent_work_order_id = tree.id
+       SELECT w.id FROM work_orders w JOIN tree ON w.parent_work_order_id = tree.id WHERE w.company_id = ?
      )
      SELECT w.id, w.code, w.status, w.result, w.cancel_reason
        FROM tree JOIN work_orders w ON w.id = tree.id`,
-    [root.id],
+    [root.id, companyId, companyId],
   );
   const effectiveStatus = (id: string, status: string) => (id === currentWorkOrderId ? nextStatus : status);
   const stillOpen = tree.some((row) => !["done", "cancelled"].includes(effectiveStatus(String(row.id), String(row.status))));
@@ -1538,7 +1569,7 @@ async function planTicketSync(
         resolved_at: ts,
         resolved_by: actor.id,
         updated_at: ts,
-      }),
+      }, companyId),
       auditStatement(db, {
         actor: { id: actor.id, name: actor.name },
         module: "tickets",
@@ -1578,7 +1609,7 @@ async function planTicketSync(
       status: "cancelled",
       cancel_reason: cancelReason,
       updated_at: ts,
-    }),
+    }, companyId),
     auditStatement(db, {
       actor: { id: actor.id, name: actor.name },
       module: "tickets",
@@ -1608,18 +1639,21 @@ async function planTicketSync(
   return { ...base, statements, outcome: "cancelled" };
 }
 
-async function assertLocationActive(db: D1Database, locationId: string): Promise<void> {
-  const location = await oneRow<{ is_active: number }>(db, `SELECT is_active FROM locations WHERE id = ?`, [
-    locationId,
-  ]);
+async function assertLocationActive(db: D1Database, companyId: string, locationId: string): Promise<void> {
+  const location = await oneRow<{ is_active: number }>(
+    db,
+    `SELECT is_active FROM locations WHERE id = ? AND company_id = ?`,
+    [locationId, companyId],
+  );
   if (!location) throw notFound("Local não encontrado.");
   if (location.is_active !== 1) throw badRequest("Este local esta inativo.");
 }
 
-async function assertCategoryActive(db: D1Database, categoryId: string): Promise<void> {  const category = await oneRow<{ is_active: number }>(
+async function assertCategoryActive(db: D1Database, companyId: string, categoryId: string): Promise<void> {
+  const category = await oneRow<{ is_active: number }>(
     db,
-    `SELECT is_active FROM ticket_categories WHERE id = ?`,
-    [categoryId],
+    `SELECT is_active FROM ticket_categories WHERE id = ? AND company_id = ?`,
+    [categoryId, companyId],
   );
   if (!category) throw notFound("Categoria não encontrada.");
   if (category.is_active !== 1) throw badRequest("Esta categoria esta inativa.");

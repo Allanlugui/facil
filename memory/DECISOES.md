@@ -1489,3 +1489,29 @@
   empresa, isolamento de rotas/escopo de sessão (F2), usuários/sessões por tenant (F3),
   branding (F4). Contagens remotas pré=pós, 0 linhas fora da empresa padrão nas 43
   tabelas alteradas.
+
+## D-83 — SaaS/F2: isolamento multi-tenant por sessão executado (0.24.0, 27/12/2026)
+
+- **Execução:** migration `0036_tenant_scoping.sql` aditiva (12 comandos): `counters` com PK
+  `(company_id, name)` preservando os contadores; `idx_attachments_request_key` único em
+  `(company_id, entity_type, entity_id, request_key)` parcial; triggers de estoque lendo
+  `stock.allow_negative` da empresa da linha (`settings.company_id = NEW.company_id`).
+- **Isolamento:** `src/worker/tenant.ts` (`DEFAULT_COMPANY_ID`, `tenantId`, `companyOfContext`,
+  `tenantInsertStatement`, `tenantUpdateStatement`) e `AuthUser.companyId` (de `users.company_id`);
+  toda rota/helper escopa leitura/escrita por `company_id` da sessão; detalhe/update/delete de
+  outra empresa → 404; filhas filtradas via JOIN/EXISTS com o pai; fluxos públicos resolvem a
+  empresa pela linha/token ou caem em `cmp_corpservices`; anexos R2 novos com chave
+  `t/{company_id}/...`; settings, `/api/auth/me`, dashboard, relatórios, contadores, auditoria e
+  outboxes por empresa; `outbox-consumer.ts` permanece global (exceção documentada).
+- **Testes:** nova suíte `tests/30-tenant-isolation.spec.ts` (8 cenários: listas, detalhe 404,
+  criações gravam `company_id`, update/delete 404, anexos D1/R2, settings/me, dashboard/relatórios,
+  contadores e triggers por empresa) + ajustes em `14-support-attachments` e
+  `29-saas-foundation`; suíte completa 32 arquivos / **237/237** testes verdes.
+- **Limites aceitos:** UNIQUEs globais existentes permanecem (ex.: `tickets.code`, `units.code`,
+  `products.sku`, `users.email`) — colisão de código/SKU entre empresas pode retornar 500 até a
+  F3; `company_id` ainda nullable; dados de negócio intocados (nenhum wipe).
+- **Publicação:** backup remoto pré-0036 (57.659.631 bytes) + contagens 62 tabelas pré=pós
+  (0 diffs); migration local/remota aplicada (`d1_migrations` id 36); sign 244 arquivos tree
+  `bc2200d5…`; `verify` OK; deploy Worker `9a1b8b16-bfd5-4cff-a171-933d362281ec`; `/build-info.json`
+  0.24.0; `/api/health` ok; smoke anônimo `/api/tickets` 401; tag `v0.24.0`. Próxima: **F3**
+  (auth/provisão por tenant).

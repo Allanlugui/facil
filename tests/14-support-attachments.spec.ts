@@ -131,7 +131,7 @@ describe("14: suporte — anexos em R2 (F-19)", () => {
     expect(attachment.size_bytes).toBe(700);
     expect(attachment.content).toBeNull();
     expect(attachment.storage).toBe("r2");
-    expect(attachment.r2_key).toBe(`anexos/${attachment.id}`);
+    expect(attachment.r2_key).toBe(`t/cmp_corpservices/support/${attachment.id}`);
     expect(attachment.uploaded_by).toBeNull();
     expect(attachment.author_name).toBe("Maria Souza");
 

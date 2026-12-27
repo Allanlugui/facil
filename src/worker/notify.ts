@@ -45,16 +45,20 @@ export function notificationStatements(
   return unique.map((userId) => notificationStatement(db, { ...input, userId }));
 }
 
-/** Usuários ativos que possuem determinada permissão em algum papel. */
-export async function usersWithPermission(db: D1Database, permissionCode: string): Promise<string[]> {
+/** Usuários ativos da empresa que possuem determinada permissão em algum papel. */
+export async function usersWithPermission(
+  db: D1Database,
+  companyId: string,
+  permissionCode: string,
+): Promise<string[]> {
   const result = await db
     .prepare(
       `SELECT DISTINCT u.id
          FROM users u
          JOIN role_permissions rp ON rp.role_id = u.role_id
-        WHERE u.is_active = 1 AND rp.permission_code = ?`,
+        WHERE u.is_active = 1 AND u.company_id = ? AND rp.permission_code = ?`,
     )
-    .bind(permissionCode)
+    .bind(companyId, permissionCode)
     .all<{ id: string }>();
   return (result.results ?? []).map((row) => row.id);
 }

@@ -18,6 +18,7 @@ import { readMailConfig, mailConfigured, queueEmail, deliverOutbox, type QueuedE
 import { notificationStatements, usersWithPermission } from "../notify";
 import { getSetting } from "./settings";
 import { readCaptchaConfig, isCaptchaRequired, verifyCaptchaToken } from "../captcha";
+import { DEFAULT_COMPANY_ID, tenantId, tenantInsertStatement } from "../tenant";
 import { buildCode, nextCounter, nowIso, randomToken, sha256Hex, uuid } from "../util";
 
 /**
@@ -99,18 +100,18 @@ const STATUS_LABEL: Record<string, string> = {
 /* Utilidades                                                                 */
 /* -------------------------------------------------------------------------- */
 
-async function staffIds(db: D1Database): Promise<string[]> {
-  return usersWithPermission(db, MANAGE);
+async function staffIds(db: D1Database, companyId: string): Promise<string[]> {
+  return usersWithPermission(db, companyId, MANAGE);
 }
 
-async function staffEmails(db: D1Database): Promise<string[]> {
+async function staffEmails(db: D1Database, companyId: string): Promise<string[]> {
   const rows = await allRows<{ email: string }>(
     db,
     `SELECT DISTINCT u.email
        FROM users u
        JOIN role_permissions rp ON rp.role_id = u.role_id
-      WHERE u.is_active = 1 AND rp.permission_code = ?`,
-    [MANAGE],
+      WHERE u.is_active = 1 AND u.company_id = ? AND rp.permission_code = ?`,
+    [companyId, MANAGE],
   );
   return rows.map((row) => row.email);
 }
@@ -119,15 +120,15 @@ function trackingUrl(origin: string, token: string): string {
   return `${origin}/suporte/acompanhar/${token}`;
 }
 
-async function queuePosition(db: D1Database, createdAt: string, id: string): Promise<number> {
+async function queuePosition(db: D1Database, companyId: string, createdAt: string, id: string): Promise<number> {
   // Critério idêntico ao da listagem da fila (created_at, id), para a posição
   // mostrada ao solicitante bater com a ordem real de atendimento mesmo quando
   // dois pedidos entram no mesmo milissegundo.
   const ahead = await countRows(
     db,
     `SELECT COUNT(*) FROM support_requests
-      WHERE status = 'queued' AND (created_at < ? OR (created_at = ? AND id < ?))`,
-    [createdAt, createdAt, id],
+      WHERE company_id = ? AND status = 'queued' AND (created_at < ? OR (created_at = ? AND id < ?))`,
+    [companyId, createdAt, createdAt, id],
   );
   return ahead + 1;
 }
@@ -174,8 +175,12 @@ function mapMessage(
   };
 }
 
-async function loadRequest(db: D1Database, id: string): Promise<Record<string, unknown>> {
-  const row = await oneRow<Record<string, unknown>>(db, `SELECT * FROM support_requests WHERE id = ?`, [id]);
+async function loadRequest(db: D1Database, companyId: string, id: string): Promise<Record<string, unknown>> {
+  const row = await oneRow<Record<string, unknown>>(
+    db,
+    `SELECT * FROM support_requests WHERE id = ? AND company_id = ?`,
+    [id, companyId],
+  );
   if (!row) throw notFound("Pedido de suporte não encontrado.");
   return row;
 }
@@ -207,8 +212,8 @@ export interface AttachmentLimits {
   maxBytesPerMessage: number;
 }
 
-async function attachmentLimits(db: D1Database, anonymous: boolean): Promise<AttachmentLimits> {
-  const configured = Number(await getSetting(db, "attachments.max_bytes", DEFAULT_MAX_BYTES));
+async function attachmentLimits(db: D1Database, companyId: string, anonymous: boolean): Promise<AttachmentLimits> {
+  const configured = Number(await getSetting(db, companyId, "attachments.max_bytes", DEFAULT_MAX_BYTES));
   const maxBytesPerFile = anonymous ? Math.min(configured, PUBLIC_MAX_BYTES_PER_FILE) : configured;
   return {
     maxFilesPerMessage: anonymous ? PUBLIC_MAX_FILES_PER_MESSAGE : SESSION_MAX_FILES_PER_MESSAGE,
@@ -260,12 +265,13 @@ async function parseMessageInput(c: AppContext, limits: AttachmentLimits): Promi
 
 async function validateAttachments(
   db: D1Database,
+  companyId: string,
   requestId: string,
   files: File[],
   anonymous: boolean,
 ): Promise<void> {
   if (files.length === 0) return;
-  const limits = await attachmentLimits(db, anonymous);
+  const limits = await attachmentLimits(db, companyId, anonymous);
 
   if (files.length > limits.maxFilesPerMessage) {
     throw badRequest(
@@ -307,8 +313,10 @@ async function validateAttachments(
     db,
     `SELECT COUNT(*) FROM attachments a
        JOIN support_messages m ON m.id = a.entity_id
-      WHERE a.entity_type = 'support_message' AND m.request_id = ? AND a.deleted_at IS NULL`,
-    [requestId],
+       JOIN support_requests s ON s.id = m.request_id
+      WHERE a.entity_type = 'support_message' AND m.request_id = ? AND s.company_id = ? AND a.company_id = ?
+        AND a.deleted_at IS NULL`,
+    [requestId, companyId, companyId],
   );
   if (existing + files.length > MAX_ATTACHMENTS_PER_REQUEST) {
     throw conflict(
@@ -354,6 +362,7 @@ function optionalBucket(env: Env): R2Bucket | undefined {
  */
 async function storeAttachments(
   env: Env,
+  companyId: string,
   messageId: string,
   files: File[],
   author: { userId: string | null; name: string },
@@ -364,7 +373,8 @@ async function storeAttachments(
   try {
     for (const file of files) {
       const id = uuid();
-      const key = `anexos/${id}`;
+      // Novo esquema por tenant; chaves antigas (sem prefixo) seguem legiveis pelo r2_key.
+      const key = `t/${companyId}/support/${id}`;
       const mimeType = normalizeMimeType(file.type || "application/octet-stream");
       const bytes = new Uint8Array(await file.arrayBuffer());
       try {
@@ -381,10 +391,11 @@ async function storeAttachments(
       statements.push(
         env.DB.prepare(
           `INSERT INTO attachments
-             (id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key, uploaded_by, author_name, created_at)
-           VALUES (?,?,?,?,?,?,NULL,'r2',?,?,?,?)`,
+             (id, company_id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key, uploaded_by, author_name, created_at)
+           VALUES (?,?,?,?,?,?,?,NULL,'r2',?,?,?,?)`,
         ).bind(
           id,
+          companyId,
           "support_message",
           messageId,
           file.name || "anexo",
@@ -416,6 +427,7 @@ interface MessageAttachmentRow {
 /** Anexos das mensagens do atendimento, agrupados por mensagem. */
 async function messageAttachments(
   db: D1Database,
+  companyId: string,
   requestId: string,
 ): Promise<Map<string, MessageAttachmentRow[]>> {
   const rows = await allRows<MessageAttachmentRow>(
@@ -423,9 +435,9 @@ async function messageAttachments(
     `SELECT a.id, a.entity_id, a.filename, a.mime_type, a.size_bytes
        FROM attachments a
        JOIN support_messages m ON m.id = a.entity_id
-      WHERE a.entity_type = 'support_message' AND m.request_id = ? AND a.deleted_at IS NULL
+      WHERE a.entity_type = 'support_message' AND m.request_id = ? AND a.company_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at`,
-    [requestId],
+    [requestId, companyId],
   );
   const grouped = new Map<string, MessageAttachmentRow[]>();
   for (const row of rows) {
@@ -449,12 +461,12 @@ interface SupportAttachmentRow {
   deleted_at: string | null;
 }
 
-async function loadSupportAttachment(db: D1Database, id: string): Promise<SupportAttachmentRow> {
+async function loadSupportAttachment(db: D1Database, companyId: string, id: string): Promise<SupportAttachmentRow> {
   const row = await oneRow<SupportAttachmentRow>(
     db,
     `SELECT id, entity_type, entity_id, filename, mime_type, size_bytes, content, storage, r2_key, deleted_at
-       FROM attachments WHERE id = ?`,
-    [id],
+       FROM attachments WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row || row.entity_type !== "support_message" || row.deleted_at) throw notFound("Anexo não encontrado.");
   return row;
@@ -545,25 +557,30 @@ function mapArticle(row: Record<string, unknown>) {
 /** Publico: qualquer visitante ve os artigos publicados; staff ve tambem rascunhos. */
 router.get("/articles", async (c) => {
   const user = c.get("user");
+  // Catalogo publico: sem sessao, vale a empresa padrao da instalacao; com
+  // sessao, a empresa do usuario (nunca aceita company_id do cliente).
+  const companyId = user ? user.companyId : DEFAULT_COMPANY_ID;
   const manager = user ? isStaff(user) : false;
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, title, category, summary, body, pinned, published, created_at, updated_at
        FROM support_articles
-      ${manager ? "" : "WHERE published = 1"}
+      WHERE company_id = ? ${manager ? "" : "AND published = 1"}
       ORDER BY pinned DESC, updated_at DESC`,
+    [companyId],
   );
   return c.json({ items: rows.map(mapArticle) });
 });
 
 router.post("/articles", requirePermission(MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, articleSchema);
   const id = uuid();
   const ts = nowIso();
   const info = clientInfo(c);
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "support_articles", {
+    tenantInsertStatement(c.env.DB, companyId, "support_articles", {
       id,
       title: body.title,
       category: body.category,
@@ -590,13 +607,14 @@ router.post("/articles", requirePermission(MANAGE), async (c) => {
 
 router.patch("/articles/:id", requirePermission(MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, articleUpdateSchema);
 
   const existing = await oneRow<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, title, category, published FROM support_articles WHERE id = ?`,
-    [id],
+    `SELECT id, title, category, published FROM support_articles WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!existing) throw notFound("Artigo não encontrado.");
 
@@ -611,7 +629,7 @@ router.patch("/articles/:id", requirePermission(MANAGE), async (c) => {
       ...(body.pinned !== undefined ? { pinned: body.pinned ? 1 : 0 } : {}),
       ...(body.published !== undefined ? { published: body.published ? 1 : 0 } : {}),
       updated_at: ts,
-    }),
+    }, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "support",
@@ -628,16 +646,17 @@ router.patch("/articles/:id", requirePermission(MANAGE), async (c) => {
 
 router.delete("/articles/:id", requirePermission(MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const existing = await oneRow<{ id: string; title: string }>(
     c.env.DB,
-    `SELECT id, title FROM support_articles WHERE id = ?`,
-    [id],
+    `SELECT id, title FROM support_articles WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!existing) throw notFound("Artigo não encontrado.");
   const info = clientInfo(c);
   await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM support_articles WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`DELETE FROM support_articles WHERE id = ? AND company_id = ?`).bind(id, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "support",
@@ -674,6 +693,9 @@ const PUBLIC_REQUESTS_PER_HOUR = 10;
 
 router.post("/requests", async (c) => {
   const user = c.get("user");
+  // Fluxo publico (senha perdida) e interno usam a mesma rota: sem sessao a
+  // empresa e a padrao da instalacao; com sessao, a empresa do usuario.
+  const companyId = user ? user.companyId : DEFAULT_COMPANY_ID;
   const info = clientInfo(c);
 
   if (!user && info.ip) {
@@ -681,8 +703,8 @@ router.post("/requests", async (c) => {
     const recent = await countRows(
       c.env.DB,
       `SELECT COUNT(*) FROM audit_log
-        WHERE action = 'support.request.create' AND ip = ? AND created_at >= ?`,
-      [info.ip, since],
+        WHERE company_id = ? AND action = 'support.request.create' AND ip = ? AND created_at >= ?`,
+      [companyId, info.ip, since],
     );
     if (recent >= PUBLIC_REQUESTS_PER_HOUR) {
       throw new ApiError(
@@ -700,7 +722,8 @@ router.post("/requests", async (c) => {
   if (!user && info.ip) {
     const captchaRows = await allRows<{ key: string; value: string }>(
       c.env.DB,
-      `SELECT key, value FROM settings WHERE key IN ('captcha.enabled','captcha.site_key','captcha.secret_key')`,
+      `SELECT key, value FROM settings WHERE company_id = ? AND key IN ('captcha.enabled','captcha.site_key','captcha.secret_key')`,
+      [companyId],
     );
     const captchaConfig = readCaptchaConfig(
       Object.fromEntries(captchaRows.map((row) => [String(row.key), String(row.value)])),
@@ -735,8 +758,8 @@ router.post("/requests", async (c) => {
   const open = await countRows(
     c.env.DB,
     `SELECT COUNT(*) FROM support_requests
-      WHERE requester_email = ? AND status IN ('queued','in_progress')`,
-    [body.email],
+      WHERE company_id = ? AND requester_email = ? AND status IN ('queued','in_progress')`,
+    [companyId, body.email],
   );
   if (open >= MAX_OPEN_PER_EMAIL) {
     throw conflict(
@@ -746,15 +769,15 @@ router.post("/requests", async (c) => {
 
   const id = uuid();
   const ts = nowIso();
-  const code = buildCode("SUP", await nextCounter(c.env.DB, "support"));
+  const code = buildCode("SUP", await nextCounter(c.env.DB, companyId, "support"));
   const token = randomToken(32);
   const tokenHash = await sha256Hex(token);
   const origin = new URL(c.req.url).origin;
 
-  const staff = await staffIds(c.env.DB);
-  const emails = await staffEmails(c.env.DB);
+  const staff = await staffIds(c.env.DB, companyId);
+  const emails = await staffEmails(c.env.DB, companyId);
 
-  const mailRequester = queueEmail(c.env.DB, {
+  const mailRequester = queueEmail(c.env.DB, companyId, {
     to: body.email,
     subject: `[Suporte ${code}] Recebemos o seu pedido`,
     body: [
@@ -774,7 +797,7 @@ router.post("/requests", async (c) => {
   });
 
   const mailStaff: QueuedEmailStatement[] = emails.map((email) =>
-    queueEmail(c.env.DB, {
+    queueEmail(c.env.DB, companyId, {
       to: email,
       subject: `[Suporte ${code}] Novo pedido — ${KIND_LABEL[body.kind]}`,
       body: [
@@ -799,7 +822,7 @@ router.post("/requests", async (c) => {
   );
 
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "support_requests", {
+    tenantInsertStatement(c.env.DB, companyId, "support_requests", {
       id,
       code,
       kind: body.kind,
@@ -847,9 +870,9 @@ router.post("/requests", async (c) => {
     ...mailStaff.map((mail) => mail.statement),
   ]);
 
-  await deliverOutbox(c.env.DB, [mailRequester.id, ...mailStaff.map((mail) => mail.id)]);
+  await deliverOutbox(c.env.DB, companyId, [mailRequester.id, ...mailStaff.map((mail) => mail.id)]);
 
-  const position = await queuePosition(c.env.DB, ts, id);
+  const position = await queuePosition(c.env.DB, companyId, ts, id);
   return c.json({ id, code, token, status: "queued", position }, 201);
 });
 
@@ -870,16 +893,18 @@ async function requestByToken(db: D1Database, token: string): Promise<Record<str
 router.get("/track/:token", async (c) => {
   const token = c.req.param("token");
   const row = await requestByToken(c.env.DB, token);
+  // Fluxo publico por token: o tenant vem do proprio pedido (nunca do cliente).
+  const companyId = String(row.company_id);
   const messages = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, author_type, author_name, body, created_at
        FROM support_messages WHERE request_id = ? ORDER BY created_at`,
     [String(row.id)],
   );
-  const attachments = await messageAttachments(c.env.DB, String(row.id));
+  const attachments = await messageAttachments(c.env.DB, companyId, String(row.id));
   const position =
     String(row.status) === "queued"
-      ? await queuePosition(c.env.DB, String(row.created_at), String(row.id))
+      ? await queuePosition(c.env.DB, companyId, String(row.created_at), String(row.id))
       : null;
   const attachmentUrl = (id: string) =>
     `/api/support/track/${encodeURIComponent(token)}/attachments/${id}`;
@@ -888,7 +913,7 @@ router.get("/track/:token", async (c) => {
     messages: messages.map((message) =>
       mapMessage(message, attachments.get(String(message.id)) ?? [], attachmentUrl),
     ),
-    limits: await attachmentLimits(c.env.DB, true),
+    limits: await attachmentLimits(c.env.DB, companyId, true),
   });
 });
 
@@ -920,10 +945,12 @@ router.post("/track/:token/typing", async (c) => {
 router.post("/track/:token/messages", async (c) => {
   const token = c.req.param("token");
   const row = await requestByToken(c.env.DB, token);
+  // Fluxo publico por token: o tenant vem do proprio pedido.
+  const companyId = String(row.company_id);
   if (String(row.status) === "resolved") {
     throw conflict("Este atendimento foi encerrado. Se precisar, abra um novo pedido de suporte.");
   }
-  const limits = await attachmentLimits(c.env.DB, true);
+  const limits = await attachmentLimits(c.env.DB, companyId, true);
   const input = await parseMessageInput(c, limits);
   const requestId = String(row.id);
 
@@ -936,19 +963,19 @@ router.post("/track/:token/messages", async (c) => {
     throw conflict("Limite de mensagens deste atendimento atingido. Aguarde o retorno do suporte.");
   }
 
-  await validateAttachments(c.env.DB, requestId, input.files, true);
+  await validateAttachments(c.env.DB, companyId, requestId, input.files, true);
 
   const id = uuid();
   const ts = nowIso();
   const origin = new URL(c.req.url).origin;
-  const info = clientInfo(c);
+  const info = { ...clientInfo(c), companyId };
   const authorName = String(row.requester_name);
   const emailText = input.text || "(sem texto — confira os anexos no acompanhamento)";
 
-  const staff = await staffIds(c.env.DB);
-  const emails = await staffEmails(c.env.DB);
+  const staff = await staffIds(c.env.DB, companyId);
+  const emails = await staffEmails(c.env.DB, companyId);
   const mailStaff: QueuedEmailStatement[] = emails.map((email) =>
-    queueEmail(c.env.DB, {
+    queueEmail(c.env.DB, companyId, {
       to: email,
       subject: `[Suporte ${String(row.code)}] Nova mensagem de ${authorName}`,
       body: [
@@ -966,6 +993,7 @@ router.post("/track/:token/messages", async (c) => {
 
   const stored = await storeAttachments(
     c.env,
+    companyId,
     id,
     input.files,
     { userId: row.user_id ? String(row.user_id) : null, name: authorName },
@@ -983,7 +1011,9 @@ router.post("/track/:token/messages", async (c) => {
         body: input.text,
         created_at: ts,
       }),
-      c.env.DB.prepare(`UPDATE support_requests SET updated_at = ? WHERE id = ?`).bind(ts, requestId),
+      c.env.DB
+        .prepare(`UPDATE support_requests SET updated_at = ? WHERE id = ? AND company_id = ?`)
+        .bind(ts, requestId, companyId),
       ...notificationStatements(c.env.DB, staff, {
         type: "support_message",
         title: `Nova mensagem no atendimento ${String(row.code)}`,
@@ -1013,7 +1043,7 @@ router.post("/track/:token/messages", async (c) => {
     throw error;
   }
 
-  await deliverOutbox(c.env.DB, mailStaff.map((mail) => mail.id));
+  await deliverOutbox(c.env.DB, companyId, mailStaff.map((mail) => mail.id));
   await broadcastRoom(c.env, requestId, {
     type: "message",
     requestId,
@@ -1036,7 +1066,7 @@ const QUEUE_SELECT = `
          (SELECT COUNT(*) FROM support_messages m WHERE m.request_id = s.id) AS message_count,
          (SELECT MAX(m.created_at) FROM support_messages m WHERE m.request_id = s.id) AS last_message_at,
          (SELECT COUNT(*) FROM support_requests s2
-            WHERE s2.status = 'queued'
+            WHERE s2.status = 'queued' AND s2.company_id = s.company_id
               AND (s2.created_at < s.created_at OR (s2.created_at = s.created_at AND s2.id < s.id))) + 1 AS queue_position
     FROM support_requests s`;
 
@@ -1052,21 +1082,22 @@ router.get("/my", requireAuth, async (c) => {
   const user = currentUser(c);
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `${QUEUE_SELECT} WHERE s.user_id = ? ORDER BY s.created_at DESC LIMIT 100`,
-    [user.id],
+    `${QUEUE_SELECT} WHERE s.user_id = ? AND s.company_id = ? ORDER BY s.created_at DESC LIMIT 100`,
+    [user.id, user.companyId],
   );
   return c.json({ items: rows.map(mapQueueItem) });
 });
 
 router.get("/queue", requirePermission(MANAGE), async (c) => {
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["s.company_id = ?"];
+  const params: (string | number)[] = [companyId];
 
   const status = url.searchParams.get("status")?.trim();
   if (status) {
@@ -1102,7 +1133,8 @@ router.get("/queue", requirePermission(MANAGE), async (c) => {
 
   const facetRows = await allRows<{ status: string; total: number }>(
     c.env.DB,
-    `SELECT status, COUNT(*) AS total FROM support_requests GROUP BY status`,
+    `SELECT status, COUNT(*) AS total FROM support_requests WHERE company_id = ? GROUP BY status`,
+    [companyId],
   );
   const counts: Record<string, number> = { queued: 0, in_progress: 0, resolved: 0 };
   for (const facet of facetRows) counts[facet.status] = Number(facet.total);
@@ -1118,8 +1150,9 @@ router.get("/queue", requirePermission(MANAGE), async (c) => {
 
 router.get("/requests/:id", requireAuth, async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const row = await loadRequest(c.env.DB, id);
+  const row = await loadRequest(c.env.DB, companyId, id);
   assertRequestAccess(user, row);
 
   const messages = await allRows<Record<string, unknown>>(
@@ -1128,20 +1161,20 @@ router.get("/requests/:id", requireAuth, async (c) => {
        FROM support_messages WHERE request_id = ? ORDER BY created_at`,
     [id],
   );
-  const attachments = await messageAttachments(c.env.DB, id);
+  const attachments = await messageAttachments(c.env.DB, companyId, id);
   const attachmentUrl = (attachmentId: string) => `/api/support/attachments/${attachmentId}`;
 
   const position =
     String(row.status) === "queued"
-      ? await queuePosition(c.env.DB, String(row.created_at), String(row.id))
+      ? await queuePosition(c.env.DB, companyId, String(row.created_at), String(row.id))
       : null;
 
   const emails = isStaff(user)
     ? await allRows<Record<string, unknown>>(
         c.env.DB,
         `SELECT id, to_email, subject, status, error, created_at, sent_at
-           FROM email_outbox WHERE related_id = ? ORDER BY created_at`,
-        [id],
+           FROM email_outbox WHERE related_id = ? AND company_id = ? ORDER BY created_at`,
+        [id, companyId],
       )
     : [];
 
@@ -1150,7 +1183,7 @@ router.get("/requests/:id", requireAuth, async (c) => {
     messages: messages.map((message) =>
       mapMessage(message, attachments.get(String(message.id)) ?? [], attachmentUrl),
     ),
-    limits: await attachmentLimits(c.env.DB, false),
+    limits: await attachmentLimits(c.env.DB, companyId, false),
     emails: emails.map((email) => ({
       id: String(email.id),
       toEmail: String(email.to_email),
@@ -1170,7 +1203,7 @@ router.get("/requests/:id", requireAuth, async (c) => {
 router.get("/requests/:id/socket", requireAuth, async (c) => {
   const user = currentUser(c);
   const id = c.req.param("id");
-  const row = await loadRequest(c.env.DB, id);
+  const row = await loadRequest(c.env.DB, tenantId(c), id);
   assertRequestAccess(user, row);
   return upgradeRoom(c, id, isStaff(user) ? "staff" : "requester");
 });
@@ -1178,7 +1211,7 @@ router.get("/requests/:id/socket", requireAuth, async (c) => {
 router.post("/requests/:id/typing", requireAuth, async (c) => {
   const user = currentUser(c);
   const id = c.req.param("id");
-  const row = await loadRequest(c.env.DB, id);
+  const row = await loadRequest(c.env.DB, tenantId(c), id);
   assertRequestAccess(user, row);
   if (String(row.status) !== "resolved") {
     const body = await parseBody(c, typingBody);
@@ -1196,17 +1229,18 @@ router.post("/requests/:id/typing", requireAuth, async (c) => {
 
 router.post("/requests/:id/messages", requireAuth, async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const row = await loadRequest(c.env.DB, id);
+  const row = await loadRequest(c.env.DB, companyId, id);
   assertRequestAccess(user, row);
 
   if (String(row.status) === "resolved") {
     throw conflict("Este atendimento foi encerrado. Reabra com um novo pedido se precisar.");
   }
 
-  const limits = await attachmentLimits(c.env.DB, false);
+  const limits = await attachmentLimits(c.env.DB, companyId, false);
   const input = await parseMessageInput(c, limits);
-  await validateAttachments(c.env.DB, id, input.files, false);
+  await validateAttachments(c.env.DB, companyId, id, input.files, false);
 
   const fromStaff = isStaff(user);
   const authorType = fromStaff ? "staff" : "requester";
@@ -1222,7 +1256,7 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
   if (fromStaff) {
     if (row.user_id) notifyUserIds.push(String(row.user_id));
     mailStatements.push(
-      queueEmail(c.env.DB, {
+      queueEmail(c.env.DB, companyId, {
         to: String(row.requester_email),
         subject: `[Suporte ${String(row.code)}] Nova mensagem do suporte`,
         body: [
@@ -1240,11 +1274,11 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
       }),
     );
   } else {
-    notifyUserIds.push(...(await staffIds(c.env.DB)));
-    const emails = await staffEmails(c.env.DB);
+    notifyUserIds.push(...(await staffIds(c.env.DB, companyId)));
+    const emails = await staffEmails(c.env.DB, companyId);
     mailStatements.push(
       ...emails.map((email) =>
-        queueEmail(c.env.DB, {
+        queueEmail(c.env.DB, companyId, {
           to: email,
           subject: `[Suporte ${String(row.code)}] Nova mensagem de ${String(row.requester_name)}`,
           body: [
@@ -1264,6 +1298,7 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
 
   const stored = await storeAttachments(
     c.env,
+    companyId,
     messageId,
     input.files,
     { userId: user.id, name: user.name },
@@ -1284,7 +1319,9 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
         body: input.text,
         created_at: ts,
       }),
-      c.env.DB.prepare(`UPDATE support_requests SET updated_at = ? WHERE id = ?`).bind(ts, id),
+      c.env.DB
+        .prepare(`UPDATE support_requests SET updated_at = ? WHERE id = ? AND company_id = ?`)
+        .bind(ts, id, companyId),
       ...notificationStatements(c.env.DB, notifyUserIds, {
         type: "support_message",
         title: `Nova mensagem no atendimento ${String(row.code)}`,
@@ -1313,7 +1350,7 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
     throw error;
   }
 
-  await deliverOutbox(c.env.DB, mailStatements.map((mail) => mail.id));
+  await deliverOutbox(c.env.DB, companyId, mailStatements.map((mail) => mail.id));
   await broadcastRoom(c.env, id, {
     type: "message",
     requestId: id,
@@ -1332,15 +1369,18 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
 
 router.get("/attachments/:id", requireAuth, async (c) => {
   const user = currentUser(c);
-  const row = await loadSupportAttachment(c.env.DB, c.req.param("id"));
-  const request = await loadRequest(c.env.DB, await messageRequestId(c.env.DB, row.entity_id));
+  const companyId = tenantId(c);
+  const row = await loadSupportAttachment(c.env.DB, companyId, c.req.param("id"));
+  const request = await loadRequest(c.env.DB, companyId, await messageRequestId(c.env.DB, row.entity_id));
   assertRequestAccess(user, request);
   return sendSupportAttachment(c.env, row);
 });
 
 router.get("/track/:token/attachments/:id", async (c) => {
   const tracked = await requestByToken(c.env.DB, c.req.param("token"));
-  const row = await loadSupportAttachment(c.env.DB, c.req.param("id"));
+  // Fluxo publico por token: o anexo so resolve dentro da empresa do pedido.
+  const companyId = String(tracked.company_id);
+  const row = await loadSupportAttachment(c.env.DB, companyId, c.req.param("id"));
   if ((await messageRequestId(c.env.DB, row.entity_id)) !== String(tracked.id)) {
     throw notFound("Anexo não encontrado.");
   }
@@ -1349,8 +1389,9 @@ router.get("/track/:token/attachments/:id", async (c) => {
 
 router.delete("/attachments/:id", requirePermission(MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
-  const row = await loadSupportAttachment(c.env.DB, id);
+  const row = await loadSupportAttachment(c.env.DB, companyId, id);
 
   if (row.r2_key) {
     try {
@@ -1361,7 +1402,7 @@ router.delete("/attachments/:id", requirePermission(MANAGE), async (c) => {
   }
 
   await c.env.DB.batch([
-    c.env.DB.prepare(`DELETE FROM attachments WHERE id = ?`).bind(id),
+    c.env.DB.prepare(`DELETE FROM attachments WHERE id = ? AND company_id = ?`).bind(id, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "support",
@@ -1378,9 +1419,10 @@ router.delete("/attachments/:id", requirePermission(MANAGE), async (c) => {
 
 router.patch("/requests/:id", requirePermission(MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, z.object({ status: z.enum(["queued", "in_progress", "resolved"]) }));
-  const row = await loadRequest(c.env.DB, id);
+  const row = await loadRequest(c.env.DB, companyId, id);
 
   const previous = String(row.status);
   if (previous === body.status) return c.json({ ok: true, status: body.status });
@@ -1390,7 +1432,7 @@ router.patch("/requests/:id", requirePermission(MANAGE), async (c) => {
   const resolved = body.status === "resolved";
 
   const notifyUserIds = row.user_id ? [String(row.user_id)] : [];
-  const mail = queueEmail(c.env.DB, {
+  const mail = queueEmail(c.env.DB, companyId, {
     to: String(row.requester_email),
     subject: `[Suporte ${String(row.code)}] Atualização: ${STATUS_LABEL[body.status]}`,
     body: [
@@ -1412,7 +1454,7 @@ router.patch("/requests/:id", requirePermission(MANAGE), async (c) => {
       updated_at: ts,
       resolved_at: resolved ? ts : null,
       resolved_by: resolved ? user.id : null,
-    }),
+    }, companyId),
     ...notificationStatements(c.env.DB, notifyUserIds, {
       type: "support_status",
       title: `Atendimento ${String(row.code)}: ${STATUS_LABEL[body.status]}`,
@@ -1434,7 +1476,7 @@ router.patch("/requests/:id", requirePermission(MANAGE), async (c) => {
     mail.statement,
   ]);
 
-  await deliverOutbox(c.env.DB, [mail.id]);
+  await deliverOutbox(c.env.DB, companyId, [mail.id]);
 
   return c.json({ ok: true, status: body.status });
 });
@@ -1444,12 +1486,14 @@ router.patch("/requests/:id", requirePermission(MANAGE), async (c) => {
 /* -------------------------------------------------------------------------- */
 
 router.get("/outbox", requirePermission(MANAGE), async (c) => {
+  const companyId = tenantId(c);
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, to_email, subject, kind, related_id, status, error, created_at, sent_at
-       FROM email_outbox ORDER BY created_at DESC LIMIT 100`,
+       FROM email_outbox WHERE company_id = ? ORDER BY created_at DESC LIMIT 100`,
+    [companyId],
   );
-  const config = await readMailConfig(c.env.DB);
+  const config = await readMailConfig(c.env.DB, companyId);
   return c.json({
     items: rows.map((row) => ({
       id: String(row.id),
@@ -1473,16 +1517,17 @@ router.get("/outbox", requirePermission(MANAGE), async (c) => {
 
 router.post("/outbox/:id/retry", requirePermission(MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const existing = await oneRow<{ id: string; status: string }>(
     c.env.DB,
-    `SELECT id, status FROM email_outbox WHERE id = ?`,
-    [id],
+    `SELECT id, status FROM email_outbox WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!existing) throw notFound("E-mail não encontrado.");
   if (existing.status === "sent") throw conflict("Este e-mail já foi enviado.");
 
-  const result = await deliverOutbox(c.env.DB, [id]);
+  const result = await deliverOutbox(c.env.DB, companyId, [id]);
 
   await auditStatement(c.env.DB, {
     actor: { id: user.id, name: user.name },
@@ -1496,8 +1541,8 @@ router.post("/outbox/:id/retry", requirePermission(MANAGE), async (c) => {
 
   const updated = await oneRow<{ status: string; error: string | null }>(
     c.env.DB,
-    `SELECT status, error FROM email_outbox WHERE id = ?`,
-    [id],
+    `SELECT status, error FROM email_outbox WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   return c.json({
     status: updated?.status ?? existing.status,

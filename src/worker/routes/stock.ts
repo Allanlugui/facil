@@ -15,6 +15,7 @@ import { auditStatement, clientInfo } from "../audit";
 import { allRows, countRows, normalizePage, offsetOf, oneRow } from "../db";
 import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
 import { assertSufficientStock, recordMovements, type MovementRequest, type RefType } from "../stock";
+import { tenantId } from "../tenant";
 import { normalizeRangeBound } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -111,6 +112,7 @@ const movementBody = z.object({
 
 router.get("/", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
@@ -123,8 +125,8 @@ router.get("/", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) => {
   const onlyWithStock = url.searchParams.get("onlyWithStock") === "true";
   const belowMinimum = url.searchParams.get("belowMinimum") === "true";
 
-  const clauses: string[] = ["p.is_active = 1", "l.is_active = 1"];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["s.company_id = ?", "p.is_active = 1", "l.is_active = 1"];
+  const params: (string | number)[] = [companyId];
   if (search) {
     clauses.push(`(p.name LIKE ? OR COALESCE(p.sku,'') LIKE ?)`);
     params.push(`%${search}%`, `%${search}%`);
@@ -164,11 +166,11 @@ router.get("/", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) => {
             l.name AS location_name, l.path AS location_path, l.type_id AS location_type_id,
             l.unit_id, un.name AS unit_name
        FROM stock s
-       JOIN products p ON p.id = s.product_id
-       JOIN uoms u ON u.id = p.uom_id
-       LEFT JOIN product_categories c ON c.id = p.category_id
-       JOIN locations l ON l.id = s.location_id
-       JOIN units un ON un.id = l.unit_id
+       JOIN products p ON p.id = s.product_id AND p.company_id = s.company_id
+       JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+       LEFT JOIN product_categories c ON c.id = p.category_id AND c.company_id = p.company_id
+       JOIN locations l ON l.id = s.location_id AND l.company_id = s.company_id
+       JOIN units un ON un.id = l.unit_id AND un.company_id = l.company_id
        ${where}
       ORDER BY p.name, l.path
       LIMIT ? OFFSET ?`,
@@ -220,22 +222,23 @@ const MOVEMENT_SELECT = `
          us.name AS user_name,
          (SELECT COUNT(*) FROM movements r WHERE r.reverses_movement_id = m.id) AS reversal_count
     FROM movements m
-    JOIN products p ON p.id = m.product_id
-    JOIN uoms u ON u.id = p.uom_id
-    LEFT JOIN locations lf ON lf.id = m.from_location_id
-    LEFT JOIN locations lt ON lt.id = m.to_location_id
-    JOIN users us ON us.id = m.user_id`;
+    JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
+    JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+    LEFT JOIN locations lf ON lf.id = m.from_location_id AND lf.company_id = m.company_id
+    LEFT JOIN locations lt ON lt.id = m.to_location_id AND lt.company_id = m.company_id
+    JOIN users us ON us.id = m.user_id AND us.company_id = m.company_id`;
 
 router.get("/movements", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["m.company_id = ?"];
+  const params: (string | number)[] = [companyId];
 
   const productId = url.searchParams.get("productId")?.trim();
   const locationId = url.searchParams.get("locationId")?.trim();
@@ -316,8 +319,10 @@ router.get("/movements", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) =>
 
 router.get("/movements/:id", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) => {
   const user = currentUser(c);
-  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${MOVEMENT_SELECT} WHERE m.id = ?`, [
+  const companyId = tenantId(c);
+  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${MOVEMENT_SELECT} WHERE m.id = ? AND m.company_id = ?`, [
     c.req.param("id"),
+    companyId,
   ]);
   if (!row) throw notFound("Movimentação não encontrada.");
 
@@ -333,8 +338,8 @@ router.get("/movements/:id", requirePermission(PERMISSIONS.STOCK_VIEW), async (c
 
   const reversals = await allRows<Record<string, unknown>>(
     c.env.DB,
-    `${MOVEMENT_SELECT} WHERE m.reverses_movement_id = ?`,
-    [String(row.id)],
+    `${MOVEMENT_SELECT} WHERE m.reverses_movement_id = ? AND m.company_id = ?`,
+    [String(row.id), companyId],
   );
 
   return c.json({ movement: mapMovement(row), reversals: reversals.map(mapMovement) });
@@ -346,6 +351,7 @@ router.get("/movements/:id", requirePermission(PERMISSIONS.STOCK_VIEW), async (c
 
 router.post("/movements", async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, movementBody);
   const rule = RULES[body.type];
   if (!rule) {
@@ -368,8 +374,8 @@ router.post("/movements", async (c) => {
   assertLocationAllowed(user, fromId);
   assertLocationAllowed(user, toId);
 
-  await assertLocationsActive(c.env.DB, [fromId, toId]);
-  await assertProductsExist(c.env.DB, body.items.map((i) => i.productId));
+  await assertLocationsActive(c.env.DB, companyId, [fromId, toId]);
+  await assertProductsExist(c.env.DB, companyId, body.items.map((i) => i.productId));
 
   const reasonPrefix = body.reason?.trim() ?? null;
   const requests: MovementRequest[] = body.items.map((item, index) => ({
@@ -387,10 +393,10 @@ router.post("/movements", async (c) => {
     userId: user.id,
   }));
 
-  await assertSufficientStock(c.env.DB, requests);
+  await assertSufficientStock(c.env.DB, companyId, requests);
 
   const info = clientInfo(c);
-  const results = await recordMovements(c.env.DB, { id: user.id, name: user.name }, requests, {
+  const results = await recordMovements(c.env.DB, companyId, { id: user.id, name: user.name }, requests, {
     extraStatements: (recorded) => [
       auditStatement(c.env.DB, {
         actor: { id: user.id, name: user.name },
@@ -434,6 +440,7 @@ const reverseBody = z.object({
  */
 router.post("/movements/:id/reverse", requirePermission(PERMISSIONS.STOCK_ADJUST), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, reverseBody);
 
@@ -449,8 +456,8 @@ router.post("/movements/:id/reverse", requirePermission(PERMISSIONS.STOCK_ADJUST
   }>(
     c.env.DB,
     `SELECT id, type, product_id, qty_milli, from_location_id, to_location_id, ref_type, ref_id
-       FROM movements WHERE id = ?`,
-    [id],
+       FROM movements WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!original) throw notFound("Movimentação não encontrada.");
   if (original.type === "correction") {
@@ -460,7 +467,11 @@ router.post("/movements/:id/reverse", requirePermission(PERMISSIONS.STOCK_ADJUST
     throw conflict("Ajustes de inventário são revertidos reabrindo o inventário de origem, não manualmente.");
   }
 
-  const already = await countRows(c.env.DB, `SELECT COUNT(*) FROM movements WHERE reverses_movement_id = ?`, [id]);
+  const already = await countRows(
+    c.env.DB,
+    `SELECT COUNT(*) FROM movements WHERE reverses_movement_id = ? AND company_id = ?`,
+    [id, companyId],
+  );
   if (already > 0) throw conflict("Esta movimentação já foi revertida.");
 
   assertLocationAllowed(user, original.from_location_id);
@@ -482,10 +493,10 @@ router.post("/movements/:id/reverse", requirePermission(PERMISSIONS.STOCK_ADJUST
     userId: user.id,
   };
 
-  await assertSufficientStock(c.env.DB, [request]);
+  await assertSufficientStock(c.env.DB, companyId, [request]);
 
   const info = clientInfo(c);
-  const [created] = await recordMovements(c.env.DB, { id: user.id, name: user.name }, [request], {
+  const [created] = await recordMovements(c.env.DB, companyId, { id: user.id, name: user.name }, [request], {
     extraStatements: (recorded) => [
       auditStatement(c.env.DB, {
         actor: { id: user.id, name: user.name },
@@ -525,13 +536,13 @@ async function assertRulePermission(
   throw forbidden(`Permissão necessária para ${rule.label}: ${rule.permissions.join(" ou ")}.`);
 }
 
-async function assertLocationsActive(db: D1Database, ids: (string | null)[]): Promise<void> {
+async function assertLocationsActive(db: D1Database, companyId: string, ids: (string | null)[]): Promise<void> {
   const unique = [...new Set(ids.filter((v): v is string => Boolean(v)))];
   if (unique.length === 0) return;
   const rows = await allRows<{ id: string; is_active: number; name: string }>(
     db,
-    `SELECT id, is_active, name FROM locations WHERE id IN (${unique.map(() => "?").join(",")})`,
-    unique,
+    `SELECT id, is_active, name FROM locations WHERE id IN (${unique.map(() => "?").join(",")}) AND company_id = ?`,
+    [...unique, companyId],
   );
   if (rows.length !== unique.length) throw badRequest("Um dos locais informados não existe.");
   const inactive = rows.filter((r) => r.is_active !== 1);
@@ -540,12 +551,12 @@ async function assertLocationsActive(db: D1Database, ids: (string | null)[]): Pr
   }
 }
 
-async function assertProductsExist(db: D1Database, productIds: string[]): Promise<void> {
+async function assertProductsExist(db: D1Database, companyId: string, productIds: string[]): Promise<void> {
   const unique = [...new Set(productIds)];
   const rows = await allRows<{ id: string; is_active: number; name: string }>(
     db,
-    `SELECT id, is_active, name FROM products WHERE id IN (${unique.map(() => "?").join(",")})`,
-    unique,
+    `SELECT id, is_active, name FROM products WHERE id IN (${unique.map(() => "?").join(",")}) AND company_id = ?`,
+    [...unique, companyId],
   );
   if (rows.length !== unique.length) throw badRequest("Um dos produtos informados não existe.");
   const inactive = rows.filter((r) => r.is_active !== 1);

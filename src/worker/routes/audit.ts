@@ -4,6 +4,7 @@ import type { AppEnv } from "../types";
 import { requireAuth, requirePermission } from "../auth";
 import { allRows, countRows, normalizePage, offsetOf, oneRow } from "../db";
 import { badRequest, notFound } from "../errors";
+import { tenantId } from "../tenant";
 
 const router = new Hono<AppEnv>();
 router.use("*", requireAuth);
@@ -14,14 +15,15 @@ router.use("*", requireAuth);
  * sempre dentro da transação da operação auditada.
  */
 router.get("/", requirePermission(PERMISSIONS.AUDIT_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
     pageSize: Number(url.searchParams.get("pageSize") ?? 50),
   });
 
-  const clauses: string[] = [];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["a.company_id = ?"];
+  const params: (string | number)[] = [companyId];
 
   const module = url.searchParams.get("module")?.trim();
   if (module) {
@@ -111,14 +113,17 @@ router.get("/", requirePermission(PERMISSIONS.AUDIT_VIEW), async (c) => {
 
 /** Módulos e ações disponíveis, para montar os filtros da tela. */
 router.get("/facets", requirePermission(PERMISSIONS.AUDIT_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const [modules, actions] = await Promise.all([
     allRows<Record<string, unknown>>(
       c.env.DB,
-      `SELECT module, COUNT(*) AS count FROM audit_log GROUP BY module ORDER BY module`,
+      `SELECT module, COUNT(*) AS count FROM audit_log WHERE company_id = ? GROUP BY module ORDER BY module`,
+      [companyId],
     ),
     allRows<Record<string, unknown>>(
       c.env.DB,
-      `SELECT module, action, COUNT(*) AS count FROM audit_log GROUP BY module, action ORDER BY module, action`,
+      `SELECT module, action, COUNT(*) AS count FROM audit_log WHERE company_id = ? GROUP BY module, action ORDER BY module, action`,
+      [companyId],
     ),
   ]);
 
@@ -134,6 +139,7 @@ router.get("/facets", requirePermission(PERMISSIONS.AUDIT_VIEW), async (c) => {
 
 /** Histórico de uma entidade específica (aba "Histórico" de cada tela). */
 router.get("/entity/:type/:id", requirePermission(PERMISSIONS.AUDIT_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const type = c.req.param("type");
   const id = c.req.param("id");
 
@@ -142,10 +148,10 @@ router.get("/entity/:type/:id", requirePermission(PERMISSIONS.AUDIT_VIEW), async
     `SELECT a.id, a.actor_id, a.actor_name, a.module, a.action, a.entity_type, a.entity_id,
             a.before_json, a.after_json, a.result, a.reason, a.created_at
        FROM audit_log a
-      WHERE a.entity_type = ? AND a.entity_id = ?
+      WHERE a.company_id = ? AND a.entity_type = ? AND a.entity_id = ?
       ORDER BY a.created_at DESC, a.id DESC
       LIMIT 500`,
-    [type, id],
+    [companyId, type, id],
   );
 
   return c.json({
@@ -165,13 +171,14 @@ router.get("/entity/:type/:id", requirePermission(PERMISSIONS.AUDIT_VIEW), async
 });
 
 router.get("/:id", requirePermission(PERMISSIONS.AUDIT_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const row = await oneRow<Record<string, unknown>>(
     c.env.DB,
     `SELECT a.id, a.actor_id, a.actor_name, a.module, a.action, a.entity_type, a.entity_id,
             a.before_json, a.after_json, a.result, a.reason, a.ip, a.user_agent, a.created_at
-       FROM audit_log a WHERE a.id = ?`,
-    [id],
+       FROM audit_log a WHERE a.id = ? AND a.company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound("Registro de auditoria não encontrado.");
 

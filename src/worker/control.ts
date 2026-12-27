@@ -17,15 +17,55 @@ import { conflict, forbidden, notFound } from "./errors";
 import { notificationStatements } from "./notify";
 import { nowIso } from "./util";
 
+/**
+ * Tabelas de referencia que carregam `company_id` proprio. O impacto de
+ * exclusao conta apenas referencias da empresa do registro (defesa em
+ * profundidade: ids nao atravessam empresas, mas o filtro e explicito).
+ */
+const COMPANY_SCOPED_TABLES = new Set([
+  "assets",
+  "consumption_records",
+  "cost_centers",
+  "departments",
+  "inventories",
+  "location_types",
+  "locations",
+  "movements",
+  "payment_methods",
+  "product_categories",
+  "products",
+  "purchase_orders",
+  "purchase_quotes",
+  "purchase_requests",
+  "stock",
+  "suppliers",
+  "ticket_categories",
+  "tickets",
+  "units",
+  "uoms",
+  "users",
+  "work_orders",
+]);
+
 export interface ReferenceRule {
   key: string;
   /** Rotulo plural exibido na confirmacao, ex.: "movimentacoes de estoque". */
   label: string;
   /** SELECT COUNT(*) ... WHERE <coluna> = ? (um unico parametro: o id). */
   sql: string;
+  /** Tabela analisada (define se o filtro de empresa e aplicado). */
+  table?: string;
   /** Quando verdadeiro, a existencia de referencias impede a exclusao. */
   blocking?: boolean;
   hint?: string;
+}
+
+function scopedRuleQuery(rule: ReferenceRule): { sql: string; params: (id: string, companyId: string) => string[] } {
+  const scoped = rule.table !== undefined && COMPANY_SCOPED_TABLES.has(rule.table);
+  return {
+    sql: scoped ? `${rule.sql} AND company_id = ?` : rule.sql,
+    params: (id, companyId) => (scoped ? [id, companyId] : [id]),
+  };
 }
 
 export interface ControlEntity {
@@ -45,6 +85,7 @@ export interface ControlEntity {
 const R = (key: string, label: string, table: string, column: string, extra?: Partial<ReferenceRule>): ReferenceRule => ({
   key,
   label,
+  table,
   sql: `SELECT COUNT(*) FROM ${table} WHERE ${column} = ?`,
   ...extra,
 });
@@ -63,6 +104,7 @@ export const CONTROL_ENTITIES: ControlEntity[] = [
       {
         key: "children",
         label: "sublocais",
+        table: "locations",
         sql: "SELECT COUNT(*) FROM locations WHERE parent_id = ? AND deleted_at IS NULL",
         blocking: true,
         hint: "Exclua ou mova os sublocais antes.",
@@ -70,6 +112,7 @@ export const CONTROL_ENTITIES: ControlEntity[] = [
       {
         key: "stock",
         label: "saldos de estoque",
+        table: "stock",
         sql: "SELECT COUNT(*) FROM stock WHERE location_id = ? AND qty_milli <> 0",
         blocking: true,
         hint: "Transfira ou ajuste o saldo antes de excluir.",
@@ -97,6 +140,7 @@ export const CONTROL_ENTITIES: ControlEntity[] = [
       {
         key: "locations",
         label: "locais ativos",
+        table: "locations",
         sql: "SELECT COUNT(*) FROM locations WHERE unit_id = ? AND deleted_at IS NULL",
         blocking: true,
         hint: "Exclua ou mova os locais antes.",
@@ -117,6 +161,7 @@ export const CONTROL_ENTITIES: ControlEntity[] = [
       {
         key: "locations",
         label: "locais usando este tipo",
+        table: "locations",
         sql: "SELECT COUNT(*) FROM locations WHERE type_id = ? AND deleted_at IS NULL",
         blocking: true,
         hint: "Troque o tipo dos locais antes de excluir.",
@@ -151,6 +196,7 @@ export const CONTROL_ENTITIES: ControlEntity[] = [
       {
         key: "children",
         label: "subcategorias ativas",
+        table: "product_categories",
         sql: "SELECT COUNT(*) FROM product_categories WHERE parent_id = ? AND deleted_at IS NULL",
         blocking: true,
         hint: "Exclua ou mova as subcategorias antes.",
@@ -213,6 +259,7 @@ export const CONTROL_ENTITIES: ControlEntity[] = [
       {
         key: "stock",
         label: "saldos de estoque",
+        table: "stock",
         sql: "SELECT COUNT(*) FROM stock WHERE product_id = ? AND qty_milli <> 0",
         blocking: true,
         hint: "Zere o saldo (ajuste/transferencia) antes de excluir.",
@@ -309,18 +356,24 @@ export interface ImpactResult {
   message: string;
 }
 
-export async function analyzeImpact(db: D1Database, entity: ControlEntity, id: string): Promise<ImpactResult> {
+export async function analyzeImpact(
+  db: D1Database,
+  companyId: string,
+  entity: ControlEntity,
+  id: string,
+): Promise<ImpactResult> {
   const row = await oneRow<Record<string, unknown>>(
     db,
     `SELECT id, ${entity.nameColumn} AS name, ${entity.codeColumn ?? "NULL"} AS code, is_active, deleted_at
-       FROM ${entity.table} WHERE id = ?`,
-    [id],
+       FROM ${entity.table} WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound(`${entity.label} não encontrado.`);
 
   const references: ImpactItem[] = [];
   for (const rule of entity.references) {
-    const count = await countRows(db, rule.sql, [id]);
+    const query = scopedRuleQuery(rule);
+    const count = await countRows(db, query.sql, query.params(id, companyId));
     if (count > 0) {
       references.push({
         key: rule.key,
@@ -359,6 +412,8 @@ export async function analyzeImpact(db: D1Database, entity: ControlEntity, id: s
 
 export interface DeleteContext {
   actor: { id: string; name: string };
+  /** Empresa da sessao: toda analise e escrita fica restrita a ela. */
+  companyId: string;
   ip?: string | null;
   userAgent?: string | null;
   /** Motivo informado pelo administrador (opcional). */
@@ -370,24 +425,29 @@ export interface DeleteResult {
   impact: ImpactResult;
 }
 
-/** Administradores ativos que devem receber o aviso (exceto quem executou). */
-async function adminRecipients(db: D1Database, actorId: string): Promise<string[]> {
+/** Administradores ativos da empresa que devem receber o aviso (exceto quem executou). */
+async function adminRecipients(db: D1Database, companyId: string, actorId: string): Promise<string[]> {
   const rows = await allRows<{ id: string }>(
     db,
     `SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id
-      WHERE r.code = 'admin' AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
-    [actorId],
+      WHERE u.company_id = ? AND r.code = 'admin' AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
+    [companyId, actorId],
   );
   return rows.map((row) => row.id);
 }
 
-async function assertUserGuards(db: D1Database, id: string, actorId: string): Promise<void> {
+async function assertUserGuards(
+  db: D1Database,
+  companyId: string,
+  id: string,
+  actorId: string,
+): Promise<void> {
   if (id === actorId) throw conflict("Você não pode excluir a própria conta.");
   const target = await oneRow<{ role_code: string; is_active: number; deleted_at: string | null }>(
     db,
     `SELECT r.code AS role_code, u.is_active, u.deleted_at
-       FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ?`,
-    [id],
+       FROM users u JOIN roles r ON r.id = u.role_id WHERE u.id = ? AND u.company_id = ?`,
+    [id, companyId],
   );
   if (!target) throw notFound("Usuário não encontrado.");
   if (target.role_code !== "admin" || target.is_active !== 1 || target.deleted_at) return;
@@ -395,8 +455,8 @@ async function assertUserGuards(db: D1Database, id: string, actorId: string): Pr
   const remaining = await countRows(
     db,
     `SELECT COUNT(*) FROM users u JOIN roles r ON r.id = u.role_id
-      WHERE r.code = 'admin' AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
-    [id],
+      WHERE u.company_id = ? AND r.code = 'admin' AND u.is_active = 1 AND u.deleted_at IS NULL AND u.id <> ?`,
+    [companyId, id],
   );
   if (remaining === 0) throw conflict("Este é o último administrador ativo. Crie outro administrador antes de excluir.");
 }
@@ -407,10 +467,11 @@ export async function deleteControlled(
   id: string,
   context: DeleteContext,
 ): Promise<DeleteResult> {
-  const impact = await analyzeImpact(db, entity, id);
+  const companyId = context.companyId;
+  const impact = await analyzeImpact(db, companyId, entity, id);
   if (impact.deletedAt) throw conflict(`${entity.label} já foi excluído.`);
   if (impact.mode === "blocked") throw conflict(impact.message);
-  if (entity.key === "user") await assertUserGuards(db, id, context.actor.id);
+  if (entity.key === "user") await assertUserGuards(db, companyId, id, context.actor.id);
 
   const ts = nowIso();
   const statements: D1PreparedStatement[] = [];
@@ -426,15 +487,21 @@ export async function deleteControlled(
     const columns = Object.keys(patch);
     statements.push(
       db
-        .prepare(`UPDATE ${entity.table} SET ${columns.map((column) => `${column} = ?`).join(", ")} WHERE id = ?`)
-        .bind(...columns.map((column) => patch[column] as string | number | null), id),
+        .prepare(
+          `UPDATE ${entity.table} SET ${columns.map((column) => `${column} = ?`).join(", ")}
+            WHERE id = ? AND company_id = ?`,
+        )
+        .bind(...columns.map((column) => patch[column] as string | number | null), id, companyId),
     );
   } else {
-    statements.push(db.prepare(`DELETE FROM ${entity.table} WHERE id = ?`).bind(id));
+    statements.push(
+      db.prepare(`DELETE FROM ${entity.table} WHERE id = ? AND company_id = ?`).bind(id, companyId),
+    );
   }
 
   statements.push(
     auditStatement(db, {
+      companyId,
       actor: context.actor,
       module: "control",
       action: archived ? `${entity.key}.archive` : `${entity.key}.delete`,
@@ -448,7 +515,7 @@ export async function deleteControlled(
     }),
   );
 
-  const recipients = await adminRecipients(db, context.actor.id);
+  const recipients = await adminRecipients(db, companyId, context.actor.id);
   if (recipients.length > 0) {
     const detail =
       impact.references.length > 0
@@ -476,11 +543,12 @@ export async function deleteControlled(
 /** Lista os registros de um cadastro para a central de controle. */
 export async function listControlled(
   db: D1Database,
+  companyId: string,
   entity: ControlEntity,
   options: { search?: string; includeDeleted?: boolean; limit?: number },
 ): Promise<Array<{ id: string; label: string; code: string | null; isActive: boolean; deletedAt: string | null }>> {
-  const clauses: string[] = [];
-  const params: Array<string | number> = [];
+  const clauses: string[] = ["company_id = ?"];
+  const params: Array<string | number> = [companyId];
   if (!options.includeDeleted) clauses.push("deleted_at IS NULL");
   if (options.search) {
     clauses.push(`(${entity.nameColumn} LIKE ? OR ${entity.codeColumn ?? entity.nameColumn} LIKE ?)`);

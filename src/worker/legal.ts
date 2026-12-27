@@ -18,9 +18,9 @@ import {
   updateStatement,
   WhereBuilder,
 } from "./db";
-import { recordAudit } from "./audit";
+import { recordAudit, type AuditMeta } from "./audit";
 import { badRequest, conflict, notFound } from "./errors";
-import { nowIso, uuid } from "./util";
+import { nextCounter, nowIso, uuid } from "./util";
 import type {
   DataProcessingOperation,
   DataProcessingOperationCreate,
@@ -72,12 +72,14 @@ interface DataProcessingOperationRow {
 /* Bases legais                                                               */
 /* -------------------------------------------------------------------------- */
 
-export async function listLegalBases(db: D1Database): Promise<LegalBase[]> {
+export async function listLegalBases(db: D1Database, companyId: string): Promise<LegalBase[]> {
   const rows = await allRows<LegalBaseRow>(
     db,
     `SELECT id, code, name, description, article_ref, is_active, created_at, updated_at
        FROM legal_bases
+      WHERE company_id = ?
       ORDER BY code ASC`,
+    [companyId],
   );
   return rows.map((r) => toLegalBase(r));
 }
@@ -95,13 +97,17 @@ function toLegalBase(r: LegalBaseRow): LegalBase {
   };
 }
 
-export async function getLegalBase(db: D1Database, id: string): Promise<LegalBase | null> {
+export async function getLegalBase(
+  db: D1Database,
+  companyId: string,
+  id: string,
+): Promise<LegalBase | null> {
   const row = await oneRow<LegalBaseRow>(
     db,
     `SELECT id, code, name, description, article_ref, is_active, created_at, updated_at
        FROM legal_bases
-      WHERE id = ?`,
-    [id],
+      WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) return null;
   return toLegalBase(row);
@@ -112,12 +118,13 @@ export async function createLegalBase(
   input: LegalBaseCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<LegalBase> {
+  const companyId = meta.companyId;
   const existing = await oneRow<{ id: string }>(
     db,
-    `SELECT id FROM legal_bases WHERE code = ?`,
-    [input.code],
+    `SELECT id FROM legal_bases WHERE code = ? AND company_id = ?`,
+    [input.code, companyId],
   );
   if (existing) throw conflict(`Já existe uma base legal com o código "${input.code}".`);
 
@@ -125,6 +132,7 @@ export async function createLegalBase(
   const ts = nowIso();
   await insertStatement(db, "legal_bases", {
     id,
+    company_id: companyId,
     code: input.code,
     name: input.name,
     description: input.description ?? null,
@@ -144,7 +152,7 @@ export async function createLegalBase(
     ...meta,
   });
 
-  const created = await getLegalBase(db, id);
+  const created = await getLegalBase(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar base legal após criação.");
   return created;
 }
@@ -155,9 +163,10 @@ export async function updateLegalBase(
   input: LegalBaseUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<LegalBase> {
-  const existing = await getLegalBase(db, id);
+  const companyId = meta.companyId;
+  const existing = await getLegalBase(db, companyId, id);
   if (!existing) throw notFound("Base legal não encontrada.");
 
   const before = { ...existing };
@@ -170,7 +179,7 @@ export async function updateLegalBase(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "legal_bases", id, data).run();
+    await updateStatement(db, "legal_bases", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -184,7 +193,7 @@ export async function updateLegalBase(
     });
   }
 
-  const updated = await getLegalBase(db, id);
+  const updated = await getLegalBase(db, companyId, id);
   if (!updated) throw notFound("Base legal não encontrada após atualização.");
   return updated;
 }
@@ -195,6 +204,7 @@ export async function updateLegalBase(
 
 export async function listDataProcessingOperations(
   db: D1Database,
+  companyId: string,
   { page, pageSize }: { page: number; pageSize: number },
   filters: {
     legalBaseId?: string;
@@ -203,6 +213,7 @@ export async function listDataProcessingOperations(
   } = {},
 ): Promise<{ items: DataProcessingOperation[]; total: number }> {
   const w = new WhereBuilder();
+  w.add("dpo.company_id = ?", companyId);
   if (filters.legalBaseId) w.add("dpo.legal_base_id = ?", filters.legalBaseId);
   if (filters.isActive !== undefined) w.add("dpo.is_active = ?", filters.isActive ? 1 : 0);
   if (filters.search) {
@@ -266,7 +277,11 @@ function toDataProcessingOperation(r: DataProcessingOperationRow): DataProcessin
   };
 }
 
-export async function getDataProcessingOperation(db: D1Database, id: string): Promise<DataProcessingOperation | null> {
+export async function getDataProcessingOperation(
+  db: D1Database,
+  companyId: string,
+  id: string,
+): Promise<DataProcessingOperation | null> {
   const row = await oneRow<DataProcessingOperationRow>(
     db,
     `SELECT dpo.id, dpo.code, dpo.name, dpo.description, dpo.legal_base_id,
@@ -279,8 +294,8 @@ export async function getDataProcessingOperation(db: D1Database, id: string): Pr
             dpo.deleted_at, dpo.deleted_by
        FROM data_processing_operations dpo
        JOIN legal_bases lb ON lb.id = dpo.legal_base_id
-      WHERE dpo.id = ?`,
-    [id],
+      WHERE dpo.id = ? AND dpo.company_id = ?`,
+    [id, companyId],
   );
   if (!row) return null;
   return toDataProcessingOperation(row);
@@ -291,19 +306,21 @@ export async function createDataProcessingOperation(
   input: DataProcessingOperationCreate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataProcessingOperation> {
-  const base = await getLegalBase(db, input.legal_base_id);
+  const companyId = meta.companyId;
+  const base = await getLegalBase(db, companyId, input.legal_base_id);
   if (!base) throw badRequest("Base legal informada não existe.");
   if (!base.is_active) throw badRequest("A base legal informada está inativa.");
 
-  const counter = await requireCounter(db, "legal_op");
+  const counter = await nextCounter(db, companyId, "legal_op");
   const code = `LGP-${new Date().getUTCFullYear()}-${String(counter).padStart(6, "0")}`;
   const id = uuid();
   const ts = nowIso();
 
   await insertStatement(db, "data_processing_operations", {
     id,
+    company_id: companyId,
     code,
     name: input.name,
     description: input.description ?? null,
@@ -331,7 +348,7 @@ export async function createDataProcessingOperation(
     ...meta,
   });
 
-  const created = await getDataProcessingOperation(db, id);
+  const created = await getDataProcessingOperation(db, companyId, id);
   if (!created) throw new Error("Falha ao recuperar operação após criação.");
   return created;
 }
@@ -342,9 +359,10 @@ export async function updateDataProcessingOperation(
   input: DataProcessingOperationUpdate,
   actorId: string,
   actorName: string,
-  meta: { ip: string | null; userAgent: string | null },
+  meta: AuditMeta,
 ): Promise<DataProcessingOperation> {
-  const existing = await getDataProcessingOperation(db, id);
+  const companyId = meta.companyId;
+  const existing = await getDataProcessingOperation(db, companyId, id);
   if (!existing) throw notFound("Operação de tratamento não encontrada.");
 
   const before = { ...existing };
@@ -353,7 +371,7 @@ export async function updateDataProcessingOperation(
   if (input.name !== undefined) data.name = input.name;
   if (input.description !== undefined) data.description = input.description;
   if (input.legal_base_id !== undefined && input.legal_base_id !== null) {
-    const base = await getLegalBase(db, input.legal_base_id);
+    const base = await getLegalBase(db, companyId, input.legal_base_id);
     if (!base) throw badRequest("Base legal informada não existe.");
     if (!base.is_active) throw badRequest("A base legal informada está inativa.");
     data.legal_base_id = input.legal_base_id;
@@ -374,7 +392,7 @@ export async function updateDataProcessingOperation(
 
   const changedKeys = Object.keys(data).filter((k) => k !== "updated_at");
   if (changedKeys.length > 0) {
-    await updateStatement(db, "data_processing_operations", id, data).run();
+    await updateStatement(db, "data_processing_operations", id, data, companyId).run();
 
     await recordAudit(db, {
       actor: { id: actorId, name: actorName },
@@ -388,24 +406,7 @@ export async function updateDataProcessingOperation(
     });
   }
 
-  const updated = await getDataProcessingOperation(db, id);
+  const updated = await getDataProcessingOperation(db, companyId, id);
   if (!updated) throw notFound("Operação de tratamento não encontrada após atualização.");
   return updated;
-}
-
-/* -------------------------------------------------------------------------- */
-/* Contador                                                                   */
-/* -------------------------------------------------------------------------- */
-
-async function requireCounter(db: D1Database, name: string): Promise<number> {
-  const row = await db
-    .prepare(
-      `INSERT INTO counters (name, value) VALUES (?, 1)
-       ON CONFLICT(name) DO UPDATE SET value = counters.value + 1
-       RETURNING value`,
-    )
-    .bind(name)
-    .first<{ value: number }>();
-  if (!row) throw new Error(`Falha ao incrementar o contador "${name}".`);
-  return row.value;
 }

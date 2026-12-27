@@ -10,6 +10,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { requireAuth, requirePermission } from "../auth";
+import { clientInfo } from "../audit";
+import { tenantId } from "../tenant";
 import { badRequest, conflict, parseBody, parseQuery } from "../errors";
 import {
   createDataSubjectRequest,
@@ -58,7 +60,7 @@ const listDsrQuery = z.object({
 router.get("/", requirePermission("dsr.view"), async (c) => {
   const { data_subject_id, status, request_type, search } = parseQuery(c, listDsrQuery);
 
-  const { items, total } = await listDataSubjectRequests(c.env.DB, {
+  const { items, total } = await listDataSubjectRequests(c.env.DB, tenantId(c), {
     dataSubjectId: data_subject_id,
     status,
     requestType: request_type,
@@ -70,7 +72,7 @@ router.get("/", requirePermission("dsr.view"), async (c) => {
 router.get("/subjects/:subjectId", requirePermission("dsr.view"), async (c) => {
   const { subjectId } = c.req.param();
   if (!subjectId || !subjectId.trim()) throw badRequest("Identificador do titular é obrigatório.");
-  const items = await listDataSubjectRequestsForSubject(c.env.DB, subjectId);
+  const items = await listDataSubjectRequestsForSubject(c.env.DB, tenantId(c), subjectId);
   return c.json({ items, total: items.length });
 });
 
@@ -82,7 +84,7 @@ router.post("/", requirePermission("dsr.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, dsrCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   try {
     const created = await createDataSubjectRequest(c.env.DB, input, user.id, user.name, meta);
@@ -105,7 +107,7 @@ router.patch("/:id", requirePermission("dsr.manage"), async (c) => {
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador da solicitação é obrigatório.");
   const input = await parseBody(c, dsrUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateDataSubjectRequest(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: updated });

@@ -4,8 +4,9 @@ import { ALL_PERMISSION_CODES, PERMISSION_GROUPS, PERMISSIONS } from "@shared/pe
 import type { AppEnv, AuthUser } from "../types";
 import { assertPasswordNotFromEmail, currentUser, requireAuth, requirePermission } from "../auth";
 import { auditStatement, clientInfo } from "../audit";
-import { allRows, countRows, insertStatement, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
+import { allRows, countRows, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
 import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
+import { tenantId, tenantInsertStatement } from "../tenant";
 import { hashPassword, nowIso, randomToken, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -100,17 +101,22 @@ router.get("/permissions", requirePermission(PERMISSIONS.USERS_VIEW), (c) => {
 /* -------------------------------------------------------------------------- */
 
 router.get("/departments", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, code, name, is_purchasing, is_active, notes, created_at, updated_at
-       FROM departments WHERE deleted_at IS NULL ORDER BY is_purchasing DESC, name`,
+       FROM departments WHERE company_id = ? AND deleted_at IS NULL ORDER BY is_purchasing DESC, name`,
+    [companyId],
   );
   const managers = await allRows<{ department_id: string; user_id: string; name: string; email: string }>(
     c.env.DB,
     `SELECT dm.department_id, dm.user_id, u.name, u.email
-       FROM department_managers dm JOIN users u ON u.id = dm.user_id
+       FROM department_managers dm
+       JOIN users u ON u.id = dm.user_id AND u.company_id = ?
+       JOIN departments d ON d.id = dm.department_id AND d.company_id = ?
       WHERE u.is_active = 1
       ORDER BY u.name`,
+    [companyId, companyId],
   );
   const byDepartment = new Map<string, { id: string; name: string; email: string }[]>();
   for (const manager of managers) {
@@ -136,18 +142,19 @@ router.get("/departments", requirePermission(PERMISSIONS.USERS_VIEW), async (c) 
 
 router.post("/departments", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, departmentBody);
   const duplicate = await oneRow<{ id: string }>(
     c.env.DB,
-    `SELECT id FROM departments WHERE code = ? COLLATE NOCASE`,
-    [body.code],
+    `SELECT id FROM departments WHERE company_id = ? AND code = ? COLLATE NOCASE`,
+    [companyId, body.code],
   );
   if (duplicate) throw conflict("Já existe um setor com este código.");
 
   const id = uuid();
   const ts = nowIso();
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "departments", {
+    tenantInsertStatement(c.env.DB, companyId, "departments", {
       id,
       code: body.code,
       name: body.name,
@@ -172,16 +179,21 @@ router.post("/departments", requirePermission(PERMISSIONS.USERS_MANAGE), async (
 
 router.patch("/departments/:id", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, departmentBody.partial());
-  const before = await oneRow<Record<string, unknown>>(c.env.DB, `SELECT * FROM departments WHERE id = ?`, [id]);
+  const before = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `SELECT * FROM departments WHERE id = ? AND company_id = ?`,
+    [id, companyId],
+  );
   if (!before) throw notFound("Setor não encontrado.");
 
   if (body.code) {
     const duplicate = await oneRow<{ id: string }>(
       c.env.DB,
-      `SELECT id FROM departments WHERE code = ? COLLATE NOCASE AND id <> ?`,
-      [body.code, id],
+      `SELECT id FROM departments WHERE company_id = ? AND code = ? COLLATE NOCASE AND id <> ?`,
+      [companyId, body.code, id],
     );
     if (duplicate) throw conflict("Já existe um setor com este código.");
   }
@@ -195,7 +207,7 @@ router.patch("/departments/:id", requirePermission(PERMISSIONS.USERS_MANAGE), as
     updated_at: nowIso(),
   };
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "departments", id, updated),
+    updateStatement(c.env.DB, "departments", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: actor.id, name: actor.name },
       module: "users",
@@ -212,12 +224,13 @@ router.patch("/departments/:id", requirePermission(PERMISSIONS.USERS_MANAGE), as
 
 router.put("/departments/:id/managers", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, departmentManagersBody);
   const department = await oneRow<{ id: string; name: string }>(
     c.env.DB,
-    `SELECT id, name FROM departments WHERE id = ?`,
-    [id],
+    `SELECT id, name FROM departments WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!department) throw notFound("Setor não encontrado.");
 
@@ -225,8 +238,8 @@ router.put("/departments/:id/managers", requirePermission(PERMISSIONS.USERS_MANA
   if (unique.length > 0) {
     const found = await allRows<{ id: string }>(
       c.env.DB,
-      `SELECT id FROM users WHERE is_active = 1 AND id IN (${unique.map(() => "?").join(",")})`,
-      unique,
+      `SELECT id FROM users WHERE company_id = ? AND is_active = 1 AND id IN (${unique.map(() => "?").join(",")})`,
+      [companyId, ...unique],
     );
     if (found.length !== unique.length) throw badRequest("Um ou mais gestores informados não estão ativos.");
   }
@@ -257,17 +270,24 @@ router.put("/departments/:id/managers", requirePermission(PERMISSIONS.USERS_MANA
 /* -------------------------------------------------------------------------- */
 
 router.get("/roles", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const roles = await allRows<{ id: string; name: string; code: string; description: string | null; is_system: number; is_active: number; user_count: number }>(
     c.env.DB,
     `SELECT r.id, r.name, r.code, r.description, r.is_system, r.is_active,
-            (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id) AS user_count
+            (SELECT COUNT(*) FROM users u WHERE u.role_id = r.id AND u.company_id = r.company_id) AS user_count
        FROM roles r
+      WHERE r.company_id = ?
       ORDER BY r.is_system DESC, r.name`,
+    [companyId],
   );
 
   const perms = await allRows<{ role_id: string; permission_code: string }>(
     c.env.DB,
-    `SELECT role_id, permission_code FROM role_permissions`,
+    `SELECT rp.role_id, rp.permission_code
+       FROM role_permissions rp
+       JOIN roles r ON r.id = rp.role_id
+      WHERE r.company_id = ?`,
+    [companyId],
   );
   const byRole = new Map<string, string[]>();
   for (const p of perms) {
@@ -292,18 +312,21 @@ router.get("/roles", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
 
 router.post("/roles", requirePermission(PERMISSIONS.USERS_PERMISSIONS), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, roleBody);
 
-  const duplicate = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM roles WHERE code = ? COLLATE NOCASE`, [
-    body.code,
-  ]);
+  const duplicate = await oneRow<{ id: string }>(
+    c.env.DB,
+    `SELECT id FROM roles WHERE company_id = ? AND code = ? COLLATE NOCASE`,
+    [companyId, body.code],
+  );
   if (duplicate) throw conflict("Já existe um perfil com este código.");
 
   const id = uuid();
   const ts = nowIso();
   const info = clientInfo(c);
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "roles", {
+    tenantInsertStatement(c.env.DB, companyId, "roles", {
       id,
       name: body.name,
       code: body.code,
@@ -329,19 +352,20 @@ router.post("/roles", requirePermission(PERMISSIONS.USERS_PERMISSIONS), async (c
 
 router.patch("/roles/:id", requirePermission(PERMISSIONS.USERS_PERMISSIONS), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, roleBody.partial().extend({ isActive: z.boolean().optional() }));
 
   const role = await oneRow<{ id: string; is_system: number; code: string }>(
     c.env.DB,
-    `SELECT id, is_system, code FROM roles WHERE id = ?`,
-    [id],
+    `SELECT id, is_system, code FROM roles WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!role) throw notFound("Perfil não encontrado.");
   if (role.code === "admin") throw conflict("O perfil Administrador não pode ser alterado.");
   // Só altera perfis cujas permissões o ator já possui (não dá para desativar
   // ou renomear um perfil mais poderoso e contornar a matriz).
-  await assertRoleWithinAuthority(c.env.DB, user, id);
+  await assertRoleWithinAuthority(c.env.DB, companyId, user, id);
 
   const ts = nowIso();
   const updated = {
@@ -354,7 +378,7 @@ router.patch("/roles/:id", requirePermission(PERMISSIONS.USERS_PERMISSIONS), asy
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "roles", id, updated),
+    updateStatement(c.env.DB, "roles", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "users",
@@ -380,10 +404,15 @@ router.patch("/roles/:id", requirePermission(PERMISSIONS.USERS_PERMISSIONS), asy
  */
 router.put("/roles/:id/permissions", requirePermission(PERMISSIONS.USERS_PERMISSIONS), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, rolePermissionsBody);
 
-  const role = await oneRow<{ id: string; code: string }>(c.env.DB, `SELECT id, code FROM roles WHERE id = ?`, [id]);
+  const role = await oneRow<{ id: string; code: string }>(
+    c.env.DB,
+    `SELECT id, code FROM roles WHERE id = ? AND company_id = ?`,
+    [id, companyId],
+  );
   if (!role) throw notFound("Perfil não encontrado.");
   if (role.code === "admin") {
     throw conflict(
@@ -417,7 +446,7 @@ router.put("/roles/:id/permissions", requirePermission(PERMISSIONS.USERS_PERMISS
     ...requested.map((code) =>
       c.env.DB.prepare(`INSERT INTO role_permissions (role_id, permission_code) VALUES (?, ?)`).bind(id, code),
     ),
-    c.env.DB.prepare(`UPDATE roles SET updated_at = ? WHERE id = ?`).bind(ts, id),
+    c.env.DB.prepare(`UPDATE roles SET updated_at = ? WHERE id = ? AND company_id = ?`).bind(ts, id, companyId),
     auditStatement(c.env.DB, {
       actor: { id: actor.id, name: actor.name },
       module: "users",
@@ -446,11 +475,12 @@ const USER_SELECT = `
          d.name AS department_name, d.is_purchasing AS department_is_purchasing,
          (SELECT COUNT(*) FROM user_location_scopes s WHERE s.user_id = u.id) AS scope_count
     FROM users u
-    JOIN roles r ON r.id = u.role_id
-    LEFT JOIN units un ON un.id = u.unit_id
-    LEFT JOIN departments d ON d.id = u.department_id`;
+    JOIN roles r ON r.id = u.role_id AND r.company_id = u.company_id
+    LEFT JOIN units un ON un.id = u.unit_id AND un.company_id = u.company_id
+    LEFT JOIN departments d ON d.id = u.department_id AND d.company_id = u.company_id`;
 
 router.get("/users", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
@@ -460,8 +490,8 @@ router.get("/users", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
   const roleId = url.searchParams.get("roleId")?.trim();
   const isActive = url.searchParams.get("isActive");
 
-  const clauses: string[] = ["u.deleted_at IS NULL"];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["u.company_id = ?", "u.deleted_at IS NULL"];
+  const params: (string | number)[] = [companyId];
   if (search) {
     clauses.push(`(u.name LIKE ? OR u.email LIKE ? OR COALESCE(u.employee_code,'') LIKE ?)`);
     const like = `%${search}%`;
@@ -529,9 +559,12 @@ router.get("/users", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
 });
 
 router.get("/users/:id", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
-  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${USER_SELECT} WHERE u.id = ?`, [
-    c.req.param("id"),
-  ]);
+  const companyId = tenantId(c);
+  const row = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `${USER_SELECT} WHERE u.id = ? AND u.company_id = ?`,
+    [c.req.param("id"), companyId],
+  );
   if (!row) throw notFound("Usuário não encontrado.");
   const scope = await allRows<{ location_id: string; path: string }>(
     c.env.DB,
@@ -560,17 +593,22 @@ router.get("/users/:id", requirePermission(PERMISSIONS.USERS_VIEW), async (c) =>
  */
 router.post("/users", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, userCreateBody);
 
-  const role = await oneRow<{ id: string; code: string }>(c.env.DB, `SELECT id, code FROM roles WHERE id = ?`, [
-    body.roleId,
-  ]);
+  const role = await oneRow<{ id: string; code: string }>(
+    c.env.DB,
+    `SELECT id, code FROM roles WHERE id = ? AND company_id = ?`,
+    [body.roleId, companyId],
+  );
   if (!role) throw notFound("Perfil não encontrado.");
-  await assertRoleWithinAuthority(c.env.DB, actor, role.id);
-  if (body.unitId) await assertUnitExists(c.env.DB, body.unitId);
-  if (body.departmentId) await assertDepartmentActive(c.env.DB, body.departmentId);
-  const managedDepartmentIds = await assertDepartmentsActive(c.env.DB, body.managedDepartmentIds ?? []);
+  await assertRoleWithinAuthority(c.env.DB, companyId, actor, role.id);
+  if (body.unitId) await assertUnitExists(c.env.DB, companyId, body.unitId);
+  if (body.departmentId) await assertDepartmentActive(c.env.DB, companyId, body.departmentId);
+  const managedDepartmentIds = await assertDepartmentsActive(c.env.DB, companyId, body.managedDepartmentIds ?? []);
 
+  // E-mail e identidade global da plataforma (login resolve a empresa da conta):
+  // a unicidade de users.email permanece global (F3).
   const duplicate = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM users WHERE email = ?`, [body.email]);
   if (duplicate) throw conflict("Já existe um usuário com este e-mail.");
 
@@ -585,7 +623,7 @@ router.post("/users", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => 
   const info = clientInfo(c);
 
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "users", {
+    tenantInsertStatement(c.env.DB, companyId, "users", {
       id,
       name: body.name,
       email: body.email,
@@ -625,19 +663,21 @@ router.post("/users", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => 
 
 router.patch("/users/:id", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, userUpdateBody);
 
   const before = await oneRow<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, name, email, role_id, unit_id, employee_code, phone, job_title, notes, is_active FROM users WHERE id = ?`,
-    [id],
+    `SELECT id, name, email, role_id, unit_id, employee_code, phone, job_title, notes, is_active
+       FROM users WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!before) throw notFound("Usuário não encontrado.");
 
   // O ator só mexe em contas cujo perfil atual ele já poderia atribuir. Sem
   // isso, um gestor conseguiria trocar o e-mail/senha de um administrador.
-  await assertRoleWithinAuthority(c.env.DB, actor, String(before.role_id));
+  await assertRoleWithinAuthority(c.env.DB, companyId, actor, String(before.role_id));
 
   if (body.email) {
     const duplicate = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM users WHERE email = ? AND id <> ?`, [
@@ -650,18 +690,18 @@ router.patch("/users/:id", requirePermission(PERMISSIONS.USERS_MANAGE), async (c
   // Ninguem altera o próprio perfil nem desativa a própria conta.
   if (body.roleId && body.roleId !== before.role_id) {
     if (id === actor.id) throw forbidden("Você não pode alterar o seu próprio perfil.");
-    await assertRoleWithinAuthority(c.env.DB, actor, body.roleId);
-    await assertNotLastAdmin(c.env.DB, id, "role");
+    await assertRoleWithinAuthority(c.env.DB, companyId, actor, body.roleId);
+    await assertNotLastAdmin(c.env.DB, companyId, id, "role");
   }
   if (body.isActive === false) {
     if (id === actor.id) throw forbidden("Você não pode desativar a própria conta.");
-    await assertNotLastAdmin(c.env.DB, id, "deactivate");
+    await assertNotLastAdmin(c.env.DB, companyId, id, "deactivate");
   }
-  if (body.unitId) await assertUnitExists(c.env.DB, body.unitId);
-  if (body.departmentId) await assertDepartmentActive(c.env.DB, body.departmentId);
+  if (body.unitId) await assertUnitExists(c.env.DB, companyId, body.unitId);
+  if (body.departmentId) await assertDepartmentActive(c.env.DB, companyId, body.departmentId);
   const managedDepartmentIds =
     body.managedDepartmentIds !== undefined
-      ? await assertDepartmentsActive(c.env.DB, body.managedDepartmentIds)
+      ? await assertDepartmentsActive(c.env.DB, companyId, body.managedDepartmentIds)
       : null;
 
   const ts = nowIso();
@@ -681,7 +721,7 @@ router.patch("/users/:id", requirePermission(PERMISSIONS.USERS_MANAGE), async (c
 
   const info = clientInfo(c);
   const statements = [
-    updateStatement(c.env.DB, "users", id, updated),
+    updateStatement(c.env.DB, "users", id, updated, companyId),
     ...(managedDepartmentIds !== null
       ? [
           c.env.DB.prepare(`DELETE FROM department_managers WHERE user_id = ?`).bind(id),
@@ -716,14 +756,15 @@ router.patch("/users/:id", requirePermission(PERMISSIONS.USERS_MANAGE), async (c
 /** Redefine a senha. Gera senha temporária e exige troca no primeiro acesso. */
 router.post("/users/:id/reset-password", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const target = await oneRow<{ id: string; role_id: string; is_active: number }>(
     c.env.DB,
-    `SELECT id, role_id, is_active FROM users WHERE id = ?`,
-    [id],
+    `SELECT id, role_id, is_active FROM users WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!target) throw notFound("Usuário não encontrado.");
-  await assertRoleWithinAuthority(c.env.DB, actor, target.role_id);
+  await assertRoleWithinAuthority(c.env.DB, companyId, actor, target.role_id);
 
   const temporary = `Fl-${randomToken(9)}`;
   const { hash, salt, iterations } = await hashPassword(temporary);
@@ -733,8 +774,8 @@ router.post("/users/:id/reset-password", requirePermission(PERMISSIONS.USERS_MAN
   await c.env.DB.batch([
     c.env.DB.prepare(
       `UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?,
-              must_change_password = 1, updated_at = ? WHERE id = ?`,
-    ).bind(hash, salt, iterations, ts, id),
+              must_change_password = 1, updated_at = ? WHERE id = ? AND company_id = ?`,
+    ).bind(hash, salt, iterations, ts, id, companyId),
     c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(id),
     auditStatement(c.env.DB, {
       actor: { id: actor.id, name: actor.name },
@@ -756,17 +797,18 @@ router.post("/users/:id/reset-password", requirePermission(PERMISSIONS.USERS_MAN
  */
 router.put("/users/:id/location-scopes", requirePermission(PERMISSIONS.USERS_MANAGE), async (c) => {
   const actor = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, scopesBody);
 
   const target = await oneRow<{ id: string; role_id: string }>(
     c.env.DB,
-    `SELECT id, role_id FROM users WHERE id = ?`,
-    [id],
+    `SELECT id, role_id FROM users WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!target) throw notFound("Usuário não encontrado.");
   // Um gestor não altera o escopo de uma conta com perfil acima do dele.
-  await assertRoleWithinAuthority(c.env.DB, actor, target.role_id);
+  await assertRoleWithinAuthority(c.env.DB, companyId, actor, target.role_id);
 
   const unique = [...new Set(body.locationIds)];
   // Lista vazia significa "sem restrição": um ator restrito não pode usar isso
@@ -779,8 +821,8 @@ router.put("/users/:id/location-scopes", requirePermission(PERMISSIONS.USERS_MAN
   if (unique.length > 0) {
     const found = await allRows<{ id: string }>(
       c.env.DB,
-      `SELECT id FROM locations WHERE id IN (${unique.map(() => "?").join(",")})`,
-      unique,
+      `SELECT id FROM locations WHERE company_id = ? AND id IN (${unique.map(() => "?").join(",")})`,
+      [companyId, ...unique],
     );
     if (found.length !== unique.length) throw badRequest("Um ou mais locais informados não existem.");
 
@@ -801,7 +843,7 @@ router.put("/users/:id/location-scopes", requirePermission(PERMISSIONS.USERS_MAN
     ...unique.map((locationId) =>
       c.env.DB.prepare(`INSERT INTO user_location_scopes (user_id, location_id) VALUES (?, ?)`).bind(id, locationId),
     ),
-    c.env.DB.prepare(`UPDATE users SET updated_at = ? WHERE id = ?`).bind(ts, id),
+    c.env.DB.prepare(`UPDATE users SET updated_at = ? WHERE id = ? AND company_id = ?`).bind(ts, id, companyId),
     auditStatement(c.env.DB, {
       actor: { id: actor.id, name: actor.name },
       module: "users",
@@ -824,10 +866,17 @@ router.put("/users/:id/location-scopes", requirePermission(PERMISSIONS.USERS_MAN
  * O ator só pode atribuir um perfil cujas permissões ele próprio possui.
  * Impede que um gerente crie um usuário administrador, por exemplo.
  */
-async function assertRoleWithinAuthority(db: D1Database, actor: AuthUser, roleId: string): Promise<void> {
-  const role = await oneRow<{ code: string; name: string }>(db, `SELECT code, name FROM roles WHERE id = ?`, [
-    roleId,
-  ]);
+async function assertRoleWithinAuthority(
+  db: D1Database,
+  companyId: string,
+  actor: AuthUser,
+  roleId: string,
+): Promise<void> {
+  const role = await oneRow<{ code: string; name: string }>(
+    db,
+    `SELECT code, name FROM roles WHERE id = ? AND company_id = ?`,
+    [roleId, companyId],
+  );
   if (!role) throw notFound("Perfil não encontrado.");
 
   const perms = await allRows<{ permission_code: string }>(
@@ -845,20 +894,29 @@ async function assertRoleWithinAuthority(db: D1Database, actor: AuthUser, roleId
 }
 
 /** Impede que a última conta de administrador ativa seja rebaixada ou desativada. */
-async function assertNotLastAdmin(db: D1Database, userId: string, reason: "role" | "deactivate"): Promise<void> {
+async function assertNotLastAdmin(
+  db: D1Database,
+  companyId: string,
+  userId: string,
+  reason: "role" | "deactivate",
+): Promise<void> {
   const target = await oneRow<{ role_id: string; is_active: number }>(
     db,
-    `SELECT role_id, is_active FROM users WHERE id = ?`,
-    [userId],
+    `SELECT role_id, is_active FROM users WHERE id = ? AND company_id = ?`,
+    [userId, companyId],
   );
   if (!target || target.is_active !== 1) return;
-  const adminRole = await oneRow<{ id: string }>(db, `SELECT id FROM roles WHERE code = 'admin'`);
+  const adminRole = await oneRow<{ id: string }>(
+    db,
+    `SELECT id FROM roles WHERE company_id = ? AND code = 'admin'`,
+    [companyId],
+  );
   if (!adminRole || target.role_id !== adminRole.id) return;
 
   const remaining = await countRows(
     db,
-    `SELECT COUNT(*) FROM users WHERE role_id = ? AND is_active = 1 AND deleted_at IS NULL AND id <> ?`,
-    [adminRole.id, userId],
+    `SELECT COUNT(*) FROM users WHERE company_id = ? AND role_id = ? AND is_active = 1 AND deleted_at IS NULL AND id <> ?`,
+    [companyId, adminRole.id, userId],
   );
   if (remaining === 0) {
     throw conflict(
@@ -869,28 +927,36 @@ async function assertNotLastAdmin(db: D1Database, userId: string, reason: "role"
   }
 }
 
-async function assertUnitExists(db: D1Database, unitId: string): Promise<void> {
-  const unit = await oneRow<{ id: string }>(db, `SELECT id FROM units WHERE id = ?`, [unitId]);
+async function assertUnitExists(db: D1Database, companyId: string, unitId: string): Promise<void> {
+  const unit = await oneRow<{ id: string }>(
+    db,
+    `SELECT id FROM units WHERE id = ? AND company_id = ?`,
+    [unitId, companyId],
+  );
   if (!unit) throw notFound("Unidade não encontrada.");
 }
 
-async function assertDepartmentActive(db: D1Database, departmentId: string): Promise<void> {
+async function assertDepartmentActive(db: D1Database, companyId: string, departmentId: string): Promise<void> {
   const department = await oneRow<{ id: string; is_active: number }>(
     db,
-    `SELECT id, is_active FROM departments WHERE id = ?`,
-    [departmentId],
+    `SELECT id, is_active FROM departments WHERE id = ? AND company_id = ?`,
+    [departmentId, companyId],
   );
   if (!department) throw notFound("Setor não encontrado.");
   if (department.is_active !== 1) throw badRequest("O setor informado está inativo.");
 }
 
-async function assertDepartmentsActive(db: D1Database, departmentIds: string[]): Promise<string[]> {
+async function assertDepartmentsActive(
+  db: D1Database,
+  companyId: string,
+  departmentIds: string[],
+): Promise<string[]> {
   const unique = [...new Set(departmentIds)];
   if (unique.length === 0) return unique;
   const found = await allRows<{ id: string }>(
     db,
-    `SELECT id FROM departments WHERE is_active = 1 AND id IN (${unique.map(() => "?").join(",")})`,
-    unique,
+    `SELECT id FROM departments WHERE company_id = ? AND is_active = 1 AND id IN (${unique.map(() => "?").join(",")})`,
+    [companyId, ...unique],
   );
   if (found.length !== unique.length) throw badRequest("Um ou mais setores informados não estão ativos.");
   return unique;

@@ -11,7 +11,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { requireAuth, requirePermission } from "../auth";
+import { clientInfo } from "../audit";
 import { badRequest, conflict, parseBody, parseQuery } from "../errors";
+import { tenantId } from "../tenant";
 import {
   createConsent,
   createDataSubject,
@@ -84,7 +86,7 @@ const listConsentsQuery = z.object({
 /* -------------------------------------------------------------------------- */
 
 router.get("/subjects", requirePermission("consent.view"), async (c) => {
-  const subjects = await listDataSubjects(c.env.DB);
+  const subjects = await listDataSubjects(c.env.DB, tenantId(c));
   return c.json({ items: subjects, total: subjects.length });
 });
 
@@ -92,7 +94,7 @@ router.post("/subjects", requirePermission("consent.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, dataSubjectCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   try {
     const created = await createDataSubject(c.env.DB, input, user.id, user.name, meta);
@@ -111,7 +113,7 @@ router.patch("/subjects/:id", requirePermission("consent.manage"), async (c) => 
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador do titular é obrigatório.");
   const input = await parseBody(c, dataSubjectUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateDataSubject(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: updated });
@@ -125,7 +127,7 @@ router.get("/", requirePermission("consent.view"), async (c) => {
   const { page, pageSize, data_subject_id, operation_id, status, medium, search } =
     parseQuery(c, listConsentsQuery);
 
-  const { items, total } = await listConsents(c.env.DB, { page, pageSize }, {
+  const { items, total } = await listConsents(c.env.DB, tenantId(c), { page, pageSize }, {
     search,
     ...(data_subject_id ? { dataSubjectId: data_subject_id } : {}),
     ...(operation_id ? { operationId: operation_id } : {}),
@@ -138,7 +140,7 @@ router.get("/", requirePermission("consent.view"), async (c) => {
 router.get("/subjects/:subjectId/consents", requirePermission("consent.view"), async (c) => {
   const { subjectId } = c.req.param();
   if (!subjectId || !subjectId.trim()) throw badRequest("Identificador do titular é obrigatório.");
-  const items = await listConsentsForSubject(c.env.DB, subjectId);
+  const items = await listConsentsForSubject(c.env.DB, tenantId(c), subjectId);
   return c.json({ items, total: items.length });
 });
 
@@ -146,7 +148,7 @@ router.post("/", requirePermission("consent.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, consentCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const created = await createConsent(c.env.DB, input, user.id, user.name, meta);
   return c.json({ item: created }, 201);
@@ -158,7 +160,7 @@ router.patch("/:id", requirePermission("consent.manage"), async (c) => {
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador do consentimento é obrigatório.");
   const input = await parseBody(c, consentUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateConsent(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: updated });
@@ -170,7 +172,7 @@ router.post("/:id/revoke", requirePermission("consent.manage"), async (c) => {
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador do consentimento é obrigatório.");
   const input = await parseBody(c, consentRevokeSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const revoked = await revokeConsent(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: revoked });

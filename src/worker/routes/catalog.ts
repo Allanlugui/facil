@@ -5,9 +5,10 @@ import { toMilli } from "@shared/types";
 import type { AppEnv } from "../types";
 import { currentUser, requireAuth, requirePermission } from "../auth";
 import { auditStatement, clientInfo } from "../audit";
-import { allRows, countRows, insertStatement, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
+import { allRows, countRows, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
 import { badRequest, conflict, notFound, parseBody } from "../errors";
 import { searchTokens, sqlSearchExpression } from "../search";
+import { tenantId, tenantInsertStatement } from "../tenant";
 import { nowIso, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
@@ -91,15 +92,17 @@ export function milliOrThrow(value: number | undefined): number | undefined {
 /* -------------------------------------------------------------------------- */
 
 router.get("/categories", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT c.id, c.name, c.parent_id, c.description, c.sort_order, c.is_active,
             p.name AS parent_name,
-            (SELECT COUNT(*) FROM products pr WHERE pr.category_id = c.id) AS product_count
+            (SELECT COUNT(*) FROM products pr WHERE pr.category_id = c.id AND pr.company_id = c.company_id) AS product_count
        FROM product_categories c
-       LEFT JOIN product_categories p ON p.id = c.parent_id
-      WHERE c.deleted_at IS NULL
+       LEFT JOIN product_categories p ON p.id = c.parent_id AND p.company_id = c.company_id
+      WHERE c.company_id = ? AND c.deleted_at IS NULL
       ORDER BY c.sort_order, c.name`,
+    [companyId],
   );
   return c.json({
     items: rows.map((r) => ({
@@ -117,26 +120,29 @@ router.get("/categories", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c)
 
 router.post("/categories", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, categoryBody);
   const id = uuid();
   const ts = nowIso();
 
   if (body.parentId) {
-    const parent = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM product_categories WHERE id = ?`, [
-      body.parentId,
-    ]);
+    const parent = await oneRow<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM product_categories WHERE id = ? AND company_id = ?`,
+      [body.parentId, companyId],
+    );
     if (!parent) throw notFound("Categoria superior não encontrada.");
   }
   const duplicate = await oneRow<{ id: string }>(
     c.env.DB,
-    `SELECT id FROM product_categories WHERE name = ? COLLATE NOCASE AND COALESCE(parent_id,'') = COALESCE(?,'')`,
-    [body.name, body.parentId ?? null],
+    `SELECT id FROM product_categories WHERE company_id = ? AND name = ? COLLATE NOCASE AND COALESCE(parent_id,'') = COALESCE(?,'')`,
+    [companyId, body.name, body.parentId ?? null],
   );
   if (duplicate) throw conflict("Já existe uma categoria com este nome neste nível.");
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "product_categories", {
+    tenantInsertStatement(c.env.DB, companyId, "product_categories", {
       id,
       name: body.name,
       parent_id: body.parentId ?? null,
@@ -161,16 +167,25 @@ router.post("/categories", requirePermission(PERMISSIONS.CATALOG_MANAGE), async 
 
 router.patch("/categories/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, categoryBody.partial().merge(toggleBody.partial()));
 
   const before = await oneRow<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, name, parent_id, description, sort_order, is_active FROM product_categories WHERE id = ?`,
-    [id],
+    `SELECT id, name, parent_id, description, sort_order, is_active FROM product_categories WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!before) throw notFound("Categoria não encontrada.");
   if (body.parentId === id) throw badRequest("Uma categoria não pode ser superior de si mesma.");
+  if (body.parentId) {
+    const parent = await oneRow<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM product_categories WHERE id = ? AND company_id = ?`,
+      [body.parentId, companyId],
+    );
+    if (!parent) throw notFound("Categoria superior não encontrada.");
+  }
 
   const ts = nowIso();
   const updated = {
@@ -184,7 +199,7 @@ router.patch("/categories/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), a
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "product_categories", id, updated),
+    updateStatement(c.env.DB, "product_categories", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "catalog",
@@ -204,11 +219,13 @@ router.patch("/categories/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), a
 /* -------------------------------------------------------------------------- */
 
 router.get("/uoms", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT u.id, u.code, u.name, u.allows_decimal, u.is_active,
-            (SELECT COUNT(*) FROM products p WHERE p.uom_id = u.id) AS product_count
-       FROM uoms u WHERE u.deleted_at IS NULL ORDER BY u.is_active DESC, u.name`,
+            (SELECT COUNT(*) FROM products p WHERE p.uom_id = u.id AND p.company_id = u.company_id) AS product_count
+       FROM uoms u WHERE u.company_id = ? AND u.deleted_at IS NULL ORDER BY u.is_active DESC, u.name`,
+    [companyId],
   );
   return c.json({
     items: rows.map((r) => ({
@@ -224,15 +241,20 @@ router.get("/uoms", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) => {
 
 router.post("/uoms", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, uomBody);
-  const duplicate = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM uoms WHERE code = ?`, [body.code]);
+  const duplicate = await oneRow<{ id: string }>(
+    c.env.DB,
+    `SELECT id FROM uoms WHERE company_id = ? AND code = ?`,
+    [companyId, body.code],
+  );
   if (duplicate) throw conflict("Já existe uma unidade de medida com esta sigla.");
 
   const id = uuid();
   const ts = nowIso();
   const info = clientInfo(c);
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "uoms", {
+    tenantInsertStatement(c.env.DB, companyId, "uoms", {
       id,
       code: body.code,
       name: body.name,
@@ -255,6 +277,7 @@ router.post("/uoms", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) =>
 
 router.patch("/uoms/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(
     c,
@@ -262,8 +285,8 @@ router.patch("/uoms/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (
   );
   const before = await oneRow<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, code, name, allows_decimal, is_active FROM uoms WHERE id = ?`,
-    [id],
+    `SELECT id, code, name, allows_decimal, is_active FROM uoms WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!before) throw notFound("Unidade de medida não encontrada.");
 
@@ -277,7 +300,7 @@ router.patch("/uoms/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "uoms", id, updated),
+    updateStatement(c.env.DB, "uoms", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "catalog",
@@ -298,11 +321,12 @@ router.patch("/uoms/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (
 /* -------------------------------------------------------------------------- */
 
 router.get("/suppliers", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const search = url.searchParams.get("search")?.trim();
   const isActive = url.searchParams.get("isActive");
-  const clauses: string[] = ["s.deleted_at IS NULL"];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["s.company_id = ?", "s.deleted_at IS NULL"];
+  const params: (string | number)[] = [companyId];
   if (search) {
     clauses.push(`(s.name LIKE ? OR COALESCE(s.doc,'') LIKE ?)`);
     params.push(`%${search}%`, `%${search}%`);
@@ -335,12 +359,13 @@ router.get("/suppliers", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) 
 
 router.post("/suppliers", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, supplierBody);
   const id = uuid();
   const ts = nowIso();
   const info = clientInfo(c);
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "suppliers", {
+    tenantInsertStatement(c.env.DB, companyId, "suppliers", {
       id,
       name: body.name,
       doc: body.doc ?? null,
@@ -367,12 +392,13 @@ router.post("/suppliers", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (
 
 router.patch("/suppliers/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, supplierBody.partial().merge(toggleBody.partial()));
   const before = await oneRow<Record<string, unknown>>(
     c.env.DB,
-    `SELECT id, name, doc, contact_name, phone, email, notes, is_active FROM suppliers WHERE id = ?`,
-    [id],
+    `SELECT id, name, doc, contact_name, phone, email, notes, is_active FROM suppliers WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!before) throw notFound("Fornecedor não encontrado.");
 
@@ -390,7 +416,7 @@ router.patch("/suppliers/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), as
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "suppliers", id, updated),
+    updateStatement(c.env.DB, "suppliers", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "catalog",
@@ -417,13 +443,15 @@ export const PRODUCT_SELECT = `
          u.code AS uom_code, u.name AS uom_name, u.allows_decimal,
          pu.code AS pack_uom_code,
          s.name AS supplier_name,
-         (SELECT COALESCE(SUM(st.qty_milli), 0) FROM stock st WHERE st.product_id = p.id) AS total_qty_milli,
-         (SELECT COUNT(*) FROM stock st WHERE st.product_id = p.id AND st.qty_milli > 0) AS stocked_locations
+         (SELECT COALESCE(SUM(st.qty_milli), 0) FROM stock st
+           WHERE st.product_id = p.id AND st.company_id = p.company_id) AS total_qty_milli,
+         (SELECT COUNT(*) FROM stock st
+           WHERE st.product_id = p.id AND st.company_id = p.company_id AND st.qty_milli > 0) AS stocked_locations
     FROM products p
-    LEFT JOIN product_categories c ON c.id = p.category_id
-    JOIN uoms u ON u.id = p.uom_id
-    LEFT JOIN uoms pu ON pu.id = p.pack_uom_id
-    LEFT JOIN suppliers s ON s.id = p.default_supplier_id`;
+    LEFT JOIN product_categories c ON c.id = p.category_id AND c.company_id = p.company_id
+    JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+    LEFT JOIN uoms pu ON pu.id = p.pack_uom_id AND pu.company_id = p.company_id
+    LEFT JOIN suppliers s ON s.id = p.default_supplier_id AND s.company_id = p.company_id`;
 
 /**
  * Texto pesquisável do produto: nome + SKU + descrição normalizados em SQL.
@@ -435,6 +463,7 @@ const PRODUCT_SEARCH_EXPR = sqlSearchExpression(
 
 
 router.get("/products", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) => {
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const page = normalizePage({
     page: Number(url.searchParams.get("page") ?? 1),
@@ -447,8 +476,8 @@ router.get("/products", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) =
   const incompleteOnly = url.searchParams.get("incomplete") === "true";
   const sort = url.searchParams.get("sort") ?? "name";
 
-  const clauses: string[] = ["p.deleted_at IS NULL"];
-  const params: (string | number)[] = [];
+  const clauses: string[] = ["p.company_id = ?", "p.deleted_at IS NULL"];
+  const params: (string | number)[] = [companyId];
   // Busca aproximada: cada termo digitado precisa aparecer no nome, SKU ou
   // descrição — "agua sanit" acha "Água Sanitária" e a ordem das palavras
   // não importa.
@@ -494,12 +523,15 @@ router.get("/products", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) =
 /** Produtos com saldo abaixo do mínimo, detalhados por local de estoque. */
 router.get("/products/low-stock", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const url = new URL(c.req.url);
   const unitId = url.searchParams.get("unitId")?.trim();
   const categoryId = url.searchParams.get("categoryId")?.trim();
 
-  const clauses = ["p.is_active = 1", "p.min_qty_milli > 0", "l.is_active = 1"];
-  const params: (string | number)[] = [];
+  const clauses = ["p.company_id = ?", "p.is_active = 1", "p.min_qty_milli > 0", "l.is_active = 1"];
+  // Os 4 primeiros parametros pertencem ao SQL textual antes do WHERE:
+  // subconsulta stock (1), pares de produtos/locais (2) e JOIN locations (1).
+  const params: (string | number)[] = [companyId, companyId, companyId, companyId, companyId];
   if (unitId) {
     clauses.push("l.unit_id = ?");
     params.push(unitId);
@@ -522,17 +554,17 @@ router.get("/products/low-stock", requirePermission(PERMISSIONS.STOCK_VIEW), asy
             l.id AS location_id, l.name AS location_name, l.path AS location_path,
             COALESCE(s.qty_milli, 0) AS qty_milli
        FROM products p
-       JOIN uoms u ON u.id = p.uom_id
-       LEFT JOIN product_categories c ON c.id = p.category_id
+       JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+       LEFT JOIN product_categories c ON c.id = p.category_id AND c.company_id = p.company_id
        JOIN (
-         SELECT DISTINCT product_id, location_id FROM stock
+         SELECT DISTINCT product_id, location_id FROM stock WHERE company_id = ?
          UNION
          SELECT p2.id, l2.id FROM products p2, locations l2
-          WHERE l2.is_active = 1 AND p2.is_active = 1 AND p2.min_qty_milli > 0
+          WHERE p2.company_id = ? AND l2.company_id = ? AND l2.is_active = 1 AND p2.is_active = 1 AND p2.min_qty_milli > 0
             AND l2.type_id = 'lt_almoxarifado'
        ) pairs ON pairs.product_id = p.id
-       JOIN locations l ON l.id = pairs.location_id
-       LEFT JOIN stock s ON s.product_id = p.id AND s.location_id = l.id
+       JOIN locations l ON l.id = pairs.location_id AND l.company_id = ?
+       LEFT JOIN stock s ON s.product_id = p.id AND s.location_id = l.id AND s.company_id = p.company_id
       WHERE ${clauses.join(" AND ")}
       ORDER BY (COALESCE(s.qty_milli,0) - p.min_qty_milli) ASC, p.name, l.path`,
     params,
@@ -570,12 +602,15 @@ router.get("/products/low-stock", requirePermission(PERMISSIONS.STOCK_VIEW), asy
 
 router.get("/products/:id", requirePermission(PERMISSIONS.CATALOG_VIEW), async (c) => {
   const user = currentUser(c);
-  const row = await oneRow<Record<string, unknown>>(c.env.DB, `${PRODUCT_SELECT} WHERE p.id = ?`, [
-    c.req.param("id"),
-  ]);
+  const companyId = tenantId(c);
+  const row = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `${PRODUCT_SELECT} WHERE p.id = ? AND p.company_id = ?`,
+    [c.req.param("id"), companyId],
+  );
   if (!row) throw notFound("Produto não encontrado.");
 
-  const params: string[] = [String(row.id)];
+  const params: string[] = [String(row.id), companyId];
   const scopeClause =
     user.locationScope.length > 0
       ? ` AND s.location_id IN (${user.locationScope.map(() => "?").join(",")})`
@@ -586,8 +621,8 @@ router.get("/products/:id", requirePermission(PERMISSIONS.CATALOG_VIEW), async (
     c.env.DB,
     `SELECT l.id AS location_id, l.name AS location_name, l.path AS location_path,
             l.is_active AS location_active, s.qty_milli
-       FROM stock s JOIN locations l ON l.id = s.location_id
-      WHERE s.product_id = ? AND s.qty_milli <> 0${scopeClause}
+       FROM stock s JOIN locations l ON l.id = s.location_id AND l.company_id = s.company_id
+      WHERE s.product_id = ? AND s.company_id = ? AND s.qty_milli <> 0${scopeClause}
       ORDER BY s.qty_milli DESC, l.path`,
     params,
   );
@@ -606,27 +641,32 @@ router.get("/products/:id", requirePermission(PERMISSIONS.CATALOG_VIEW), async (
 
 router.post("/products", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, productBody);
 
-  await assertUomExists(c.env.DB, body.uomId);
-  if (body.packUomId) await assertUomExists(c.env.DB, body.packUomId);
+  await assertUomExists(c.env.DB, companyId, body.uomId);
+  if (body.packUomId) await assertUomExists(c.env.DB, companyId, body.packUomId);
   if (body.categoryId) {
-    const category = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM product_categories WHERE id = ?`, [
-      body.categoryId,
-    ]);
+    const category = await oneRow<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM product_categories WHERE id = ? AND company_id = ?`,
+      [body.categoryId, companyId],
+    );
     if (!category) throw notFound("Categoria não encontrada.");
   }
   if (body.defaultSupplierId) {
-    const supplier = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM suppliers WHERE id = ?`, [
-      body.defaultSupplierId,
-    ]);
+    const supplier = await oneRow<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM suppliers WHERE id = ? AND company_id = ?`,
+      [body.defaultSupplierId, companyId],
+    );
     if (!supplier) throw notFound("Fornecedor não encontrado.");
   }
   if (body.sku) {
     const duplicate = await oneRow<{ id: string }>(
       c.env.DB,
-      `SELECT id FROM products WHERE sku = ? COLLATE NOCASE`,
-      [body.sku],
+      `SELECT id FROM products WHERE company_id = ? AND sku = ? COLLATE NOCASE`,
+      [companyId, body.sku],
     );
     if (duplicate) throw conflict("Já existe um produto com este código (SKU).");
   }
@@ -638,7 +678,7 @@ router.post("/products", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c
   const ts = nowIso();
   const info = clientInfo(c);
   await c.env.DB.batch([
-    insertStatement(c.env.DB, "products", {
+    tenantInsertStatement(c.env.DB, companyId, "products", {
       id,
       sku: body.sku ? body.sku : null,
       name: body.name,
@@ -671,28 +711,51 @@ router.post("/products", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c
 
 router.patch("/products/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const id = c.req.param("id");
   const body = await parseBody(c, productBody.partial().merge(toggleBody.partial()).merge(catalogStatusBody.partial()));
 
-  const before = await oneRow<Record<string, unknown>>(c.env.DB, `SELECT * FROM products WHERE id = ?`, [id]);
+  const before = await oneRow<Record<string, unknown>>(
+    c.env.DB,
+    `SELECT * FROM products WHERE id = ? AND company_id = ?`,
+    [id, companyId],
+  );
   if (!before) throw notFound("Produto não encontrado.");
 
-  if (body.uomId) await assertUomExists(c.env.DB, body.uomId);
-  if (body.packUomId) await assertUomExists(c.env.DB, body.packUomId);
+  if (body.uomId) await assertUomExists(c.env.DB, companyId, body.uomId);
+  if (body.packUomId) await assertUomExists(c.env.DB, companyId, body.packUomId);
+  if (body.categoryId) {
+    const category = await oneRow<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM product_categories WHERE id = ? AND company_id = ?`,
+      [body.categoryId, companyId],
+    );
+    if (!category) throw notFound("Categoria não encontrada.");
+  }
+  if (body.defaultSupplierId) {
+    const supplier = await oneRow<{ id: string }>(
+      c.env.DB,
+      `SELECT id FROM suppliers WHERE id = ? AND company_id = ?`,
+      [body.defaultSupplierId, companyId],
+    );
+    if (!supplier) throw notFound("Fornecedor não encontrado.");
+  }
   if (body.sku) {
     const duplicate = await oneRow<{ id: string }>(
       c.env.DB,
-      `SELECT id FROM products WHERE sku = ? COLLATE NOCASE AND id <> ?`,
-      [body.sku, id],
+      `SELECT id FROM products WHERE company_id = ? AND sku = ? COLLATE NOCASE AND id <> ?`,
+      [companyId, body.sku, id],
     );
     if (duplicate) throw conflict("Já existe um produto com este código (SKU).");
   }
   // Alterar a unidade de consumo de um produto com saldo tornaria os números
   // históricos incompatíveis com os novos lançamentos.
   if (body.uomId && body.uomId !== before.uom_id) {
-    const stock = await countRows(c.env.DB, `SELECT COUNT(*) FROM stock WHERE product_id = ? AND qty_milli <> 0`, [
-      id,
-    ]);
+    const stock = await countRows(
+      c.env.DB,
+      `SELECT COUNT(*) FROM stock WHERE product_id = ? AND company_id = ? AND qty_milli <> 0`,
+      [id, companyId],
+    );
     if (stock > 0) {
       throw conflict(
         "Não é possível alterar a unidade de consumo de um produto que possui saldo. Zere o saldo ou crie um novo produto.",
@@ -720,7 +783,7 @@ router.patch("/products/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), asy
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "products", id, updated),
+    updateStatement(c.env.DB, "products", id, updated, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "catalog",
@@ -736,8 +799,12 @@ router.patch("/products/:id", requirePermission(PERMISSIONS.CATALOG_MANAGE), asy
   return c.json({ ok: true });
 });
 
-async function assertUomExists(db: D1Database, uomId: string): Promise<void> {
-  const uom = await oneRow<{ is_active: number }>(db, `SELECT is_active FROM uoms WHERE id = ?`, [uomId]);
+async function assertUomExists(db: D1Database, companyId: string, uomId: string): Promise<void> {
+  const uom = await oneRow<{ is_active: number }>(
+    db,
+    `SELECT is_active FROM uoms WHERE id = ? AND company_id = ?`,
+    [uomId, companyId],
+  );
   if (!uom) throw notFound("Unidade de medida não encontrada.");
   if (uom.is_active !== 1) throw badRequest("Esta unidade de medida esta inativa.");
 }

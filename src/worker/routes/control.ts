@@ -40,7 +40,7 @@ router.get("/:entity", async (c) => {
   assertControlPermission(entity, user.permissions);
 
   const url = new URL(c.req.url);
-  const items = await listControlled(c.env.DB, entity, {
+  const items = await listControlled(c.env.DB, user.companyId, entity, {
     search: url.searchParams.get("search")?.trim() || undefined,
     includeDeleted: url.searchParams.get("includeDeleted") === "1",
     limit: Number(url.searchParams.get("limit") ?? 200),
@@ -53,7 +53,7 @@ router.get("/:entity/:id/impact", async (c) => {
   const user = currentUser(c);
   const entity = findEntity(c.req.param("entity"));
   assertControlPermission(entity, user.permissions);
-  return c.json(await analyzeImpact(c.env.DB, entity, c.req.param("id")));
+  return c.json(await analyzeImpact(c.env.DB, user.companyId, entity, c.req.param("id")));
 });
 
 /**
@@ -69,6 +69,7 @@ router.post("/:entity/:id/delete", async (c) => {
 
   const result = await deleteControlled(c.env.DB, entity, c.req.param("id"), {
     actor: { id: user.id, name: user.name },
+    companyId: user.companyId,
     ip: info.ip,
     userAgent: info.userAgent,
     reason: body.reason ?? null,

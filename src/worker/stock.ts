@@ -22,10 +22,11 @@ import { nowIso, uuid } from "./util";
  */
 
 /** true quando a configuração permite saldo negativo (não recomendado). */
-export async function stockNegativeAllowed(db: D1Database): Promise<boolean> {
+export async function stockNegativeAllowed(db: D1Database, companyId: string): Promise<boolean> {
   const row = await oneRow<{ value: string }>(
     db,
-    `SELECT value FROM settings WHERE key = 'stock.allow_negative'`,
+    `SELECT value FROM settings WHERE company_id = ? AND key = 'stock.allow_negative'`,
+    [companyId],
   );
   return row?.value === "true";
 }
@@ -104,6 +105,7 @@ export interface MovementRequest extends MovementInput {
 
 function movementInsertStatement(
   db: D1Database,
+  companyId: string,
   id: string,
   input: MovementRequest,
   occurredAt: string,
@@ -111,13 +113,14 @@ function movementInsertStatement(
   return db
     .prepare(
       `INSERT INTO movements
-         (id, request_key, type, product_id, qty_milli, from_location_id, to_location_id,
+         (id, company_id, request_key, type, product_id, qty_milli, from_location_id, to_location_id,
           reason, counterparty, ref_type, ref_id, reverses_movement_id, user_id, occurred_at, created_at,
           notes, unit_cost_cents)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     )
     .bind(
       id,
+      companyId,
       input.requestKey,
       input.type,
       input.productId,
@@ -143,6 +146,7 @@ function movementInsertStatement(
  */
 function stockDeltaStatement(
   db: D1Database,
+  companyId: string,
   productId: string,
   locationId: string,
   deltaMilli: number,
@@ -150,13 +154,13 @@ function stockDeltaStatement(
 ): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO stock (product_id, location_id, qty_milli, updated_at)
-       VALUES (?, ?, ?, ?)
+      `INSERT INTO stock (company_id, product_id, location_id, qty_milli, updated_at)
+       VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(product_id, location_id) DO UPDATE SET
          qty_milli  = stock.qty_milli + excluded.qty_milli,
          updated_at = excluded.updated_at`,
     )
-    .bind(productId, locationId, deltaMilli, ts);
+    .bind(companyId, productId, locationId, deltaMilli, ts);
 }
 
 export interface RecordMovementsOptions {
@@ -185,6 +189,7 @@ export interface RecordMovementsOptions {
  */
 export async function recordMovements(
   db: D1Database,
+  companyId: string,
   actor: AuditActor,
   requests: MovementRequest[],
   options: RecordMovementsOptions = {},
@@ -200,12 +205,12 @@ export async function recordMovements(
     validateMovementInput(input);
     const id = uuid();
     const occurredAt = input.occurredAt ?? nowIso();
-    statements.push(movementInsertStatement(db, id, input, occurredAt));
+    statements.push(movementInsertStatement(db, companyId, id, input, occurredAt));
     if (input.fromLocationId) {
-      statements.push(stockDeltaStatement(db, input.productId, input.fromLocationId, -input.qtyMilli, occurredAt));
+      statements.push(stockDeltaStatement(db, companyId, input.productId, input.fromLocationId, -input.qtyMilli, occurredAt));
     }
     if (input.toLocationId) {
-      statements.push(stockDeltaStatement(db, input.productId, input.toLocationId, input.qtyMilli, occurredAt));
+      statements.push(stockDeltaStatement(db, companyId, input.productId, input.toLocationId, input.qtyMilli, occurredAt));
     }
     results.push({
       id,
@@ -233,7 +238,7 @@ export async function recordMovements(
     const message = error instanceof Error ? error.message : String(error);
 
     if (/UNIQUE constraint failed: movements\.request_key/.test(message)) {
-      const replay = await replayMovements(db, results.map((r) => r.requestKey));
+      const replay = await replayMovements(db, companyId, results.map((r) => r.requestKey));
       if (replay) return replay;
       throw conflict("Movimentação duplicada detectada.", { requestKeys: results.map((r) => r.requestKey) });
     }
@@ -256,14 +261,18 @@ export async function recordMovements(
  * registros originais. Se apenas parte existir, o estado e ambíguo e o erro
  * original e propagado.
  */
-async function replayMovements(db: D1Database, requestKeys: string[]): Promise<MovementResult[] | null> {
+async function replayMovements(
+  db: D1Database,
+  companyId: string,
+  requestKeys: string[],
+): Promise<MovementResult[] | null> {
   const placeholders = requestKeys.map(() => "?").join(",");
   const rows = await db
     .prepare(
       `SELECT id, request_key, type, product_id, qty_milli, from_location_id, to_location_id, occurred_at
-         FROM movements WHERE request_key IN (${placeholders})`,
+         FROM movements WHERE company_id = ? AND request_key IN (${placeholders})`,
     )
-    .bind(...requestKeys)
+    .bind(companyId, ...requestKeys)
     .all<{
       id: string;
       request_key: string;
@@ -306,12 +315,13 @@ export interface StockAvailability {
 
 export async function getStockLevel(
   db: D1Database,
+  companyId: string,
   productId: string,
   locationId: string,
 ): Promise<number> {
   const row = await db
-    .prepare(`SELECT qty_milli FROM stock WHERE product_id = ? AND location_id = ?`)
-    .bind(productId, locationId)
+    .prepare(`SELECT qty_milli FROM stock WHERE company_id = ? AND product_id = ? AND location_id = ?`)
+    .bind(companyId, productId, locationId)
     .first<{ qty_milli: number }>();
   return row?.qty_milli ?? 0;
 }
@@ -322,11 +332,12 @@ export async function getStockLevel(
  */
 export async function assertSufficientStock(
   db: D1Database,
+  companyId: string,
   requests: MovementRequest[],
 ): Promise<void> {
   // Com `stock.allow_negative` ligado, o banco aceita saldo negativo: a
   // verificação prévia não pode recusar o que os triggers permitem.
-  if (await stockNegativeAllowed(db)) return;
+  if (await stockNegativeAllowed(db, companyId)) return;
 
   type Need = { productId: string; locationId: string; requiredMilli: number };
   const needs = new Map<string, Need>();
@@ -347,7 +358,7 @@ export async function assertSufficientStock(
   const insufficient: { productId: string; productName: string | null; locationId: string; available: number; required: number }[] = [];
 
   for (const need of needs.values()) {
-    const available = await getStockLevel(db, need.productId, need.locationId);
+    const available = await getStockLevel(db, companyId, need.productId, need.locationId);
     if (available < need.requiredMilli) {
       const name = requests.find((r) => r.productId === need.productId)?.productName ?? null;
       insufficient.push({

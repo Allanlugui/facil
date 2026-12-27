@@ -1,8 +1,8 @@
 # Tarefas Pendentes: Facil
 
-Atualizado em 26/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
+Atualizado em 27/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
-## SAAS MULTI-TENANT (26/12/2026) — F1 EXECUTADA (0.23.0), próxima F2; wipe segue pendente de confirmação (só após F2)
+## SAAS MULTI-TENANT (26/12/2026) — F2 EXECUTADA (0.24.0), próxima F3; wipe segue pendente de confirmação (só após gates)
 
 Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
 
@@ -19,7 +19,14 @@ Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`)
       _F1 executada (migration `0035`, 0.23.0): empresa padrão `cmp_corpservices`, backfill em todas
       as tabelas de dados por empresa e `settings` com PK `(company_id, key)`; NOT NULL/únicos
       compostos e isolamento de rotas seguem para F2/F3. Evidências em `STATUS.md`._
-- [ ] **F2 Isolamento:** middleware de escopo por tenant em todas as rotas + suíte cross-tenant.
+- [x] **F2 Isolamento:** middleware de escopo por tenant em todas as rotas + suíte cross-tenant.
+      _F2 executada (migration `0036`, 0.24.0): `counters` PK `(company_id, name)`, índice único
+      de `attachments.request_key` por empresa+entidade e triggers de estoque por empresa;
+      tenant derivado só da sessão (`AuthUser.companyId`) em todas as rotas/helpers (cross → 404),
+      anexos R2 `t/{company_id}/...`, fluxos públicos resolvidos por linha/token ou empresa
+      padrão; suíte `30-tenant-isolation.spec.ts` (8 cenários cross-tenant), 32 arquivos / 237
+      testes verdes. UNIQUEs globais seguem para a F3 (colisão de código/SKU cross pode dar 500).
+      Evidências em `STATUS.md` e D-83._
 - [ ] **F3 Auth/provisão:** usuários/sessões por tenant, criar empresa com seed, super-admin separado.
 - [ ] **F4 Branding:** Configurações › Geral › Identidade Visual (upload R2 `t/{company_id}/...`)
       + login web personalizado por slug.

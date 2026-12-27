@@ -11,7 +11,9 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { requireAuth, requirePermission } from "../auth";
+import { clientInfo } from "../audit";
 import { badRequest, conflict, parseBody, parseQuery } from "../errors";
+import { tenantId } from "../tenant";
 import {
   createDataProcessingOperation,
   createLegalBase,
@@ -83,7 +85,7 @@ const listQuery = z.object({
 /* -------------------------------------------------------------------------- */
 
 router.get("/bases/catalog", requirePermission("legal.view"), async (c) => {
-  const bases = await listLegalBases(c.env.DB);
+  const bases = await listLegalBases(c.env.DB, tenantId(c));
   return c.json({ items: bases, total: bases.length });
 });
 
@@ -91,7 +93,7 @@ router.post("/bases", requirePermission("legal.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, legalBaseCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   try {
     const created = await createLegalBase(c.env.DB, input, user.id, user.name, meta);
@@ -110,7 +112,7 @@ router.patch("/bases/:id", requirePermission("legal.manage"), async (c) => {
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador da base legal é obrigatório.");
   const input = await parseBody(c, legalBaseUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateLegalBase(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: updated });
@@ -125,6 +127,7 @@ router.get("/operations", requirePermission("legal.view"), async (c) => {
 
   const { items, total } = await listDataProcessingOperations(
     c.env.DB,
+    tenantId(c),
     { page, pageSize },
     { legalBaseId: legal_base_id, isActive: is_active, search },
   );
@@ -135,7 +138,7 @@ router.post("/operations", requirePermission("legal.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, dataProcessingOperationCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const created = await createDataProcessingOperation(
     c.env.DB,
@@ -153,7 +156,7 @@ router.patch("/operations/:id", requirePermission("legal.manage"), async (c) => 
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador da operação é obrigatório.");
   const input = await parseBody(c, dataProcessingOperationUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateDataProcessingOperation(
     c.env.DB,

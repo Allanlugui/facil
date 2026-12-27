@@ -7,6 +7,7 @@ import { auditStatement, clientInfo } from "../audit";
 import { allRows, countRows, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
 import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
 import { attachmentDisposition } from "../files";
+import { tenantId } from "../tenant";
 import { assertEntityAccess, ENTITY_PERMISSIONS } from "./attachments";
 
 /**
@@ -30,23 +31,24 @@ const GENERATED_PDF_SQL =
 
 const LIBRARY_FROM = `
  FROM attachments a
- LEFT JOIN users up ON up.id = a.uploaded_by
- LEFT JOIN tickets tk ON a.entity_type = 'ticket' AND tk.id = a.entity_id
- LEFT JOIN work_orders wo ON a.entity_type = 'work_order' AND wo.id = a.entity_id
+ LEFT JOIN users up ON up.id = a.uploaded_by AND up.company_id = a.company_id
+ LEFT JOIN tickets tk ON a.entity_type = 'ticket' AND tk.id = a.entity_id AND tk.company_id = a.company_id
+ LEFT JOIN work_orders wo ON a.entity_type = 'work_order' AND wo.id = a.entity_id AND wo.company_id = a.company_id
  LEFT JOIN work_order_checklist_items ci ON a.entity_type = 'work_order_checklist_item' AND ci.id = a.entity_id
- LEFT JOIN work_orders woItem ON woItem.id = ci.work_order_id
- LEFT JOIN purchase_requests pr ON a.entity_type = 'purchase_request' AND pr.id = a.entity_id
- LEFT JOIN purchase_receipts prc ON a.entity_type = 'purchase_receipt' AND prc.id = a.entity_id
- LEFT JOIN purchase_requests prr ON prr.id = prc.request_id
- LEFT JOIN inventories inv ON a.entity_type = 'inventory' AND inv.id = a.entity_id
- LEFT JOIN consumption_records cr ON a.entity_type = 'consumption_record' AND cr.id = a.entity_id
- LEFT JOIN assets ast ON a.entity_type = 'asset' AND ast.id = a.entity_id`;
+ LEFT JOIN work_orders woItem ON woItem.id = ci.work_order_id AND woItem.company_id = a.company_id
+ LEFT JOIN purchase_requests pr ON a.entity_type = 'purchase_request' AND pr.id = a.entity_id AND pr.company_id = a.company_id
+ LEFT JOIN purchase_receipts prc ON a.entity_type = 'purchase_receipt' AND prc.id = a.entity_id AND prc.company_id = a.company_id
+ LEFT JOIN purchase_requests prr ON prr.id = prc.request_id AND prr.company_id = a.company_id
+ LEFT JOIN inventories inv ON a.entity_type = 'inventory' AND inv.id = a.entity_id AND inv.company_id = a.company_id
+ LEFT JOIN consumption_records cr ON a.entity_type = 'consumption_record' AND cr.id = a.entity_id AND cr.company_id = a.company_id
+ LEFT JOIN assets ast ON a.entity_type = 'asset' AND ast.id = a.entity_id AND ast.company_id = a.company_id`;
 
 /**
  * Condições de visibilidade por tipo de entidade, fiéis às regras de cada
  * módulo (as mesmas de `assertEntityAccess` nos downloads diretos).
+ * Sempre prefixada pelo escopo da empresa da sessão.
  */
-function visibilityWhere(user: AuthUser): { clause: string; params: (string | number)[] } {
+function visibilityWhere(user: AuthUser, companyId: string): { clause: string; params: (string | number)[] } {
   const conditions: string[] = [];
   const params: (string | number)[] = [];
   const has = (permission: string) => user.permissions.has(permission);
@@ -98,7 +100,7 @@ function visibilityWhere(user: AuthUser): { clause: string; params: (string | nu
   }
 
   if (conditions.length === 0) return { clause: "1 = 0", params };
-  return { clause: conditions.join(" OR "), params };
+  return { clause: `a.company_id = ? AND (${conditions.join(" OR ")})`, params: [companyId, ...params] };
 }
 
 function originOf(row: Record<string, unknown>): { code: string | null; title: string | null; linkId: string | null } {
@@ -166,7 +168,7 @@ const LIBRARY_SELECT = `
 
 router.get("/stats", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) => {
   const user = currentUser(c);
-  const vis = visibilityWhere(user);
+  const vis = visibilityWhere(user, tenantId(c));
   const activeWhere = `(${vis.clause}) AND a.deleted_at IS NULL`;
   const stats = await oneRow<Record<string, unknown>>(
     c.env.DB,
@@ -225,7 +227,7 @@ router.get("/", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) => {
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const vis = visibilityWhere(user);
+  const vis = visibilityWhere(user, tenantId(c));
   const clauses: string[] = [`(${vis.clause})`];
   const params: (string | number)[] = [...vis.params];
 
@@ -297,13 +299,13 @@ interface LibraryFullRow {
   deleted_at: string | null;
 }
 
-async function loadLibraryRow(db: D1Database, id: string): Promise<LibraryFullRow> {
+async function loadLibraryRow(db: D1Database, companyId: string, id: string): Promise<LibraryFullRow> {
   const row = await oneRow<LibraryFullRow>(
     db,
     `SELECT id, entity_type, entity_id, filename, display_name, mime_type, size_bytes,
             content, storage, r2_key, archived_at, deleted_at
-       FROM attachments WHERE id = ?`,
-    [id],
+       FROM attachments WHERE id = ? AND company_id = ?`,
+    [id, companyId],
   );
   if (!row) throw notFound("Arquivo não encontrado.");
   return row;
@@ -352,14 +354,15 @@ const renameBody = z.object({
 
 router.post("/:id/rename", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, renameBody);
-  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  const row = await loadLibraryRow(c.env.DB, companyId, c.req.param("id"));
   if (row.deleted_at) throw notFound("Arquivo não encontrado.");
   await assertOriginAccess(user, c.env.DB, row);
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "attachments", row.id, { display_name: body.displayName }),
+    updateStatement(c.env.DB, "attachments", row.id, { display_name: body.displayName }, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "documents",
@@ -378,18 +381,25 @@ const archiveBody = z.object({ archived: z.boolean() });
 
 router.post("/:id/archive", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, archiveBody);
-  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  const row = await loadLibraryRow(c.env.DB, companyId, c.req.param("id"));
   if (row.deleted_at) throw notFound("Arquivo não encontrado.");
   await assertOriginAccess(user, c.env.DB, row);
 
   const info = clientInfo(c);
   const ts = new Date().toISOString();
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "attachments", row.id, {
-      archived_at: body.archived ? ts : null,
-      archived_by: body.archived ? user.id : null,
-    }),
+    updateStatement(
+      c.env.DB,
+      "attachments",
+      row.id,
+      {
+        archived_at: body.archived ? ts : null,
+        archived_by: body.archived ? user.id : null,
+      },
+      companyId,
+    ),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "documents",
@@ -411,7 +421,8 @@ router.post("/:id/archive", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), asy
  */
 router.delete("/:id", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
   const user = currentUser(c);
-  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const row = await loadLibraryRow(c.env.DB, companyId, c.req.param("id"));
   if (row.deleted_at) throw notFound("Arquivo não encontrado.");
   await assertOriginAccess(user, c.env.DB, row);
 
@@ -427,7 +438,7 @@ router.delete("/:id", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c)
   const info = clientInfo(c);
   const ts = new Date().toISOString();
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "attachments", row.id, { deleted_at: ts, deleted_by: user.id }),
+    updateStatement(c.env.DB, "attachments", row.id, { deleted_at: ts, deleted_by: user.id }, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "documents",
@@ -444,13 +455,14 @@ router.delete("/:id", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c)
 
 router.post("/:id/restore", requirePermission(PERMISSIONS.DOCUMENTS_MANAGE), async (c) => {
   const user = currentUser(c);
-  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  const companyId = tenantId(c);
+  const row = await loadLibraryRow(c.env.DB, companyId, c.req.param("id"));
   if (!row.deleted_at) throw conflict("Arquivo não está excluído.");
   await assertOriginAccess(user, c.env.DB, row);
 
   const info = clientInfo(c);
   await c.env.DB.batch([
-    updateStatement(c.env.DB, "attachments", row.id, { deleted_at: null, deleted_by: null }),
+    updateStatement(c.env.DB, "attachments", row.id, { deleted_at: null, deleted_by: null }, companyId),
     auditStatement(c.env.DB, {
       actor: { id: user.id, name: user.name },
       module: "documents",
@@ -553,13 +565,14 @@ const MAX_BATCH_BYTES = 64 * 1024 * 1024;
 
 router.post("/batch-download", requirePermission(PERMISSIONS.DOCUMENTS_DOWNLOAD), async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const body = await parseBody(c, batchBody);
 
   const entries: { name: string; bytes: Uint8Array }[] = [];
   const usedNames = new Map<string, number>();
   let totalBytes = 0;
   for (const id of body.ids) {
-    const row = await loadLibraryRow(c.env.DB, id);
+    const row = await loadLibraryRow(c.env.DB, companyId, id);
     if (row.deleted_at) throw notFound("Arquivo não encontrado.");
     await assertOriginAccess(user, c.env.DB, row);
     totalBytes += row.size_bytes;
@@ -603,13 +616,14 @@ router.post("/batch-download", requirePermission(PERMISSIONS.DOCUMENTS_DOWNLOAD)
 
 router.get("/:id", async (c) => {
   const user = currentUser(c);
+  const companyId = tenantId(c);
   const isDownload = new URL(c.req.url).searchParams.get("download") === "1";
   const permission = isDownload ? PERMISSIONS.DOCUMENTS_DOWNLOAD : PERMISSIONS.DOCUMENTS_VIEW;
   if (!user.permissions.has(permission)) {
     throw forbidden(`Permissão necessária: ${permission}.`);
   }
 
-  const row = await loadLibraryRow(c.env.DB, c.req.param("id"));
+  const row = await loadLibraryRow(c.env.DB, companyId, c.req.param("id"));
   if (row.deleted_at) throw notFound("Arquivo não encontrado.");
   await assertOriginAccess(user, c.env.DB, row);
   const bytes = await fetchAttachmentBytes(c.env, row);

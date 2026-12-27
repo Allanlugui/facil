@@ -3,6 +3,19 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.24.0] — 2026-12-27
+
+**Isolamento multi-tenant — Fase F2 (rotas e dados por empresa)**
+
+- Migration `0036` aditiva: `counters` com PK composta `(company_id, name)` preservando todos os contadores; `idx_attachments_request_key` único em `(company_id, entity_type, entity_id, request_key)`; triggers `trg_stock_no_negative_insert/update` lendo `stock.allow_negative` de `settings.company_id = NEW.company_id`. Zero exclusão de dados de negócio; `company_id` segue nullable (NOT NULL e UNIQUEs compostos ficam para a F3).
+- **Tenant derivado só da sessão no servidor** (`AuthUser.companyId` via `users.company_id`): toda leitura/escrita das rotas e helpers é escopada por `company_id`; detalhe, atualização e exclusão de registro de outra empresa respondem 404 (nunca 403 nem dado parcial); `UPDATE`/`DELETE` com 0 linhas → 404.
+- **Fluxos públicos** resolvem a empresa pela linha/token (login pela conta, status de setup, suporte por token, intake por chave, setup) ou caem na empresa padrão `cmp_corpservices`; setup garante a empresa existente e grava settings nela.
+- **Anexos**: novos uploads R2 gravam chave `t/{company_id}/...`; download/remoção checam `attachment.company_id` da sessão (cross → 404); chaves antigas sem prefixo continuam resolvidas pela `r2_key` gravada.
+- **Settings, `/api/auth/me`, dashboard, relatórios e contadores** isolados por empresa; auditoria, outboxes e notificações gravam/leem com o `company_id` da sessão (`outbox-consumer` segue global — exceção documentada).
+- Testes: nova suíte `30-tenant-isolation.spec.ts` (8 cenários cross-tenant: listas, detalhe 404, escritas com `company_id`, update/delete 404, anexos D1/R2, settings/me, dashboard/relatórios, contadores e triggers por empresa) + ajustes em `14-support-attachments` e `29-saas-foundation`. Suíte completa: 32 arquivos / 237 testes verdes.
+- Limites aceitos nesta fase: UNIQUEs globais existentes (ex.: `tickets.code`, `units.code`, `products.sku`, `users.email`) permanecem — colisão de código/SKU entre empresas pode retornar 500 até a F3; isolamento de auth/provisão por tenant é a F3.
+- Isolamento estrutural entre empresas: subiu o **minor**.
+
 ## [0.23.0] — 2026-12-26
 
 **Fundação SaaS multi-tenant — Fase F1 (schema apenas, aditiva)**

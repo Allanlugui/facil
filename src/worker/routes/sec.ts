@@ -10,6 +10,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
 import { requireAuth, requirePermission } from "../auth";
+import { clientInfo } from "../audit";
+import { tenantId } from "../tenant";
 import { badRequest, conflict, parseBody, parseQuery } from "../errors";
 import {
   createSecurityMeasure,
@@ -83,7 +85,7 @@ const listSecQuery = z.object({
 router.get("/", requirePermission("sec.view"), async (c) => {
   const { type, category, status, is_active, search } = parseQuery(c, listSecQuery);
 
-  const { items, total } = await listSecurityMeasures(c.env.DB, {
+  const { items, total } = await listSecurityMeasures(c.env.DB, tenantId(c), {
     type,
     category,
     implementationStatus: status,
@@ -94,7 +96,7 @@ router.get("/", requirePermission("sec.view"), async (c) => {
 });
 
 router.get("/active", requirePermission("sec.view"), async (c) => {
-  const { items, total } = await getActiveSecurityMeasures(c.env.DB);
+  const { items, total } = await getActiveSecurityMeasures(c.env.DB, tenantId(c));
   return c.json({ items, total });
 });
 
@@ -106,7 +108,7 @@ router.post("/", requirePermission("sec.manage"), async (c) => {
   const user = c.get("user");
   if (!user) throw new Error("Usuário não autenticado.");
   const input = await parseBody(c, secCreateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   try {
     const created = await createSecurityMeasure(c.env.DB, input, user.id, user.name, meta);
@@ -129,7 +131,7 @@ router.patch("/:id", requirePermission("sec.manage"), async (c) => {
   const param = c.req.param("id") as string;
   if (!param || !param.trim()) throw badRequest("Identificador da medida é obrigatório.");
   const input = await parseBody(c, secUpdateSchema);
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const updated = await updateSecurityMeasure(c.env.DB, param, input, user.id, user.name, meta);
   return c.json({ item: updated });
@@ -143,7 +145,7 @@ router.post("/:id/deactivate", requirePermission("sec.manage"), async (c) => {
 
   const body = await c.req.json().catch(() => ({}));
   const reason = typeof body.reason === "string" ? body.reason : null;
-  const meta = { ip: c.req.header("cf-connecting-ip") ?? null, userAgent: c.req.header("user-agent") ?? null };
+  const meta = clientInfo(c);
 
   const deactivated = await deactivateSecurityMeasure(c.env.DB, param, reason, user.id, user.name, meta);
   return c.json({ item: deactivated });

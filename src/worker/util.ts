@@ -108,17 +108,19 @@ export function uuid(): string {
 }
 
 /**
- * Próximo valor de um contador sequencial. O UPDATE ... RETURNING e atômico no
- * SQLite, portanto não há corrida entre requisições concorrentes.
+ * Próximo valor de um contador sequencial da empresa. O UPDATE ... RETURNING e
+ * atômico no SQLite, portanto não há corrida entre requisições concorrentes.
+ * Contador e escopado por `company_id` (PK composta, migration 0036): a mesma
+ * sequencia existe de forma independente em cada empresa.
  */
-export async function nextCounter(db: D1Database, name: string): Promise<number> {
+export async function nextCounter(db: D1Database, companyId: string, name: string): Promise<number> {
   const row = await db
     .prepare(
-      `INSERT INTO counters (name, value) VALUES (?, 1)
-       ON CONFLICT(name) DO UPDATE SET value = counters.value + 1
+      `INSERT INTO counters (company_id, name, value) VALUES (?, ?, 1)
+       ON CONFLICT(company_id, name) DO UPDATE SET value = counters.value + 1
        RETURNING value`,
     )
-    .bind(name)
+    .bind(companyId, name)
     .first<{ value: number }>();
   if (!row) throw new Error(`Falha ao incrementar o contador "${name}".`);
   return row.value;
