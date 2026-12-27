@@ -1510,7 +1510,7 @@
 - **Limites aceitos:** UNIQUEs globais existentes permanecem (ex.: `tickets.code`, `units.code`,
   `products.sku`, `users.email`) — colisão de código/SKU entre empresas pode retornar 500 até a
   F3; `company_id` ainda nullable; dados de negócio intocados (nenhum wipe).
-- **Publicação:** backup remoto pré-0036 (57.659.631 bytes) + contagens 62 tabelas pré=pós
+- **Publicação:** backup remoto pré-0036 em `D:\backups\facil-saas-20261227\facil-remote-pre-0036.sql` (57.659.631 bytes, SHA-256 `DEB91835…A711`) + contagens 62 tabelas pré=pós
   (0 diffs); migration local/remota aplicada (`d1_migrations` id 36); sign 244 arquivos tree
   `bc2200d5…`; `verify` OK; deploy Worker `9a1b8b16-bfd5-4cff-a171-933d362281ec`; `/build-info.json`
   0.24.0; `/api/health` ok; smoke anônimo `/api/tickets` 401; tag `v0.24.0`. Próxima: **F3**
