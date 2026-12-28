@@ -190,16 +190,16 @@ router.get("/stats", requirePermission(PERMISSIONS.DOCUMENTS_VIEW), async (c) =>
   const byType = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT a.entity_type, COUNT(*) AS total FROM attachments a
-      LEFT JOIN tickets tk ON a.entity_type = 'ticket' AND tk.id = a.entity_id
-      LEFT JOIN work_orders wo ON a.entity_type = 'work_order' AND wo.id = a.entity_id
+      LEFT JOIN tickets tk ON a.entity_type = 'ticket' AND tk.id = a.entity_id AND tk.company_id = a.company_id
+      LEFT JOIN work_orders wo ON a.entity_type = 'work_order' AND wo.id = a.entity_id AND wo.company_id = a.company_id
       LEFT JOIN work_order_checklist_items ci ON a.entity_type = 'work_order_checklist_item' AND ci.id = a.entity_id
-      LEFT JOIN work_orders woItem ON woItem.id = ci.work_order_id
-      LEFT JOIN purchase_requests pr ON a.entity_type = 'purchase_request' AND pr.id = a.entity_id
-      LEFT JOIN purchase_receipts prc ON a.entity_type = 'purchase_receipt' AND prc.id = a.entity_id
-      LEFT JOIN purchase_requests prr ON prr.id = prc.request_id
-      LEFT JOIN inventories inv ON a.entity_type = 'inventory' AND inv.id = a.entity_id
-      LEFT JOIN consumption_records cr ON a.entity_type = 'consumption_record' AND cr.id = a.entity_id
-      LEFT JOIN assets ast ON a.entity_type = 'asset' AND ast.id = a.entity_id
+      LEFT JOIN work_orders woItem ON woItem.id = ci.work_order_id AND woItem.company_id = a.company_id
+      LEFT JOIN purchase_requests pr ON a.entity_type = 'purchase_request' AND pr.id = a.entity_id AND pr.company_id = a.company_id
+      LEFT JOIN purchase_receipts prc ON a.entity_type = 'purchase_receipt' AND prc.id = a.entity_id AND prc.company_id = a.company_id
+      LEFT JOIN purchase_requests prr ON prr.id = prc.request_id AND prr.company_id = a.company_id
+      LEFT JOIN inventories inv ON a.entity_type = 'inventory' AND inv.id = a.entity_id AND inv.company_id = a.company_id
+      LEFT JOIN consumption_records cr ON a.entity_type = 'consumption_record' AND cr.id = a.entity_id AND cr.company_id = a.company_id
+      LEFT JOIN assets ast ON a.entity_type = 'asset' AND ast.id = a.entity_id AND ast.company_id = a.company_id
      WHERE ${activeWhere}
      GROUP BY a.entity_type
      ORDER BY total DESC`,

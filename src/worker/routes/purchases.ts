@@ -344,18 +344,18 @@ const REQUEST_SELECT = `
            WHERE mo.ref_type = 'purchase_receipt'
              AND mo.ref_id IN (SELECT rc2.id FROM purchase_receipts rc2 WHERE rc2.request_id = r.id)) AS stocked_qty_milli
     FROM purchase_requests r
-    LEFT JOIN locations l ON l.id = r.location_id
-    JOIN users rq ON rq.id = r.requester_id
-    LEFT JOIN users ap ON ap.id = r.approved_by
-    LEFT JOIN cost_centers cc ON cc.id = r.cost_center_id
-    LEFT JOIN users mg ON mg.id = r.manager_approved_by
-    LEFT JOIN users dg ON dg.id = r.direction_approved_by
-    LEFT JOIN users da ON da.id = r.direct_authorized_by
-    LEFT JOIN departments dep ON dep.id = r.department_id
-    LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id
-    LEFT JOIN users pa ON pa.id = r.purchasing_authorized_by
-    LEFT JOIN users tr ON tr.id = r.triage_completed_by
-    LEFT JOIN users rb ON rb.id = r.returned_by`;
+    LEFT JOIN locations l ON l.id = r.location_id AND l.company_id = r.company_id
+    JOIN users rq ON rq.id = r.requester_id AND rq.company_id = r.company_id
+    LEFT JOIN users ap ON ap.id = r.approved_by AND ap.company_id = r.company_id
+    LEFT JOIN cost_centers cc ON cc.id = r.cost_center_id AND cc.company_id = r.company_id
+    LEFT JOIN users mg ON mg.id = r.manager_approved_by AND mg.company_id = r.company_id
+    LEFT JOIN users dg ON dg.id = r.direction_approved_by AND dg.company_id = r.company_id
+    LEFT JOIN users da ON da.id = r.direct_authorized_by AND da.company_id = r.company_id
+    LEFT JOIN departments dep ON dep.id = r.department_id AND dep.company_id = r.company_id
+    LEFT JOIN payment_methods pm ON pm.id = r.payment_method_id AND pm.company_id = r.company_id
+    LEFT JOIN users pa ON pa.id = r.purchasing_authorized_by AND pa.company_id = r.company_id
+    LEFT JOIN users tr ON tr.id = r.triage_completed_by AND tr.company_id = r.company_id
+    LEFT JOIN users rb ON rb.id = r.returned_by AND rb.company_id = r.company_id`;
 
 router.get("/", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
   const user = currentUser(c);
@@ -619,11 +619,12 @@ const REQUEST_ITEM_SELECT = `
          COALESCE(u2.code, u.code) AS uom_code,
          s.name AS supplier_name
     FROM purchase_request_items i
-    LEFT JOIN products p ON p.id = i.product_id
-    LEFT JOIN uoms u ON u.id = i.uom_id
-    LEFT JOIN products p2 ON p2.id = i.product_id
-    LEFT JOIN uoms u2 ON u2.id = p2.uom_id
-    LEFT JOIN suppliers s ON s.id = i.supplier_id`;
+    -- F3: item nao tem company_id; a empresa vem da solicitacao dona.
+    LEFT JOIN products p ON p.id = i.product_id AND p.company_id = (SELECT r.company_id FROM purchase_requests r WHERE r.id = i.request_id)
+    LEFT JOIN uoms u ON u.id = i.uom_id AND u.company_id = p.company_id
+    LEFT JOIN products p2 ON p2.id = i.product_id AND p2.company_id = p.company_id
+    LEFT JOIN uoms u2 ON u2.id = p2.uom_id AND u2.company_id = p2.company_id
+    LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.company_id = (SELECT r.company_id FROM purchase_requests r WHERE r.id = i.request_id)`;
 
 router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
   const user = currentUser(c);
@@ -658,8 +659,8 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
             (SELECT COUNT(*) FROM movements m
                WHERE m.ref_type = 'purchase_receipt' AND m.ref_id = rc.id AND m.type = 'consumption') AS direct_use_count
        FROM purchase_receipts rc
-       JOIN users u ON u.id = rc.received_by
-       LEFT JOIN suppliers s ON s.id = rc.supplier_id
+       JOIN users u ON u.id = rc.received_by AND u.company_id = rc.company_id
+       LEFT JOIN suppliers s ON s.id = rc.supplier_id AND s.company_id = rc.company_id
       WHERE rc.request_id = ? AND rc.company_id = ?
       ORDER BY rc.received_at DESC`,
     [id, companyId],
@@ -701,10 +702,10 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
             au.name AS approved_by_name,
             pm.name AS payment_method_name
        FROM purchase_quotes q
-       JOIN suppliers s ON s.id = q.supplier_id
-       JOIN users cu ON cu.id = q.created_by
-       LEFT JOIN users au ON au.id = q.approved_by
-       LEFT JOIN payment_methods pm ON pm.id = q.payment_method_id
+       JOIN suppliers s ON s.id = q.supplier_id AND s.company_id = q.company_id
+       JOIN users cu ON cu.id = q.created_by AND cu.company_id = q.company_id
+       LEFT JOIN users au ON au.id = q.approved_by AND au.company_id = q.company_id
+       LEFT JOIN payment_methods pm ON pm.id = q.payment_method_id AND pm.company_id = q.company_id
       WHERE q.request_id = ? AND q.company_id = ?
       ORDER BY q.created_at, q.id`,
     [id, companyId],
@@ -718,10 +719,10 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
                 p.name AS product_name, p.sku, COALESCE(u2.code, u.code) AS uom_code
            FROM purchase_quote_items qi
            JOIN purchase_request_items i ON i.id = qi.request_item_id
-           LEFT JOIN products p ON p.id = i.product_id
-           LEFT JOIN uoms u ON u.id = i.uom_id
-           LEFT JOIN products p2 ON p2.id = i.product_id
-           LEFT JOIN uoms u2 ON u2.id = p2.uom_id
+           LEFT JOIN products p ON p.id = i.product_id AND p.company_id = (SELECT r.company_id FROM purchase_requests r WHERE r.id = i.request_id)
+           LEFT JOIN uoms u ON u.id = i.uom_id AND u.company_id = p.company_id
+           LEFT JOIN products p2 ON p2.id = i.product_id AND p2.company_id = p.company_id
+           LEFT JOIN uoms u2 ON u2.id = p2.uom_id AND u2.company_id = p2.company_id
           WHERE qi.quote_id IN (${quotes.map(() => "?").join(",")})
           ORDER BY qi.created_at, qi.id`,
         quotes.map((q) => String(q.id)),
@@ -756,14 +757,14 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
             p.name AS product_name, p.sku,
             COALESCE(u2.code, uu.code) AS uom_code
        FROM purchase_awards a
-       JOIN suppliers s ON s.id = a.supplier_id
-       JOIN purchase_quotes q ON q.id = a.quote_id
-       JOIN users u ON u.id = a.awarded_by
+       JOIN suppliers s ON s.id = a.supplier_id AND s.company_id = a.company_id
+       JOIN purchase_quotes q ON q.id = a.quote_id AND q.company_id = a.company_id
+       JOIN users u ON u.id = a.awarded_by AND u.company_id = a.company_id
        JOIN purchase_request_items i ON i.id = a.request_item_id
-       LEFT JOIN products p ON p.id = i.product_id
-       LEFT JOIN uoms uu ON uu.id = i.uom_id
-       LEFT JOIN products p2 ON p2.id = i.product_id
-       LEFT JOIN uoms u2 ON u2.id = p2.uom_id
+       LEFT JOIN products p ON p.id = i.product_id AND p.company_id = a.company_id
+       LEFT JOIN uoms uu ON uu.id = i.uom_id AND uu.company_id = p.company_id
+       LEFT JOIN products p2 ON p2.id = i.product_id AND p2.company_id = p.company_id
+       LEFT JOIN uoms u2 ON u2.id = p2.uom_id AND u2.company_id = p2.company_id
       WHERE a.request_id = ? AND a.company_id = ?
       ORDER BY a.awarded_at, a.id`,
     [id, companyId],
@@ -780,8 +781,8 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
             (SELECT COALESCE(SUM(poi.qty_milli), 0) FROM purchase_order_items poi
               WHERE poi.order_id = po.id) AS qty_milli
        FROM purchase_orders po
-       JOIN suppliers s ON s.id = po.supplier_id
-       JOIN users u ON u.id = po.created_by
+       JOIN suppliers s ON s.id = po.supplier_id AND s.company_id = po.company_id
+       JOIN users u ON u.id = po.created_by AND u.company_id = po.company_id
       WHERE po.request_id = ? AND po.company_id = ?
       ORDER BY po.created_at, po.id`,
     [id, companyId],
@@ -797,10 +798,10 @@ router.get("/:id", requirePermission(PERMISSIONS.PURCHASES_VIEW), async (c) => {
                 COALESCE(u2.code, uu.code) AS uom_code
            FROM purchase_order_items poi
            JOIN purchase_request_items i ON i.id = poi.request_item_id
-           LEFT JOIN products p ON p.id = i.product_id
-           LEFT JOIN uoms uu ON uu.id = i.uom_id
-           LEFT JOIN products p2 ON p2.id = i.product_id
-           LEFT JOIN uoms u2 ON u2.id = p2.uom_id
+           LEFT JOIN products p ON p.id = i.product_id AND p.company_id = (SELECT r.company_id FROM purchase_requests r WHERE r.id = i.request_id)
+           LEFT JOIN uoms uu ON uu.id = i.uom_id AND uu.company_id = p.company_id
+           LEFT JOIN products p2 ON p2.id = i.product_id AND p2.company_id = p.company_id
+           LEFT JOIN uoms u2 ON u2.id = p2.uom_id AND u2.company_id = p2.company_id
           WHERE poi.order_id IN (${orders.map(() => "?").join(",")})
           ORDER BY poi.created_at, poi.id`,
         orders.map((order) => String(order.id)),
@@ -950,7 +951,7 @@ router.get("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_VIEW), async
     c.env.DB,
     `SELECT rc.id, rc.code, rc.received_at, rc.document_ref, rc.notes, rc.status,
             rc.received_by, u.name AS received_by_name
-       FROM purchase_receipts rc JOIN users u ON u.id = rc.received_by
+       FROM purchase_receipts rc JOIN users u ON u.id = rc.received_by AND u.company_id = rc.company_id
       WHERE rc.request_id = ? AND rc.company_id = ? ORDER BY rc.received_at DESC`,
     [id, companyId],
   );
@@ -964,9 +965,9 @@ router.get("/:id/receipts", requirePermission(PERMISSIONS.PURCHASES_VIEW), async
             p.name AS product_name, p.sku, u.code AS uom_code,
             l.name AS location_name, l.path AS location_path
        FROM purchase_receipt_items ri
-       LEFT JOIN products p ON p.id = ri.product_id
-       LEFT JOIN uoms u ON u.id = p.uom_id
-       LEFT JOIN locations l ON l.id = ri.to_location_id
+       LEFT JOIN products p ON p.id = ri.product_id AND p.company_id = (SELECT rc.company_id FROM purchase_receipts rc WHERE rc.id = ri.receipt_id)
+       LEFT JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+       LEFT JOIN locations l ON l.id = ri.to_location_id AND l.company_id = (SELECT rc.company_id FROM purchase_receipts rc WHERE rc.id = ri.receipt_id)
       WHERE ri.receipt_id IN (${ids.map(() => "?").join(",")})
       ORDER BY ri.created_at`,
     ids,

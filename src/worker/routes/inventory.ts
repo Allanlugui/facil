@@ -122,9 +122,9 @@ const INVENTORY_SELECT = `
          (SELECT COUNT(*) FROM inventory_items ii WHERE ii.inventory_id = i.id AND ii.status = 'adjusted') AS adjusted_count,
          (SELECT COUNT(*) FROM inventory_items ii WHERE ii.inventory_id = i.id AND ii.status = 'skipped') AS skipped_count
     FROM inventories i
-    JOIN locations l ON l.id = i.location_id
-    JOIN users ob ON ob.id = i.opened_by
-    LEFT JOIN users cb ON cb.id = i.closed_by`;
+    JOIN locations l ON l.id = i.location_id AND l.company_id = i.company_id
+    JOIN users ob ON ob.id = i.opened_by AND ob.company_id = i.company_id
+    LEFT JOIN users cb ON cb.id = i.closed_by AND cb.company_id = i.company_id`;
 
 router.get("/", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c) => {
   const user = currentUser(c);
@@ -194,13 +194,13 @@ const ITEM_SELECT = `
          m.qty_milli AS adjustment_qty_milli,
          m.from_location_id AS adjustment_from, m.to_location_id AS adjustment_to
     FROM inventory_items ii
-    JOIN products p ON p.id = ii.product_id
-    JOIN uoms u ON u.id = p.uom_id
-    LEFT JOIN product_categories c ON c.id = p.category_id
-    LEFT JOIN users cu ON cu.id = ii.counted_by
     JOIN inventories inv ON inv.id = ii.inventory_id
-    LEFT JOIN stock s ON s.product_id = ii.product_id AND s.location_id = inv.location_id
-    LEFT JOIN movements m ON m.id = ii.adjustment_movement_id`;
+    JOIN products p ON p.id = ii.product_id AND p.company_id = inv.company_id
+    JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+    LEFT JOIN product_categories c ON c.id = p.category_id AND c.company_id = p.company_id
+    LEFT JOIN users cu ON cu.id = ii.counted_by AND cu.company_id = inv.company_id
+    LEFT JOIN stock s ON s.product_id = ii.product_id AND s.location_id = inv.location_id AND s.company_id = inv.company_id
+    LEFT JOIN movements m ON m.id = ii.adjustment_movement_id AND m.company_id = inv.company_id`;
 
 router.get("/:id/items", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (c) => {
   const url = new URL(c.req.url);
@@ -265,7 +265,7 @@ router.get("/:id/report", requirePermission(PERMISSIONS.INVENTORY_VIEW), async (
     c.env.DB,
     `SELECT u.name AS name, MIN(ii.counted_at) AS counted_at
        FROM inventory_items ii
-       JOIN users u ON u.id = ii.counted_by
+       JOIN users u ON u.id = ii.counted_by AND u.company_id = (SELECT inv.company_id FROM inventories inv WHERE inv.id = ii.inventory_id)
       WHERE ii.inventory_id = ? AND ii.counted_by IS NOT NULL
       GROUP BY u.id, u.name
       ORDER BY MIN(ii.counted_at)`,

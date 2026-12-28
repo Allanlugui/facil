@@ -175,20 +175,6 @@ async function createTicket(actor: Actor, title: string): Promise<{ id: string; 
   return created.body;
 }
 
-/**
- * Posiciona o contador da empresa. Usado somente para deslocar a sequencia da
- * empresa B e evitar colisao no UNIQUE global de `tickets.code` (mantido na F2;
- * a unicidade composta por empresa e responsabilidade da F3).
- */
-async function setCounter(companyId: string, name: string, value: number): Promise<void> {
-  await env.DB.prepare(
-    `INSERT INTO counters (company_id, name, value) VALUES (?, ?, ?)
-     ON CONFLICT(company_id, name) DO UPDATE SET value = excluded.value`,
-  )
-    .bind(companyId, name, value)
-    .run();
-}
-
 describe("30: isolamento multi-tenant (Fase F2)", () => {
   let adminA: Actor;
   let adminB: Actor;
@@ -214,9 +200,12 @@ describe("30: isolamento multi-tenant (Fase F2)", () => {
   /* ------------------------------------------------------------------------ */
 
   it("listagens nao vazam dados da outra empresa e detalhe alheio responde 404", async () => {
+    // F3: os contadores sao independentes por empresa e a unicidade de
+    // `tickets.code` e composta (company_id, code). As duas empresas geram o
+    // MESMO codigo sequencial sem colisao (nao ha mais deslocamento de contador).
     const ticketA = await createTicket(adminA, "Chamado da Empresa A");
-    await setCounter(COMPANY_B_ID, "ticket", 490);
     const ticketB = await createTicket(adminB, "Chamado da Empresa B");
+    expect(ticketA.code).toBe(ticketB.code);
     const structureB = await createStructureB(adminB);
 
     const listA = await adminA.api.get<{ items: Array<{ id: string }>; total: number }>("/api/tickets");
@@ -552,7 +541,8 @@ describe("30: isolamento multi-tenant (Fase F2)", () => {
 
     // Duas linhas em settings para company.name, uma por empresa.
     const rows = await queryAll<{ company_id: string; value: string }>(
-      "SELECT company_id, value FROM settings WHERE key = 'company.name' ORDER BY company_id",
+      "SELECT company_id, value FROM settings WHERE key = 'company.name' AND company_id IN (?, ?) ORDER BY company_id",
+      [DEFAULT_COMPANY_ID, COMPANY_B_ID],
     );
     expect(rows).toEqual([
       { company_id: DEFAULT_COMPANY_ID, value: "Empresa A Renomeada" },
@@ -598,7 +588,6 @@ describe("30: isolamento multi-tenant (Fase F2)", () => {
     const structureB = await createStructureB(adminB);
     const productB = await createProductB(adminB);
     await seedStock(adminB, structureB.warehouseId, productB.productId, 7);
-    await setCounter(COMPANY_B_ID, "ticket", 490);
     await createTicket(adminB, "Chamado 1 da Empresa B");
     await createTicket(adminB, "Chamado 2 da Empresa B");
 
@@ -688,23 +677,81 @@ describe("30: isolamento multi-tenant (Fase F2)", () => {
       { company_id: COMPANY_B_ID, name: "ticket", value: 2 },
     ]);
 
-    // A criacao HTTP usa a sequencia da propria empresa. A empresa B e
-    // deslocada so para nao colidir no UNIQUE global de `tickets.code`.
+    // A criacao HTTP usa a sequencia da propria empresa. F3: sem deslocamento
+    // de contador, as duas empresas geram o mesmo codigo (TCK-...-0003) e o
+    // UNIQUE composto (company_id, code) aceita os dois.
     const ticketA = await createTicket(adminA, "Chamado A com contador proprio");
     expect(ticketA.code).toBe(buildCode("TCK", 3));
 
-    await setCounter(COMPANY_B_ID, "ticket", 500);
     const ticketB = await createTicket(adminB, "Chamado B com contador proprio");
-    expect(ticketB.code).toBe(buildCode("TCK", 501));
+    expect(ticketB.code).toBe(ticketA.code);
 
     const stored = await queryAll<{ id: string; code: string; company_id: string }>(
-      "SELECT id, code, company_id FROM tickets WHERE id IN (?, ?) ORDER BY code",
+      "SELECT id, code, company_id FROM tickets WHERE id IN (?, ?) ORDER BY company_id",
       [ticketA.id, ticketB.id],
     );
     expect(stored).toEqual([
       { id: ticketA.id, code: ticketA.code, company_id: DEFAULT_COMPANY_ID },
       { id: ticketB.id, code: ticketB.code, company_id: COMPANY_B_ID },
     ]);
+  });
+
+  /* ------------------------------------------------------------------------ */
+  /* Mesmo codigo de OS e de SKU nas duas empresas (unicidade composta, F3)  */
+  /* ------------------------------------------------------------------------ */
+
+  it("gera a mesma OS e o mesmo SKU em empresas diferentes sem colisao", async () => {
+    // SKU igual nas duas empresas: o UNIQUE composto (company_id, sku) aceita.
+    const productA = await createProduct(adminA, { name: "Produto SKU igual A", sku: "SKU-IGUAL-30" });
+    const structureB = await createStructureB(adminB);
+    const uomB = await adminB.api.post<{ id: string }>("/api/catalog/uoms", { code: "UNB2", name: "Unidade B2" });
+    expect(uomB.status).toBe(201);
+    const productB = await adminB.api.post<{ id: string }>("/api/catalog/products", {
+      name: "Produto SKU igual B",
+      sku: "SKU-IGUAL-30",
+      uomId: uomB.body.id,
+      minQty: 0,
+      tracksStock: true,
+    });
+    expect(productB.status).toBe(201);
+    const storedSkus = await queryAll<{ company_id: string; sku: string }>(
+      "SELECT company_id, sku FROM products WHERE sku = 'SKU-IGUAL-30' ORDER BY company_id",
+    );
+    expect(storedSkus).toEqual([
+      { company_id: DEFAULT_COMPANY_ID, sku: "SKU-IGUAL-30" },
+      { company_id: COMPANY_B_ID, sku: "SKU-IGUAL-30" },
+    ]);
+
+    // OS igual nas duas empresas: converter o ticket de cada empresa em OS
+    // gera o mesmo codigo sequencial, sem colisao no UNIQUE por empresa.
+    async function convertToWorkOrder(actor: Actor, title: string): Promise<string> {
+      const ticket = await createTicket(actor, title);
+      const converted = await actor.api.post<{ workOrder?: { code: string }; code?: string }>(
+        `/api/tickets/${ticket.id}/convert`,
+        {},
+      );
+      assert(
+        converted.status === 201 || converted.status === 200,
+        `converter ticket: ${converted.status} ${JSON.stringify(converted.body)}`,
+      );
+      const code = converted.body.workOrder?.code ?? converted.body.code;
+      assert(code, `codigo da OS ausente: ${JSON.stringify(converted.body)}`);
+      return code;
+    }
+    const osA = await convertToWorkOrder(adminA, "Chamado para OS A");
+    const osB = await convertToWorkOrder(adminB, "Chamado para OS B");
+    expect(osA).toBe(osB);
+    const storedOrders = await queryAll<{ company_id: string; code: string }>(
+      "SELECT company_id, code FROM work_orders WHERE code = ? ORDER BY company_id",
+      [osA],
+    );
+    expect(storedOrders).toEqual([
+      { company_id: DEFAULT_COMPANY_ID, code: osA },
+      { company_id: COMPANY_B_ID, code: osB },
+    ]);
+    // Evita variavel nao usada e confirma que as estruturas sao independentes.
+    expect(structureB.warehouseId).toBeTruthy();
+    expect(productA).toBeTruthy();
   });
 
   /* ------------------------------------------------------------------------ */

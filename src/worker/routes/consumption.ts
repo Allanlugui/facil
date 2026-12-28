@@ -58,8 +58,8 @@ const CONSUMPTION_SELECT = `
          (SELECT COUNT(*) FROM consumption_items ci WHERE ci.consumption_id = cr.id) AS item_count,
          (SELECT COUNT(*) FROM consumption_items ci WHERE ci.consumption_id = cr.id AND ci.movement_id IS NOT NULL) AS deducted_count
     FROM consumption_records cr
-    LEFT JOIN locations l ON l.id = cr.location_id
-    JOIN users u ON u.id = cr.created_by`;
+    LEFT JOIN locations l ON l.id = cr.location_id AND l.company_id = cr.company_id
+    JOIN users u ON u.id = cr.created_by AND u.company_id = cr.company_id`;
 
 /* -------------------------------------------------------------------------- */
 /* Consultas                                                                  */
@@ -173,11 +173,11 @@ router.get("/summary", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c
             COUNT(DISTINCT cr.id) AS record_count
        FROM consumption_items ci
        JOIN consumption_records cr ON cr.id = ci.consumption_id
-       JOIN products p ON p.id = ci.product_id
-       JOIN uoms u ON u.id = p.uom_id
-       LEFT JOIN product_categories c ON c.id = p.category_id
-       LEFT JOIN products p2 ON p2.id = ${groupBy === "product" ? "ci.product_id" : "NULL"}
-       LEFT JOIN locations l2 ON l2.id = ${groupBy === "location" ? "COALESCE(ci.location_id, cr.location_id)" : "NULL"}
+       JOIN products p ON p.id = ci.product_id AND p.company_id = cr.company_id
+       JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+       LEFT JOIN product_categories c ON c.id = p.category_id AND c.company_id = p.company_id
+       LEFT JOIN products p2 ON p2.id = ${groupBy === "product" ? "ci.product_id" : "NULL"} AND p2.company_id = cr.company_id
+       LEFT JOIN locations l2 ON l2.id = ${groupBy === "location" ? "COALESCE(ci.location_id, cr.location_id)" : "NULL"} AND l2.company_id = cr.company_id
       WHERE ${clauses.join(" AND ")}
       GROUP BY ${dimension}, p.id
       ORDER BY qty_milli DESC, dimension_name
@@ -220,10 +220,10 @@ router.get("/:id", requirePermission(PERMISSIONS.CONSUMPTION_VIEW), async (c) =>
             l.name AS location_name, l.path AS location_path,
             m.type AS movement_type, m.from_location_id AS movement_from, m.occurred_at AS movement_at
        FROM consumption_items ci
-       JOIN products p ON p.id = ci.product_id
-       JOIN uoms u ON u.id = p.uom_id
-       LEFT JOIN locations l ON l.id = ci.location_id
-       LEFT JOIN movements m ON m.id = ci.movement_id
+       JOIN products p ON p.id = ci.product_id AND p.company_id = (SELECT cr.company_id FROM consumption_records cr WHERE cr.id = ci.consumption_id)
+       JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+       LEFT JOIN locations l ON l.id = ci.location_id AND l.company_id = (SELECT cr.company_id FROM consumption_records cr WHERE cr.id = ci.consumption_id)
+       LEFT JOIN movements m ON m.id = ci.movement_id AND m.company_id = (SELECT cr.company_id FROM consumption_records cr WHERE cr.id = ci.consumption_id)
       WHERE ci.consumption_id = ?
       ORDER BY p.name`,
     [id],
@@ -497,7 +497,7 @@ router.post("/:id/cancel", requirePermission(PERMISSIONS.CONSUMPTION_CANCEL), as
     c.env.DB,
     `SELECT ci.id, ci.product_id, ci.qty_milli, ci.movement_id, m.from_location_id
        FROM consumption_items ci
-       LEFT JOIN movements m ON m.id = ci.movement_id
+       LEFT JOIN movements m ON m.id = ci.movement_id AND m.company_id = (SELECT cr.company_id FROM consumption_records cr WHERE cr.id = ci.consumption_id)
       WHERE ci.consumption_id = ?`,
     [id],
   );

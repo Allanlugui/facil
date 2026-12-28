@@ -305,11 +305,11 @@ export async function listConsents(
             c.status, c.revoked_at, c.revoked_by, ur.name AS revoked_by_name,
             c.revocation_reason, c.created_at, c.updated_at
        FROM consents c
-       JOIN data_subjects ds ON ds.id = c.data_subject_id
-       JOIN data_processing_operations dpo ON dpo.id = c.operation_id
-       JOIN legal_bases lb ON lb.id = c.legal_base_id
-       JOIN users u ON u.id = c.consented_by
-       LEFT JOIN users ur ON ur.id = c.revoked_by
+       JOIN data_subjects ds ON ds.id = c.data_subject_id AND ds.company_id = c.company_id
+       JOIN data_processing_operations dpo ON dpo.id = c.operation_id AND dpo.company_id = c.company_id
+       JOIN legal_bases lb ON lb.id = c.legal_base_id AND lb.company_id = c.company_id
+       JOIN users u ON u.id = c.consented_by AND u.company_id = c.company_id
+       LEFT JOIN users ur ON ur.id = c.revoked_by AND ur.company_id = c.company_id
       ${w.sql()}
       ORDER BY c.consented_at DESC
       LIMIT ? OFFSET ?`,
@@ -339,11 +339,11 @@ export async function getConsent(
             c.status, c.revoked_at, c.revoked_by, ur.name AS revoked_by_name,
             c.revocation_reason, c.created_at, c.updated_at
        FROM consents c
-       JOIN data_subjects ds ON ds.id = c.data_subject_id
-       JOIN data_processing_operations dpo ON dpo.id = c.operation_id
-       JOIN legal_bases lb ON lb.id = c.legal_base_id
-       JOIN users u ON u.id = c.consented_by
-       LEFT JOIN users ur ON ur.id = c.revoked_by
+       JOIN data_subjects ds ON ds.id = c.data_subject_id AND ds.company_id = c.company_id
+       JOIN data_processing_operations dpo ON dpo.id = c.operation_id AND dpo.company_id = c.company_id
+       JOIN legal_bases lb ON lb.id = c.legal_base_id AND lb.company_id = c.company_id
+       JOIN users u ON u.id = c.consented_by AND u.company_id = c.company_id
+       LEFT JOIN users ur ON ur.id = c.revoked_by AND ur.company_id = c.company_id
       WHERE c.id = ? AND c.company_id = ?`,
     [id, companyId],
   );
@@ -369,11 +369,11 @@ export async function getConsentByCode(
             c.status, c.revoked_at, c.revoked_by, ur.name AS revoked_by_name,
             c.revocation_reason, c.created_at, c.updated_at
        FROM consents c
-       JOIN data_subjects ds ON ds.id = c.data_subject_id
-       JOIN data_processing_operations dpo ON dpo.id = c.operation_id
-       JOIN legal_bases lb ON lb.id = c.legal_base_id
-       JOIN users u ON u.id = c.consented_by
-       LEFT JOIN users ur ON ur.id = c.revoked_by
+       JOIN data_subjects ds ON ds.id = c.data_subject_id AND ds.company_id = c.company_id
+       JOIN data_processing_operations dpo ON dpo.id = c.operation_id AND dpo.company_id = c.company_id
+       JOIN legal_bases lb ON lb.id = c.legal_base_id AND lb.company_id = c.company_id
+       JOIN users u ON u.id = c.consented_by AND u.company_id = c.company_id
+       LEFT JOIN users ur ON ur.id = c.revoked_by AND ur.company_id = c.company_id
       WHERE c.code = ? AND c.company_id = ?`,
     [code, companyId],
   );
@@ -399,11 +399,11 @@ export async function listConsentsForSubject(
             c.status, c.revoked_at, c.revoked_by, ur.name AS revoked_by_name,
             c.revocation_reason, c.created_at, c.updated_at
        FROM consents c
-       JOIN data_subjects ds ON ds.id = c.data_subject_id
-       JOIN data_processing_operations dpo ON dpo.id = c.operation_id
-       JOIN legal_bases lb ON lb.id = c.legal_base_id
-       JOIN users u ON u.id = c.consented_by
-       LEFT JOIN users ur ON ur.id = c.revoked_by
+       JOIN data_subjects ds ON ds.id = c.data_subject_id AND ds.company_id = c.company_id
+       JOIN data_processing_operations dpo ON dpo.id = c.operation_id AND dpo.company_id = c.company_id
+       JOIN legal_bases lb ON lb.id = c.legal_base_id AND lb.company_id = c.company_id
+       JOIN users u ON u.id = c.consented_by AND u.company_id = c.company_id
+       LEFT JOIN users ur ON ur.id = c.revoked_by AND ur.company_id = c.company_id
       WHERE c.data_subject_id = ? AND c.company_id = ?
       ORDER BY c.consented_at DESC`,
     [subjectId, companyId],
@@ -429,7 +429,7 @@ export async function createConsent(
     db,
     `SELECT dpo.id, dpo.legal_base_id, lb.is_active
        FROM data_processing_operations dpo
-       JOIN legal_bases lb ON lb.id = dpo.legal_base_id
+       JOIN legal_bases lb ON lb.id = dpo.legal_base_id AND lb.company_id = dpo.company_id
       WHERE dpo.id = ? AND dpo.company_id = ?`,
     [input.operation_id, companyId],
   );

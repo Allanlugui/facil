@@ -116,10 +116,10 @@ export async function listMaterialUse(
             p.name AS product_name, p.sku, u.code AS uom_code,
             l.name AS location_name, us.name AS user_name
        FROM movements m
-       JOIN products p ON p.id = m.product_id
-       JOIN uoms u ON u.id = p.uom_id
-       LEFT JOIN locations l ON l.id = m.from_location_id
-       JOIN users us ON us.id = m.user_id
+       JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
+       JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
+       LEFT JOIN locations l ON l.id = m.from_location_id AND l.company_id = m.company_id
+       JOIN users us ON us.id = m.user_id AND us.company_id = m.company_id
       WHERE m.company_id = ? AND m.ref_type = ? AND m.ref_id = ? AND m.type = 'maintenance_use'
       ORDER BY m.occurred_at, m.id`,
     [companyId, refType, refId],

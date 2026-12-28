@@ -117,8 +117,8 @@ export async function listDataSubjectRequests(
             dsr.responsible_user_id, ru.name AS responsible_user_name,
             dsr.created_by, dsr.created_at, dsr.updated_at
        FROM data_subject_requests dsr
-       JOIN data_subjects ds ON ds.id = dsr.data_subject_id
-       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id
+       JOIN data_subjects ds ON ds.id = dsr.data_subject_id AND ds.company_id = dsr.company_id
+       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id AND ru.company_id = dsr.company_id
       ${w.sql()}
       ORDER BY dsr.requested_at DESC`,
     w.values(),
@@ -147,8 +147,8 @@ export async function getDataSubjectRequest(
             dsr.responsible_user_id, ru.name AS responsible_user_name,
             dsr.created_by, dsr.created_at, dsr.updated_at
        FROM data_subject_requests dsr
-       JOIN data_subjects ds ON ds.id = dsr.data_subject_id
-       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id
+       JOIN data_subjects ds ON ds.id = dsr.data_subject_id AND ds.company_id = dsr.company_id
+       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id AND ru.company_id = dsr.company_id
       WHERE dsr.id = ? AND dsr.company_id = ?`,
     [id, companyId],
   );
@@ -170,8 +170,8 @@ export async function getDataSubjectRequestByCode(
             dsr.responsible_user_id, ru.name AS responsible_user_name,
             dsr.created_by, dsr.created_at, dsr.updated_at
        FROM data_subject_requests dsr
-       JOIN data_subjects ds ON ds.id = dsr.data_subject_id
-       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id
+       JOIN data_subjects ds ON ds.id = dsr.data_subject_id AND ds.company_id = dsr.company_id
+       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id AND ru.company_id = dsr.company_id
       WHERE dsr.code = ? AND dsr.company_id = ?`,
     [code, companyId],
   );
@@ -193,8 +193,8 @@ export async function listDataSubjectRequestsForSubject(
             dsr.responsible_user_id, ru.name AS responsible_user_name,
             dsr.created_by, dsr.created_at, dsr.updated_at
        FROM data_subject_requests dsr
-       JOIN data_subjects ds ON ds.id = dsr.data_subject_id
-       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id
+       JOIN data_subjects ds ON ds.id = dsr.data_subject_id AND ds.company_id = dsr.company_id
+       LEFT JOIN users ru ON ru.id = dsr.responsible_user_id AND ru.company_id = dsr.company_id
       WHERE dsr.data_subject_id = ? AND dsr.company_id = ?
       ORDER BY dsr.requested_at DESC`,
     [subjectId, companyId],

@@ -238,7 +238,7 @@ router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => 
   const events = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT e.id, e.type, e.from_status, e.to_status, e.body, e.user_id, e.created_at, u.name AS user_name
-       FROM work_order_events e JOIN users u ON u.id = e.user_id
+       FROM work_order_events e JOIN users u ON u.id = e.user_id AND u.company_id = (SELECT w.company_id FROM work_orders w WHERE w.id = e.work_order_id)
       WHERE e.work_order_id = ? ORDER BY e.created_at, e.id`,
     [id],
   );
@@ -252,7 +252,7 @@ router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => 
       ? await oneRow<Record<string, unknown>>(
           c.env.DB,
           `SELECT w.id, w.code, w.title, w.status, w.priority, u.name AS assignee_name
-             FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id
+             FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id AND u.company_id = w.company_id
             WHERE w.id = ? AND w.company_id = ?`,
           [String(row.parent_work_order_id), companyId],
         )
@@ -261,7 +261,7 @@ router.get("/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), async (c) => 
     ? await allRows<Record<string, unknown>>(
         c.env.DB,
         `SELECT w.id, w.code, w.title, w.status, w.priority, u.name AS assignee_name
-           FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id
+           FROM work_orders w LEFT JOIN users u ON u.id = w.assignee_id AND u.company_id = w.company_id
           WHERE w.parent_work_order_id = ? AND w.company_id = ?
           ORDER BY w.created_at, w.id`,
         [id, companyId],
@@ -1158,8 +1158,8 @@ router.post("/:id/close", requirePermission(PERMISSIONS.WORKORDERS_CLOSE), async
     `SELECT ci.label
        FROM work_order_checklist_items ci
        JOIN work_orders w ON w.id = ci.work_order_id
-       JOIN users u ON u.id = ci.created_by
-       JOIN roles r ON r.id = u.role_id
+       JOIN users u ON u.id = ci.created_by AND u.company_id = w.company_id
+       JOIN roles r ON r.id = u.role_id AND r.company_id = u.company_id
       WHERE ci.work_order_id = ? AND w.company_id = ? AND ci.is_done = 0 AND r.code = 'facilities_manager'`,
     [id, companyId],
   );
@@ -1381,9 +1381,9 @@ async function listChecklist(db: D1Database, companyId: string, workOrderId: str
             du.name AS done_by_name, cu.name AS created_by_name,
             cr.code AS created_by_role
        FROM work_order_checklist_items ci
-       LEFT JOIN users du ON du.id = ci.done_by
-       JOIN users cu ON cu.id = ci.created_by
-       LEFT JOIN roles cr ON cr.id = cu.role_id
+       LEFT JOIN users du ON du.id = ci.done_by AND du.company_id = (SELECT wo.company_id FROM work_orders wo WHERE wo.id = ci.work_order_id)
+       JOIN users cu ON cu.id = ci.created_by AND cu.company_id = (SELECT wo.company_id FROM work_orders wo WHERE wo.id = ci.work_order_id)
+       LEFT JOIN roles cr ON cr.id = cu.role_id AND cr.company_id = cu.company_id
       WHERE ci.work_order_id = ?
       ORDER BY ci.sort_order, ci.created_at, ci.id`,
     [workOrderId],
@@ -1443,8 +1443,8 @@ async function requireChecklistItem(
             ci.created_by, ci.created_at, ci.updated_at,
             du.name AS done_by_name, cu.name AS created_by_name
        FROM work_order_checklist_items ci
-       LEFT JOIN users du ON du.id = ci.done_by
-       JOIN users cu ON cu.id = ci.created_by
+       LEFT JOIN users du ON du.id = ci.done_by AND du.company_id = (SELECT wo.company_id FROM work_orders wo WHERE wo.id = ci.work_order_id)
+       JOIN users cu ON cu.id = ci.created_by AND cu.company_id = (SELECT wo.company_id FROM work_orders wo WHERE wo.id = ci.work_order_id)
       WHERE ci.id = ? AND ci.work_order_id = ?`,
     [itemId, workOrderId],
   );

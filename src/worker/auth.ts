@@ -5,7 +5,7 @@ import type { AuthUser, AppEnv } from "./types";
 import type { PermissionCode } from "@shared/permissions";
 import { passwordChangeRequired, badRequest, forbidden, unauthorized } from "./errors";
 import { recordAudit, clientInfo } from "./audit";
-import { DEFAULT_COMPANY_ID } from "./tenant";
+import { DEFAULT_COMPANY_ID, PLATFORM_COMPANY_ID } from "./tenant";
 import { SESSION_TTL_SECONDS, nowIso, randomToken, sha256Hex } from "./util";
 
 export const SESSION_COOKIE = "facil_session";
@@ -24,6 +24,7 @@ interface SessionRow {
   department_is_purchasing: number | null;
   must_change_password: number;
   theme: string | null;
+  is_platform_admin: number;
   token_hash: string;
 }
 
@@ -65,7 +66,7 @@ export async function resolveUser(db: D1Database, token: string): Promise<AuthUs
   const row = await db
     .prepare(
       `SELECT u.id, u.name, u.email, u.company_id, u.role_id, u.unit_id, u.department_id,
-              u.must_change_password, u.theme,
+              u.must_change_password, u.theme, u.is_platform_admin,
               d.name AS department_name, d.is_purchasing AS department_is_purchasing,
               r.code AS role_code, r.name AS role_name, s.token_hash
          FROM sessions s
@@ -108,6 +109,7 @@ export async function resolveUser(db: D1Database, token: string): Promise<AuthUs
     permissions,
     locationScope,
     theme: row.theme,
+    isPlatformAdmin: row.is_platform_admin === 1,
   };
 }
 
@@ -189,11 +191,62 @@ export const loadSession = createMiddleware<AppEnv>(async (c, next) => {
 export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   const user = c.get("user");
   if (!user) throw unauthorized();
+  // D-84: conta de plataforma nao tem acesso a dados de empresa. A negacao e
+  // por padrao em todas as rotas de tenant -- so `/api/auth/*` (sessao) e
+  // `/api/platform/*` (requirePlatformAdmin) ficam fora deste middleware.
+  if (user.isPlatformAdmin) {
+    await recordPlatformDenial(c, user, "tenant_access_denied");
+    throw forbidden("Conta de plataforma não tem acesso a dados de empresa.");
+  }
   if (user.mustChangePassword && !isPasswordChangeAllowed(c.req.path)) {
     throw passwordChangeRequired();
   }
   await next();
 });
+
+/**
+ * Exige a conta de plataforma (super-admin, D-84) e a empresa pseudo-tenant
+ * dedicada a ela. Nao concede acesso a nenhum dado de empresa cliente.
+ */
+export const requirePlatformAdmin = createMiddleware<AppEnv>(async (c, next) => {
+  const user = c.get("user");
+  if (!user) throw unauthorized();
+  if (
+    !user.isPlatformAdmin ||
+    user.companyId !== PLATFORM_COMPANY_ID ||
+    user.roleCode !== "platform_admin"
+  ) {
+    await recordPlatformDenial(c, user, "platform_access_denied");
+    throw forbidden("Acesso restrito à administração da plataforma.");
+  }
+  if (user.mustChangePassword) {
+    throw passwordChangeRequired();
+  }
+  await next();
+});
+
+/**
+ * Negativas de fronteira da conta de plataforma vao para a auditoria da
+ * empresa de plataforma. Falha ao gravar nunca impede a resposta 403.
+ */
+async function recordPlatformDenial(c: Context<AppEnv>, user: AuthUser, action: string): Promise<void> {
+  try {
+    const info = clientInfo(c);
+    await recordAudit(c.env.DB, {
+      companyId: user.companyId,
+      actor: { id: user.id, name: user.name },
+      module: "platform",
+      action,
+      entityType: "route",
+      entityId: `${c.req.method} ${new URL(c.req.url).pathname}`,
+      result: "failure",
+      ip: info.ip,
+      userAgent: info.userAgent,
+    });
+  } catch {
+    // Auditoria nunca derruba a requisição; a negação acontece de qualquer forma.
+  }
+}
 
 function isPasswordChangeAllowed(path: string): boolean {
   return (

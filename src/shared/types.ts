@@ -339,6 +339,8 @@ export interface SessionUser {
   locationScope: Id[];
   /** Tema escolhido pelo usuário; `null` = seguir o tema padrão do sistema. */
   theme: string | null;
+  /** Super-admin da plataforma (D-84); sem acesso a dados de empresa. */
+  isPlatformAdmin: boolean;
 }
 
 /**

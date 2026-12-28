@@ -240,8 +240,8 @@ router.get("/low-stock", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
                   WHERE m.product_id = p.id AND m.from_location_id IS NOT NULL
                     AND m.occurred_at >= datetime('now','-30 days')) AS outbound_30d_milli
            FROM stock
-           JOIN products p ON p.id = stock.product_id
-           LEFT JOIN uoms u ON u.id = p.uom_id
+           JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
+           LEFT JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
           WHERE p.is_active = 1 AND p.min_qty_milli > 0 AND ${clause}
           GROUP BY p.id
          HAVING SUM(stock.qty_milli) <= p.min_qty_milli
@@ -257,9 +257,9 @@ router.get("/low-stock", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
                   WHERE m.product_id = p.id AND m.from_location_id = l.id
                     AND m.occurred_at >= datetime('now','-30 days')) AS outbound_30d_milli
            FROM stock
-           JOIN products p ON p.id = stock.product_id
-           JOIN locations l ON l.id = stock.location_id
-           LEFT JOIN uoms u ON u.id = p.uom_id
+           JOIN products p ON p.id = stock.product_id AND p.company_id = stock.company_id
+           JOIN locations l ON l.id = stock.location_id AND l.company_id = stock.company_id
+           LEFT JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
           WHERE p.is_active = 1 AND p.min_qty_milli > 0
             AND stock.qty_milli <= p.min_qty_milli
             AND ${clause}
@@ -367,7 +367,7 @@ router.get("/movements", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
             us.name AS user_name
        FROM movements m
        JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
-       LEFT JOIN uoms u2 ON u2.id = p.uom_id
+       LEFT JOIN uoms u2 ON u2.id = p.uom_id AND u2.company_id = p.company_id
        LEFT JOIN locations fl ON fl.id = m.from_location_id AND fl.company_id = m.company_id
        LEFT JOIN locations tl ON tl.id = m.to_location_id AND tl.company_id = m.company_id
        JOIN users us ON us.id = m.user_id AND us.company_id = m.company_id
@@ -740,7 +740,7 @@ router.get("/purchases", requirePermission(PERMISSIONS.REPORTS_VIEW), async (c) 
             COUNT(DISTINCT rc.id) AS receipts
        FROM purchase_receipts rc
        JOIN purchase_receipt_items ri ON ri.receipt_id = rc.id
-       LEFT JOIN movements m ON m.id = ri.movement_id
+       LEFT JOIN movements m ON m.id = ri.movement_id AND m.company_id = rc.company_id
       WHERE rc.company_id = ? AND rc.status = 'confirmed' AND rc.received_at >= ? AND rc.received_at <= ?`,
     [companyId, range.from, range.to],
   );
@@ -928,7 +928,7 @@ router.get("/inventory-variances", requirePermission(PERMISSIONS.REPORTS_VIEW), 
        JOIN inventories inv ON inv.id = ii.inventory_id
        JOIN products p ON p.id = ii.product_id AND p.company_id = inv.company_id
        LEFT JOIN locations l ON l.id = inv.location_id AND l.company_id = inv.company_id
-       LEFT JOIN uoms u ON u.id = p.uom_id
+       LEFT JOIN uoms u ON u.id = p.uom_id AND u.company_id = p.company_id
        ${where}
       ORDER BY ABS(ii.difference_milli) DESC, inv.closed_at DESC
       LIMIT 2000`,
@@ -1099,7 +1099,7 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
                 us.name AS user_name, m.ref_type, m.ref_id
            FROM movements m
            JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id
-           LEFT JOIN uoms u2 ON u2.id = p.uom_id
+           LEFT JOIN uoms u2 ON u2.id = p.uom_id AND u2.company_id = p.company_id
            LEFT JOIN locations fl ON fl.id = m.from_location_id AND fl.company_id = m.company_id
            LEFT JOIN locations tl ON tl.id = m.to_location_id AND tl.company_id = m.company_id
            JOIN users us ON us.id = m.user_id AND us.company_id = m.company_id
@@ -1146,7 +1146,7 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
            FROM consumption_records cr
            JOIN consumption_items ci ON ci.consumption_id = cr.id
            LEFT JOIN products p ON p.id = ci.product_id AND p.company_id = cr.company_id
-           LEFT JOIN uoms u2 ON u2.id = p.uom_id
+           LEFT JOIN uoms u2 ON u2.id = p.uom_id AND u2.company_id = p.company_id
            LEFT JOIN locations l ON l.id = cr.location_id AND l.company_id = cr.company_id
            JOIN users us ON us.id = cr.created_by AND us.company_id = cr.company_id
           WHERE ${clauses.join(" AND ")}
@@ -1241,8 +1241,8 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
                   ORDER BY rc.received_at DESC LIMIT 1) AS last_received_at
            FROM purchase_requests r
            JOIN purchase_request_items i ON i.request_id = r.id
-           LEFT JOIN products p ON p.id = i.product_id
-           LEFT JOIN uoms u2 ON u2.id = p.uom_id
+           LEFT JOIN products p ON p.id = i.product_id AND p.company_id = r.company_id
+           LEFT JOIN uoms u2 ON u2.id = p.uom_id AND u2.company_id = p.company_id
            LEFT JOIN locations l ON l.id = r.location_id AND l.company_id = r.company_id
            LEFT JOIN suppliers s ON s.id = i.supplier_id AND s.company_id = r.company_id
            JOIN users rq ON rq.id = r.requester_id AND rq.company_id = r.company_id
@@ -1317,7 +1317,7 @@ router.get("/export", requirePermission(PERMISSIONS.REPORTS_EXPORT), async (c) =
            JOIN inventories inv ON inv.id = ii.inventory_id
            JOIN products p ON p.id = ii.product_id AND p.company_id = inv.company_id
            LEFT JOIN locations l ON l.id = inv.location_id AND l.company_id = inv.company_id
-           LEFT JOIN uoms u2 ON u2.id = p.uom_id
+           LEFT JOIN uoms u2 ON u2.id = p.uom_id AND u2.company_id = p.company_id
           WHERE ${clauses.join(" AND ")}
           ORDER BY ABS(ii.difference_milli) DESC LIMIT 20000`,
         params,

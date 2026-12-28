@@ -233,7 +233,7 @@ export async function listDataProcessingOperations(
             dpo.is_active, dpo.created_by, dpo.created_at, dpo.updated_at,
             dpo.deleted_at, dpo.deleted_by
        FROM data_processing_operations dpo
-       JOIN legal_bases lb ON lb.id = dpo.legal_base_id
+       JOIN legal_bases lb ON lb.id = dpo.legal_base_id AND lb.company_id = dpo.company_id
       ${w.sql()}
       ORDER BY dpo.created_at DESC
       LIMIT ? OFFSET ?`,
@@ -293,7 +293,7 @@ export async function getDataProcessingOperation(
             dpo.is_active, dpo.created_by, dpo.created_at, dpo.updated_at,
             dpo.deleted_at, dpo.deleted_by
        FROM data_processing_operations dpo
-       JOIN legal_bases lb ON lb.id = dpo.legal_base_id
+       JOIN legal_bases lb ON lb.id = dpo.legal_base_id AND lb.company_id = dpo.company_id
       WHERE dpo.id = ? AND dpo.company_id = ?`,
     [id, companyId],
   );

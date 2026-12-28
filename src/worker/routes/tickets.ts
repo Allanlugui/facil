@@ -263,7 +263,7 @@ router.get("/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (c) => {
   const comments = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT tc.id, tc.body, tc.is_internal, tc.user_id, tc.created_at, u.name AS user_name
-       FROM ticket_comments tc JOIN users u ON u.id = tc.user_id
+       FROM ticket_comments tc JOIN users u ON u.id = tc.user_id AND u.company_id = (SELECT t.company_id FROM tickets t WHERE t.id = tc.ticket_id)
       WHERE tc.ticket_id = ? ORDER BY tc.created_at`,
     [id],
   );
@@ -998,8 +998,8 @@ async function fetchTicketExecution(db: D1Database, companyId: string, primaryId
               WHERE ci.work_order_id = w.id AND ci.is_done = 1) AS checklist_done_count
        FROM tree
        JOIN work_orders w ON w.id = tree.id
-       LEFT JOIN work_orders pw ON pw.id = w.parent_work_order_id
-       LEFT JOIN users asg ON asg.id = w.assignee_id
+       LEFT JOIN work_orders pw ON pw.id = w.parent_work_order_id AND pw.company_id = w.company_id
+       LEFT JOIN users asg ON asg.id = w.assignee_id AND asg.company_id = w.company_id
       ORDER BY tree.depth ASC, w.created_at ASC, w.id ASC`,
     treeParams,
   );
@@ -1029,7 +1029,7 @@ async function fetchTicketExecution(db: D1Database, companyId: string, primaryId
             e.from_status, e.to_status, e.body, e.created_at, u.name AS user_name
        FROM work_order_events e
        JOIN work_orders w ON w.id = e.work_order_id
-       JOIN users u ON u.id = e.user_id
+       JOIN users u ON u.id = e.user_id AND u.company_id = w.company_id
       WHERE e.work_order_id IN (SELECT id FROM tree)
       ORDER BY e.created_at ASC, e.id ASC`,
     treeParams,

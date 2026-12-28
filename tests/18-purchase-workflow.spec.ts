@@ -595,12 +595,14 @@ describe("compras: fluxo corporativo v2, adjudicacao e integracoes", () => {
   it("nao bloqueia a instalacao inicial por causa do usuario tecnico de intake", async () => {
     await resetDatabase();
     await env.DB.prepare(
+      // 0037: company_id e obrigatorio em users; o tecnico de intake pertence a
+      // empresa padrao, como no seed da aplicacao.
       `INSERT INTO users
-         (id, name, email, password_hash, password_salt, password_iterations, role_id,
+         (id, company_id, name, email, password_hash, password_salt, password_iterations, role_id,
           unit_id, employee_code, phone, job_title, notes, is_active, must_change_password,
           last_login_at, created_at, updated_at)
        VALUES
-         ('user_intake', 'Integracao externa', 'intake@local.invalid', NULL, NULL, NULL,
+         ('user_intake', 'cmp_corpservices', 'Integracao externa', 'intake@local.invalid', NULL, NULL, NULL,
           'role_requester', NULL, NULL, NULL, 'Canal externo',
           'Solicitante tecnico dos tickets recebidos por API. Nao utilize para login.',
           1, 0, NULL, '2026-10-20T00:00:00.000Z', '2026-10-20T00:00:00.000Z')`,

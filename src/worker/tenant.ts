@@ -16,6 +16,13 @@ import { insertStatement, updateStatement } from "./db";
  */
 export const DEFAULT_COMPANY_ID = "cmp_corpservices";
 
+/**
+ * Empresa pseudo-tenant que abriga a conta de plataforma (D-84, migration 0037).
+ * Nao e uma empresa cliente: existe apenas para dar `company_id` valido ao
+ * super-admin, que nunca acessa dados de tenant.
+ */
+export const PLATFORM_COMPANY_ID = "cmp_platform";
+
 /** Empresa da sessao autenticada. Ausencia de sessao e erro de programacao. */
 export function tenantId(c: Context<AppEnv>): string {
   const user = c.get("user");

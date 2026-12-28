@@ -262,11 +262,13 @@ const MOVEMENT_SELECT = `
          fu.name AS from_user_name, tu.name AS to_user_name,
          cb.name AS created_by_name
     FROM asset_movements m
-    LEFT JOIN locations fl ON fl.id = m.from_location_id
-    LEFT JOIN locations tl ON tl.id = m.to_location_id
-    LEFT JOIN users fu ON fu.id = m.from_user_id
-    LEFT JOIN users tu ON tu.id = m.to_user_id
-    LEFT JOIN users cb ON cb.id = m.created_by`;
+    -- F3: join auxiliar com company_id correlacionada ao ativo dono do historico.
+    JOIN assets ax ON ax.id = m.asset_id
+    LEFT JOIN locations fl ON fl.id = m.from_location_id AND fl.company_id = ax.company_id
+    LEFT JOIN locations tl ON tl.id = m.to_location_id AND tl.company_id = ax.company_id
+    LEFT JOIN users fu ON fu.id = m.from_user_id AND fu.company_id = ax.company_id
+    LEFT JOIN users tu ON tu.id = m.to_user_id AND tu.company_id = ax.company_id
+    LEFT JOIN users cb ON cb.id = m.created_by AND cb.company_id = ax.company_id`;
 
 function mapAsset(row: AssetJoinedRow) {
   return {

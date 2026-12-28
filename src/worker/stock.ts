@@ -237,7 +237,8 @@ export async function recordMovements(
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
 
-    if (/UNIQUE constraint failed: movements\.request_key/.test(message)) {
+    // 0037: a unicidade de request_key passou a ser composta (company_id, request_key).
+    if (/UNIQUE constraint failed: movements\.(company_id, movements\.)?request_key/.test(message)) {
       const replay = await replayMovements(db, companyId, results.map((r) => r.requestKey));
       if (replay) return replay;
       throw conflict("Movimentação duplicada detectada.", { requestKeys: results.map((r) => r.requestKey) });

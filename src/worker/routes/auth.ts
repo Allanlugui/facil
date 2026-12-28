@@ -81,6 +81,7 @@ function toSessionUser(user: AuthUser): SessionUser {
     permissions: [...user.permissions].sort(),
     locationScope: user.locationScope,
     theme: user.theme,
+    isPlatformAdmin: user.isPlatformAdmin,
   };
 }
 
@@ -230,7 +231,7 @@ async function loadUserForResponse(db: D1Database, userId: string): Promise<Sess
   const row = await db
     .prepare(
       `SELECT u.id, u.name, u.email, u.role_id, u.unit_id, u.department_id,
-              u.must_change_password, u.theme,
+              u.must_change_password, u.theme, u.is_platform_admin,
               d.name AS department_name, d.is_purchasing AS department_is_purchasing,
               r.code AS role_code, r.name AS role_name
          FROM users u
@@ -250,6 +251,7 @@ async function loadUserForResponse(db: D1Database, userId: string): Promise<Sess
       department_is_purchasing: number | null;
       must_change_password: number;
       theme: string | null;
+      is_platform_admin: number;
       role_code: string;
       role_name: string;
     }>();
@@ -281,6 +283,7 @@ async function loadUserForResponse(db: D1Database, userId: string): Promise<Sess
     permissions: permissions.results.map((p) => p.permission_code).sort(),
     locationScope: await resolveLocationScope(db, row.id),
     theme: row.theme,
+    isPlatformAdmin: row.is_platform_admin === 1,
   };
 }
 

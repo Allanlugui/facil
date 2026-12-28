@@ -237,7 +237,7 @@ router.get("/summary", requirePermission(PERMISSIONS.DASHBOARD_VIEW), async (c) 
                     (SELECT COUNT(*) FROM work_order_checklist_items ci
                       WHERE ci.work_order_id = w.id AND ci.is_done = 0) AS checklist_pending,
                     (SELECT COUNT(*) FROM work_order_checklist_items ci
-                       JOIN users cu ON cu.id = ci.created_by
+                       JOIN users cu ON cu.id = ci.created_by AND cu.company_id = w.company_id
                        JOIN roles cr ON cr.id = cu.role_id AND cr.company_id = w.company_id
                       WHERE ci.work_order_id = w.id AND ci.is_done = 0
                         AND cr.code = 'facilities_manager') AS checklist_manager_pending

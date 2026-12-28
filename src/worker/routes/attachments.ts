@@ -98,7 +98,7 @@ router.get("/", requireAuth, async (c) => {
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT a.id, a.filename, a.display_name, a.mime_type, a.size_bytes, a.storage, a.uploaded_by, a.created_at, u.name AS uploaded_by_name
-       FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
+       FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by AND u.company_id = a.company_id
       WHERE a.company_id = ? AND a.entity_type = ? AND a.entity_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at DESC`,
     [user.companyId, entityType, entityId],
@@ -445,7 +445,7 @@ export async function assertEntityAccess(
         await oneRow<{ location_id: string | null }>(
           db,
           `SELECT r.location_id FROM purchase_receipts rc
-             LEFT JOIN purchase_requests r ON r.id = rc.request_id
+             LEFT JOIN purchase_requests r ON r.id = rc.request_id AND r.company_id = rc.company_id
             WHERE rc.id = ? AND rc.company_id = ?`,
           [entityId, companyId],
         ),

@@ -499,7 +499,7 @@ async function attachmentRows(db: D1Database, companyId: string, entityType: str
     db,
     `SELECT COALESCE(a.display_name, a.filename) AS filename, a.mime_type, a.size_bytes, a.created_at,
             COALESCE(u.name, a.author_name, '-') AS uploaded_by_name
-       FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by
+       FROM attachments a LEFT JOIN users u ON u.id = a.uploaded_by AND u.company_id = a.company_id
       WHERE a.entity_type = ? AND a.entity_id = ? AND a.company_id = ? AND a.deleted_at IS NULL
       ORDER BY a.created_at ASC, a.id ASC`,
     [entityType, entityId, companyId],
@@ -567,13 +567,13 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
             rq.name AS requester_name, asg.name AS assignee_name, rb.name AS resolved_by_name,
             wo.code AS work_order_code, wo.title AS work_order_title, wo.status AS work_order_status
        FROM tickets t
-       LEFT JOIN ticket_categories c ON c.id = t.category_id
-       LEFT JOIN locations l ON l.id = t.location_id
-       LEFT JOIN units un ON un.id = l.unit_id
-       JOIN users rq ON rq.id = t.requester_id
-       LEFT JOIN users asg ON asg.id = t.assignee_id
-       LEFT JOIN users rb ON rb.id = t.resolved_by
-       LEFT JOIN work_orders wo ON wo.ticket_id = t.id
+       LEFT JOIN ticket_categories c ON c.id = t.category_id AND c.company_id = t.company_id
+       LEFT JOIN locations l ON l.id = t.location_id AND l.company_id = t.company_id
+       LEFT JOIN units un ON un.id = l.unit_id AND un.company_id = l.company_id
+       JOIN users rq ON rq.id = t.requester_id AND rq.company_id = t.company_id
+       LEFT JOIN users asg ON asg.id = t.assignee_id AND asg.company_id = t.company_id
+       LEFT JOIN users rb ON rb.id = t.resolved_by AND rb.company_id = t.company_id
+       LEFT JOIN work_orders wo ON wo.ticket_id = t.id AND wo.company_id = t.company_id
       WHERE t.id = ? AND t.company_id = ?`,
     [id, companyId],
   );
@@ -596,7 +596,7 @@ router.post("/tickets/:id", requirePermission(PERMISSIONS.TICKETS_VIEW), async (
   const comments = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT tc.body, tc.is_internal, tc.created_at, u.name AS user_name
-       FROM ticket_comments tc JOIN users u ON u.id = tc.user_id
+       FROM ticket_comments tc JOIN users u ON u.id = tc.user_id AND u.company_id = (SELECT t.company_id FROM tickets t WHERE t.id = tc.ticket_id)
       WHERE tc.ticket_id = ? ORDER BY tc.created_at ASC, tc.id ASC`,
     [id],
   );
@@ -720,14 +720,14 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
             rq.name AS ticket_requester_name,
             pw.code AS parent_code, pw.title AS parent_title, pw.status AS parent_status
        FROM work_orders w
-       LEFT JOIN ticket_categories c ON c.id = w.category_id
-       LEFT JOIN locations l ON l.id = w.location_id
-       LEFT JOIN units un ON un.id = l.unit_id
-       LEFT JOIN users asg ON asg.id = w.assignee_id
-       JOIN users cb ON cb.id = w.created_by
-       LEFT JOIN tickets t ON t.id = w.ticket_id
-       LEFT JOIN users rq ON rq.id = t.requester_id
-       LEFT JOIN work_orders pw ON pw.id = w.parent_work_order_id
+       LEFT JOIN ticket_categories c ON c.id = w.category_id AND c.company_id = w.company_id
+       LEFT JOIN locations l ON l.id = w.location_id AND l.company_id = w.company_id
+       LEFT JOIN units un ON un.id = l.unit_id AND un.company_id = l.company_id
+       LEFT JOIN users asg ON asg.id = w.assignee_id AND asg.company_id = w.company_id
+       JOIN users cb ON cb.id = w.created_by AND cb.company_id = w.company_id
+       LEFT JOIN tickets t ON t.id = w.ticket_id AND t.company_id = w.company_id
+       LEFT JOIN users rq ON rq.id = t.requester_id AND rq.company_id = t.company_id
+       LEFT JOIN work_orders pw ON pw.id = w.parent_work_order_id AND pw.company_id = w.company_id
       WHERE w.id = ? AND w.company_id = ?`,
     [id, companyId],
   );
@@ -747,7 +747,7 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
     c.env.DB,
     `SELECT ci.id, ci.label, ci.notes, ci.is_done, ci.done_at, du.name AS done_by_name
        FROM work_order_checklist_items ci
-       LEFT JOIN users du ON du.id = ci.done_by
+       LEFT JOIN users du ON du.id = ci.done_by AND du.company_id = (SELECT w.company_id FROM work_orders w WHERE w.id = ci.work_order_id)
       WHERE ci.work_order_id = ? ORDER BY ci.sort_order ASC, ci.created_at ASC, ci.id ASC`,
     [id],
   );
@@ -755,7 +755,7 @@ router.post("/workorders/:id", requirePermission(PERMISSIONS.WORKORDERS_VIEW), a
     c.env.DB,
     `SELECT a.entity_id AS item_id, a.filename
        FROM attachments a
-       JOIN work_order_checklist_items ci ON ci.id = a.entity_id
+       JOIN work_order_checklist_items ci ON ci.id = a.entity_id AND a.company_id = (SELECT w.company_id FROM work_orders w WHERE w.id = ci.work_order_id)
       WHERE a.entity_type = 'work_order_checklist_item' AND ci.work_order_id = ?
       ORDER BY ci.sort_order ASC, a.created_at ASC, a.id ASC`,
     [id],

@@ -143,10 +143,11 @@ describe("estoque: movimentações, saldo e integridade", () => {
 
     let insertBlocked = false;
     try {
+      // 0037: company_id e obrigatorio em stock; a empresa e a padrao do teste.
       await env.DB.prepare(
-        `INSERT INTO stock (product_id, location_id, qty_milli, updated_at) VALUES (?,?,?,?)`,
+        `INSERT INTO stock (company_id, product_id, location_id, qty_milli, updated_at) VALUES (?,?,?,?,?)`,
       )
-        .bind(aguaId, structure.warehouseId, -500, new Date().toISOString())
+        .bind("cmp_corpservices", aguaId, structure.warehouseId, -500, new Date().toISOString())
         .run();
     } catch (error) {
       insertBlocked = /INSUFFICIENT_STOCK|no negative/i.test(String(error));

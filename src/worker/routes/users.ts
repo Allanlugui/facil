@@ -519,7 +519,7 @@ router.get("/users", requirePermission(PERMISSIONS.USERS_VIEW), async (c) => {
     ? await allRows<{ user_id: string; location_id: string; path: string }>(
         c.env.DB,
         `SELECT s.user_id, s.location_id, l.path
-           FROM user_location_scopes s JOIN locations l ON l.id = s.location_id
+           FROM user_location_scopes s JOIN locations l ON l.id = s.location_id AND l.company_id = (SELECT u.company_id FROM users u WHERE u.id = s.user_id)
           WHERE s.user_id IN (${ids.map(() => "?").join(",")})`,
         ids,
       )
@@ -569,7 +569,7 @@ router.get("/users/:id", requirePermission(PERMISSIONS.USERS_VIEW), async (c) =>
   const scope = await allRows<{ location_id: string; path: string }>(
     c.env.DB,
     `SELECT s.location_id, l.path FROM user_location_scopes s
-       JOIN locations l ON l.id = s.location_id WHERE s.user_id = ?`,
+       JOIN locations l ON l.id = s.location_id AND l.company_id = (SELECT u.company_id FROM users u WHERE u.id = s.user_id) WHERE s.user_id = ?`,
     [String(row.id)],
   );
   const managed = await allRows<{ department_id: string }>(

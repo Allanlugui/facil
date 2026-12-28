@@ -26,7 +26,7 @@ export function outboxStatement(
         (id, company_id, event_type, aggregate_type, aggregate_id, idempotency_key, payload_json,
          status, attempts, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?)
-       ON CONFLICT(idempotency_key) DO NOTHING`,
+       ON CONFLICT(company_id, idempotency_key) DO NOTHING`,
     )
     .bind(
       uuid(),

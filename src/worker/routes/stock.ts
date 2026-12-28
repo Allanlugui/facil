@@ -153,7 +153,7 @@ router.get("/", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) => {
 
   const total = await countRows(
     c.env.DB,
-    `SELECT COUNT(*) FROM stock s JOIN products p ON p.id = s.product_id JOIN locations l ON l.id = s.location_id ${where}`,
+    `SELECT COUNT(*) FROM stock s JOIN products p ON p.id = s.product_id AND p.company_id = s.company_id JOIN locations l ON l.id = s.location_id AND l.company_id = s.company_id ${where}`,
     params,
   );
 
@@ -300,7 +300,7 @@ router.get("/movements", requirePermission(PERMISSIONS.STOCK_VIEW), async (c) =>
   const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
   const total = await countRows(
     c.env.DB,
-    `SELECT COUNT(*) FROM movements m JOIN products p ON p.id = m.product_id ${where}`,
+    `SELECT COUNT(*) FROM movements m JOIN products p ON p.id = m.product_id AND p.company_id = m.company_id ${where}`,
     params,
   );
   const rows = await allRows<Record<string, unknown>>(

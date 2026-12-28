@@ -38,6 +38,7 @@ import integrationRoutes from "./routes/integrations";
 import controlRoutes from "./routes/control";
 import documentRoutes from "./routes/documents";
 import documentLibraryRoutes from "./routes/document-library";
+import platformRoutes from "./routes/platform";
 import { runOutboxConsumer } from "./outbox-consumer";
 
 const app = new Hono<AppEnv>();
@@ -185,6 +186,8 @@ app.route("/api/integrations", integrationRoutes);
 app.route("/api/control", controlRoutes);
 app.route("/api/documents", documentRoutes);
 app.route("/api/document-library", documentLibraryRoutes);
+// Administracao da plataforma (D-84): so a conta de plataforma acessa.
+app.route("/api/platform", platformRoutes);
 
 app.notFound((c) => {
   if (c.req.path.startsWith("/api/")) {

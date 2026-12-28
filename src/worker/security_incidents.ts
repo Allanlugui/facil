@@ -99,7 +99,7 @@ const SELECT_INCIDENT = `
          si.resolved_at, si.resolution_summary,
          si.created_by, si.created_at, si.updated_at
     FROM security_incidents si
-    LEFT JOIN users u ON u.id = si.responsible_user_id
+    LEFT JOIN users u ON u.id = si.responsible_user_id AND u.company_id = si.company_id
 `;
 
 /* -------------------------------------------------------------------------- */

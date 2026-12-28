@@ -25,6 +25,11 @@ export interface AuthUser {
   locationScope: string[];
   /** Tema escolhido pelo usuário; `null` = seguir o tema padrão do sistema. */
   theme: string | null;
+  /**
+   * Super-admin da plataforma (D-84): gerencia empresas em `/api/platform`,
+   * nunca acessa dados de empresa. Vem de `users.is_platform_admin`.
+   */
+  isPlatformAdmin: boolean;
 }
 
 export type AppEnv = {

@@ -326,3 +326,11 @@ A quadragésima sétima entrega foi publicada na versão **0.24.0**, em 27/12/20
 - Tenant derivado só da sessão no servidor (`AuthUser.companyId`): todas as rotas e helpers escopados por `company_id`; registro de outra empresa → 404; fluxos públicos resolvem a empresa pela linha/token ou caem na empresa padrão; anexos R2 novos com prefixo `t/{company_id}/...`; settings, `/api/auth/me`, dashboard, relatórios, contadores, auditoria e outboxes por empresa (`outbox-consumer` global como exceção documentada).
 - Nova suíte `30-tenant-isolation.spec.ts` (8 cenários cross-tenant) + ajustes em `14` e `29`; 32 arquivos / 237 testes verdes. UNIQUEs globais existentes permanecem até a F3 (`company_id` ainda nullable; colisão de código/SKU entre empresas pode retornar 500).
 - Isolamento estrutural entre empresas: subiu o **minor**.
+
+A quadragésima oitava entrega foi publicada na versão **0.25.0**, em 28/12/2026:
+**Endurecimento multi-tenant — Fase F3 (minor)**.
+- Migration `0037`: `company_id` NOT NULL nas 43 tabelas de tenant, UNIQUEs compostos por empresa (globais justificados: `companies.slug`, `permissions.code`, `users.email`, `support_requests.token_hash`), `_bk_*` removidas, índices e triggers recriados por empresa; nenhum dado de negócio apagado.
+- Super-admin de plataforma (D-84): `users.is_platform_admin`, `cmp_platform` e `role_platform_admin`; conta criada fora de banda por `scripts/create-platform-admin.mjs`; bloqueio auditado em rotas de tenant e `/api/platform/companies` (listar e provisionar empresa de forma transacional e idempotente).
+- Auditoria de joins auxiliares correlacionados ao `company_id` do pai em ativos, documentos, chamados, OS, LGPD, relatórios, compras, consumo, inventário, estoque e biblioteca de documentos; joins sem risco justificados.
+- Nova suíte `31-platform-provisioning.spec.ts` + ajustes em `02`, `18`, `29`, `30` (mesmo código de chamado/OS/SKU em duas empresas sem colisão); 33 arquivos / 243 testes verdes.
+- Multi-tenant estruturalmente completo e com provisão operacional: subiu o **minor**.

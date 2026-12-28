@@ -3,6 +3,17 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.25.0] - 2026-12-28
+
+**Endurecimento multi-tenant — Fase F3 (NOT NULL, UNIQUEs por empresa, provisão e super-admin de plataforma)**
+
+- Migration `0037`: `company_id` NOT NULL em todas as 43 tabelas de tenant (42 da F1 + `settings`; insert legado em `settings` sem `company_id` cai na empresa padrão), UNIQUEs reconstruídos por empresa (códigos de chamado/OS, SKU, siglas, nomes etc.), globais justificados preservados (`companies.slug`, `permissions.code`, `users.email`, `support_requests.token_hash`), trilha de auditoria intacta, `_bk_*` removidas, índices `idx_<tabela>_company_id` recriados e triggers de estoque lidos por empresa. Nenhum dado de negócio removido.
+- **Super-admin de plataforma (D-84)**: `users.is_platform_admin`, empresa `cmp_platform` (slug `platform` reservado) e perfil `role_platform_admin`. Criado fora de banda por `scripts/create-platform-admin.mjs` (nenhuma credencial fixa na migration). `requireAuth` bloqueia a conta de plataforma em toda rota de tenant (403 auditado, `tenant_access_denied`); `requirePlatformAdmin` exige a conta e o perfil, cobre `/api/platform/*` e audita negativas (`platform_access_denied`).
+- **Provisão transacional e idempotente** (`POST /api/platform/companies`): cria a empresa pelo slug (idempotente; segunda chamada devolve a existente sem nova senha), clona `settings` sem segredos nem identidade do titular, clona perfis/permissões com IDs novos, dados de referência (categorias, UOMs, tipos de local, bases legais, formas de pagamento), estrutura inicial (unidade MATRIZ + almoxarifado `ALM-01`) e o primeiro admin com senha temporária e troca obrigatória; tudo em um único `db.batch`, auditado com o `company_id` da nova empresa.
+- **Auditoria de joins auxiliares**: joins de usuário/local/categoria/produto/UOM/fornecedor correlacionados ao `company_id` do registro pai em ativos, documentos, chamados, OS, LGPD, relatórios, compras, consumo, inventário, estoque e biblioteca de documentos; joins sem risco (sessões, perfis, permissões, árvores já escopadas) documentados como justificados.
+- **Testes**: nova suíte `31-platform-provisioning.spec.ts` (bloqueio de plataforma em rotas de tenant + auditoria, negativa de usuário comum em `/api/platform`, provisão completa com idempotência e isolamento, rejeições de slug/fuso/e-mail, `NOT NULL` e ausência de `_bk_*`) e ajustes em `02`, `18`, `29`, `30` (sem `setCounter`; mesmo código de chamado/OS/SKU em duas empresas sem colisão). Suíte completa: 33 arquivos / 243 testes verdes.
+- Limpeza/dados (F4+) e faturamento (F8) seguem fora desta release; wipe só depois dos gates F7.
+
 ## [0.24.0] — 2026-12-27
 
 **Isolamento multi-tenant — Fase F2 (rotas e dados por empresa)**

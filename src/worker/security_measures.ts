@@ -93,7 +93,7 @@ const SELECT_MEASURE = `
          sm.is_active, sm.deactivated_at, sm.deactivated_by, sm.deactivation_reason,
          sm.created_by, sm.created_at, sm.updated_at
     FROM security_measures sm
-    LEFT JOIN users u ON u.id = sm.responsible_user_id
+    LEFT JOIN users u ON u.id = sm.responsible_user_id AND u.company_id = sm.company_id
 `;
 
 /* -------------------------------------------------------------------------- */

@@ -122,7 +122,12 @@ describe("29: fundação SaaS multi-tenant (migration 0035)", () => {
       legal_name: string;
       trade_name: string;
       status: string;
-    }>("SELECT id, slug, legal_name, trade_name, status FROM companies");
+    }>(
+      // 0037 somou a empresa pseudo-tenant `cmp_platform` (D-84): 1 empresa
+      // cliente + 1 empresa da plataforma. A tenant e o alvo deste caso.
+      "SELECT id, slug, legal_name, trade_name, status FROM companies WHERE id = ?",
+      [DEFAULT_COMPANY_ID],
+    );
     expect(companies).toHaveLength(1);
     expect(companies[0]).toMatchObject({
       id: DEFAULT_COMPANY_ID,
@@ -131,6 +136,10 @@ describe("29: fundação SaaS multi-tenant (migration 0035)", () => {
       trade_name: "Minha Empresa",
       status: "active",
     });
+    const platform = await queryOne<{ id: string; slug: string; status: string }>(
+      "SELECT id, slug, status FROM companies WHERE id = 'cmp_platform'",
+    );
+    expect(platform).toEqual({ id: "cmp_platform", slug: "platform", status: "active" });
 
     for (const table of COMPANY_TABLES) {
       const columns = await tableColumns(table);
@@ -138,8 +147,11 @@ describe("29: fundação SaaS multi-tenant (migration 0035)", () => {
         columns.some((column) => column.name === "company_id"),
         `${table} deve ter company_id`,
       ).toBe(true);
+      // 0037 cria a empresa pseudo-tenant `cmp_platform` com perfil e settings
+      // proprios (D-84). Ela nao e empresa cliente; fora dela, so a padrao.
       const outside = await countRows(
-        `SELECT COUNT(*) AS total FROM "${table}" WHERE company_id IS NULL OR company_id <> ?`,
+        `SELECT COUNT(*) AS total FROM "${table}"
+          WHERE company_id IS NULL OR (company_id <> ? AND company_id <> 'cmp_platform')`,
         [DEFAULT_COMPANY_ID],
       );
       expect(outside, `${table} tem linha fora da empresa padrão`).toBe(0);
