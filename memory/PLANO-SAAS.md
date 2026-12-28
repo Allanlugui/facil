@@ -127,8 +127,8 @@ advogado antes do lançamento comercial. Isto é planejamento, não parecer jur�
 
 - **F1 Schema:** `companies` + `company_id` nullable → backfill empresa padrão → índices.
 - **F2 Isolamento servidor:** middleware de escopo em todas as rotas + suíte cross-tenant por módulo.
-- **F3 Auth/provisão:** usuários/sessões por tenant, criar empresa (seed transacional), super-admin separado.
-- **F4 Branding:** Configurações › Geral › Identidade Visual (upload R2 prefixado) + login/web por slug.
+- **F3 Auth/provisão:** usuários/sessões por tenant, criar empresa (seed transacional), super-admin separado. _(EXECUTADA na 0.25.0: migration 0037, provisão em `/api/platform`, super-admin D-84.)_
+- **F4 Branding (próxima):** Configurações › Geral › Identidade Visual (upload R2 prefixado) + login/web por slug.
 - **F5 Mobile:** AppMeta com branding, escopo de cache/fila por tenant, login multi-empresa se aplicável.
 - **F6 LGPD tenant-aware:** escopar módulos 0024–0030, DPA/modelos, RIPD, retenção/export por tenant.
 - **F7 Limpeza definitiva + corte:** wipe conforme L2/L3, smoke com 2 empresas de teste isoladas, deploy final.

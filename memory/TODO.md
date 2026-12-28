@@ -1,8 +1,8 @@
 # Tarefas Pendentes: Facil
 
-Atualizado em 27/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
+Atualizado em 28/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
-## SAAS MULTI-TENANT (26/12/2026) — F2 EXECUTADA (0.24.0), próxima F3; wipe segue pendente de confirmação (só após gates)
+## SAAS MULTI-TENANT (26/12/2026) — F3 EXECUTADA (0.25.0), próxima F4; wipe segue pendente de confirmação (só após F7/gates)
 
 Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
 
@@ -27,7 +27,13 @@ Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`)
       padrão; suíte `30-tenant-isolation.spec.ts` (8 cenários cross-tenant), 32 arquivos / 237
       testes verdes. UNIQUEs globais seguem para a F3 (colisão de código/SKU cross pode dar 500).
       Evidências em `STATUS.md` e D-83._
-- [ ] **F3 Auth/provisão:** usuários/sessões por tenant, criar empresa com seed, super-admin separado.
+- [x] **F3 Auth/provisão:** usuários/sessões por tenant, criar empresa com seed, super-admin separado.
+      _F3 executada (migration `0037`, 0.25.0): `company_id` NOT NULL em 43 tabelas + UNIQUEs por empresa;
+      super-admin `is_platform_admin`/`cmp_platform`/`role_platform_admin` (fora de banda por
+      `scripts/create-platform-admin.mjs`, 403 auditado em rotas de tenant); provisão transacional e
+      idempotente em `POST /api/platform/companies`; joins auxiliares auditados; suíte
+      `31-platform-provisioning.spec.ts` + ajustes `02/18/29/30`, 33 arquivos / 243 testes verdes.
+      Evidências em `STATUS.md` e D-84._
 - [ ] **F4 Branding:** Configurações › Geral › Identidade Visual (upload R2 `t/{company_id}/...`)
       + login web personalizado por slug.
 - [ ] **F5 Mobile:** `AppMeta` com branding + cache/fila escopados por empresa+usuário.

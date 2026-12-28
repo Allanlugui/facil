@@ -1515,3 +1515,47 @@
   `bc2200d5…`; `verify` OK; deploy Worker `9a1b8b16-bfd5-4cff-a171-933d362281ec`; `/build-info.json`
   0.24.0; `/api/health` ok; smoke anônimo `/api/tickets` 401; tag `v0.24.0`. Próxima: **F3**
   (auth/provisão por tenant).
+
+## D-84 — SaaS/F3: endurecimento multi-tenant, provisão e super-admin de plataforma (0.25.0, 28/12/2026)
+
+- **Migration `0037_tenant_hardening.sql`** (481 comandos no remoto, idêntica local): `company_id`
+  NOT NULL nas 43 tabelas de tenant (42 da F1 + `settings`, cujo DEFAULT `cmp_corpservices`
+  mantém INSERTs legados); UNIQUEs reconstruídos por empresa (código de chamado/OS, SKU, siglas,
+  nomes, e-mails de suporte etc.); globais justificados preservados (`companies.slug`,
+  `permissions.code`, `users.email`, `support_requests.token_hash`); `_bk_*` removidas; índices
+  `idx_<tabela>_company_id` recriados; triggers de estoque recriados lendo a empresa da linha.
+  Nenhum dado de negócio apagado ou mesclado.
+- **Super-admin de plataforma:** `users.is_platform_admin` (0/1), empresa `cmp_platform`
+  (slug `platform` reservado) e perfil `role_platform_admin`; conta criada fora de banda por
+  `scripts/create-platform-admin.mjs` (sem credencial fixa em migration). `requireAuth` nega a
+  conta de plataforma em toda rota de tenant (403 auditado como `tenant_access_denied`);
+  `requirePlatformAdmin` exige `is_platform_admin=1` + `cmp_platform` + `platform_admin`, cobre
+  `/api/platform/*` e audita negativas (`platform_access_denied`). A conta de plataforma não lê
+  nem escreve dados de empresa cliente.
+- **Provisão (`src/worker/provisioning.ts`, `POST /api/platform/companies`):** um `db.batch`
+  transacional cria empresa pelo slug (idempotente: repetição devolve a existente com
+  `created:false`, sem nova senha), clona `settings` sem segredos/identidade do titular, clona
+  perfis/permissões com IDs novos, clona dados de referência (categorias, UOMs, tipos de local,
+  bases legais, formas de pagamento), cria unidade `MATRIZ` + almoxarifado `ALM-01` e o primeiro
+  admin com senha temporária e `must_change_password=1`; audita `company.provision` com o
+  `company_id` da nova empresa.
+- **Auditoria de joins auxiliares:** joins de usuário/local/categoria/produto/UOM/fornecedor
+  correlacionados ao `company_id` do registro pai em ativos, documentos, chamados, OS, LGPD,
+  relatórios, compras, consumo, inventário, estoque e biblioteca de documentos; joins sem risco
+  (sessões, perfis, permissões, árvores já escopadas, itens filtrados pelo pai no WHERE)
+  documentados como justificados.
+- **Testes:** nova suíte `31-platform-provisioning.spec.ts` (5 cenários: bloqueio de plataforma em
+  rotas de tenant + auditoria; negativa de usuário comum em `/api/platform`; provisão completa,
+  idempotente e isolada com troca obrigatória de senha; rejeição de slug reservado/timezone/e-mail
+  duplicado; `NOT NULL` e ausência de `_bk_*`) + ajustes em `02`, `18`, `29`, `30` (removido
+  `setCounter`; mesmo código de chamado/OS/SKU em duas empresas sem colisão). Suíte completa
+  33 arquivos / **243/243** verdes; lint/typecheck/check:api/build verdes.
+- **Publicação:** backup pré-0037 em `D:\backups\facil-saas-20261228-pre-0037\` (remoto 57.659.977
+  bytes SHA-256 `D8F790DB…468D`, local sqlite, bundle git; restore não testado); migration remota
+  pré=pós (companies 1→2, roles 14→15, settings 22→25, users 13, tickets 6, OS 7, products 10,
+  audit_log 711, `_bk_*` 0); sign 249 arquivos tree `ff9e7e3e…`; deploy Worker
+  `51e35749-b649-4528-81a9-a91d3289bed2`; `/build-info.json` 0.25.0; `/api/health` ok; anônimo
+  `/api/tickets` 401 e `/api/platform/companies` 401; commit `67454a0`, tag `v0.25.0` enviada.
+- **Próxima:** **F4** (branding por empresa + login por slug). Wipe/L2–L3 só depois da F7 e com
+  gates cumpridos (restore testado + confirmação do titular). F5 mobile (D:\f) intocado; F8
+  billing fora; `users.email` segue único global.
