@@ -1,26 +1,39 @@
+import { defaultBranding, type BrandingInfo } from "@shared/branding";
 import { useSession } from "./session";
 import { resolveTheme } from "./theme";
 
 /**
  * Identidade visual (marca do cliente) aplicada no sistema.
  *
- * Os arquivos processados ficam em `src/client/public/branding/` e entram no
- * build junto com o aplicativo. A marca padrão (círculo preto com "Corp" em
- * branco e o ponto laranja) serve nas superfícies claras; o tema Noturno usa a
- * variante invertida (círculo branco, "Corp" preto), que é o que o manual de
- * marca prevê para fundo escuro. Nada aqui depende de CDN: tudo é servido pelo
- * próprio Worker.
+ * Os arquivos processados padrão ficam em `src/client/public/branding/` e
+ * entram no build junto com o aplicativo. Cada empresa pode sobrescrever os
+ * slots (logo claro/escuro, favicon, fundo do login e capa da home) em
+ * Configurações › Identidade Visual; sem sobrescrita, a interface usa
+ * exatamente os arquivos padrão (Fase F4). Nada aqui depende de CDN: tudo é
+ * servido pelo próprio Worker.
  */
+
+/** Marca resolvida da sessão, com fallback seguro para os padrões estáticos. */
+export function useBranding(): BrandingInfo {
+  const { app } = useSession();
+  return app.branding ?? defaultBranding();
+}
+
 export function Logo({
   dark = false,
   className = "h-9 w-auto",
+  src,
 }: {
   dark?: boolean;
   className?: string;
+  /** Sobrescreve a marca da sessão (ex.: login por slug antes de autenticar). */
+  src?: string;
 }) {
+  const branding = useBranding();
+  const resolved = src ?? (dark ? branding.logoDark : branding.logoLight);
   return (
     <img
-      src={dark ? "/branding/logo-dark.webp" : "/branding/logo.webp"}
+      src={resolved}
       alt="Logotipo da empresa"
       className={className}
       draggable={false}

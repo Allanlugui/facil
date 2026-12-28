@@ -7,7 +7,7 @@ e adjudicação, relatórios, usuários/permissões e auditoria.
 **Autor:** Allan Luiz Silveira Lima (Allanlugui)  
 **Licença:** proprietária, todos os direitos reservados (ver `LICENSE`).  
 **Assinatura:** cada release é assinada com Ed25519 (ver `docs/ASSINATURA.md`).  
-**Versão atual:** `0.25.0` (F3 endurecimento multi-tenant: `company_id` NOT NULL, UNIQUEs por empresa, provisão transacional de novas empresas, super-admin de plataforma sem acesso a dados de tenant e auditoria de joins auxiliares; a 0.24.0 F2 isolamento multi-tenant: rotas e consultas escopadas por `company_id` da sessão, anexos R2 com prefixo por empresa, contadores/settings/triggers por empresa e suíte `30-tenant-isolation`; a 0.23.0 fundação SaaS F1: empresa padrão CorpServices + `company_id` nullable/backfill + `settings` por empresa; a 0.22.0 anexos idempotentes via request_key p/ o app offline-first; a 0.21.0 token mobile Bearer + rota pública do APK; a 0.20.3 botão Voltar em linha própria; a 0.20.2 Central só em Configurações; a 0.20.1 Estoque como módulo único com 4 abas; a 0.20.0 Central: renomear, arquivar, excluir/restaurar e ZIP em lote; a 0.19.0 Central em consulta somente-leitura; a 0.18.0 duplicação inteligente de chamados e OS; a 0.17.1 PDFs operacionais refinados; a 0.17.0 PDF profissional salvo como anexo + identidade institucional; a 0.16.1 cabeçalhos limpos com menu ⋮; a 0.16.0 chamado acompanha a OS e encerra sozinho; a 0.15.6 câmera da execução liberada; a 0.15.5 logo em toda a largura; a 0.15.4 símbolo do menu recolhido; a 0.15.3 skeleton em tudo; a 0.15.0 PWA instalável + offline básico; a 0.14.0 menu no kit; a 0.13.2 config sem abas + `/` no-store; a 0.13.1 shell fora do cache; a 0.13.0 kit corporate; a 0.12.2 remove aba duplicada; a 0.12.1 PWA Fase 1; a 0.12.0 ícones + tooltip; a 0.11.5 símbolo puro; a 0.11.4 coreografia; a 0.11.3 logo; a 0.11.2 brand só-logo; a 0.11.1 fechar espelha abrir; a 0.11.0 volta + sidebar; a 0.10.5 dialogs; a 0.10.4 notificações; a 0.10.3 cascata; a 0.10.2 mobile; a 0.10.1 versão; a 0.10.0 motion; a 0.9.0 LGPD; a 0.8.0 Patrimônio).
+**Versão atual:** `0.26.0` (F4 identidade visual por empresa: nome, cor, logos claro/escuro, favicon, fundo do login e capa da home em Configurações › Geral, mídia versionada por tenant no R2 servida pelo Worker e login por `?empresa=<slug>` com endpoint público somente-leitura; a 0.25.0 F3 endurecimento multi-tenant: `company_id` NOT NULL, UNIQUEs por empresa, provisão transacional de novas empresas, super-admin de plataforma sem acesso a dados de tenant e auditoria de joins auxiliares; a 0.24.0 F2 isolamento multi-tenant: rotas e consultas escopadas por `company_id` da sessão, anexos R2 com prefixo por empresa, contadores/settings/triggers por empresa e suíte `30-tenant-isolation`; a 0.23.0 fundação SaaS F1: empresa padrão CorpServices + `company_id` nullable/backfill + `settings` por empresa; a 0.22.0 anexos idempotentes via request_key p/ o app offline-first; a 0.21.0 token mobile Bearer + rota pública do APK; a 0.20.3 botão Voltar em linha própria; a 0.20.2 Central só em Configurações; a 0.20.1 Estoque como módulo único com 4 abas; a 0.20.0 Central: renomear, arquivar, excluir/restaurar e ZIP em lote; a 0.19.0 Central em consulta somente-leitura; a 0.18.0 duplicação inteligente de chamados e OS; a 0.17.1 PDFs operacionais refinados; a 0.17.0 PDF profissional salvo como anexo + identidade institucional; a 0.16.1 cabeçalhos limpos com menu ⋮; a 0.16.0 chamado acompanha a OS e encerra sozinho; a 0.15.6 câmera da execução liberada; a 0.15.5 logo em toda a largura; a 0.15.4 símbolo do menu recolhido; a 0.15.3 skeleton em tudo; a 0.15.0 PWA instalável + offline básico; a 0.14.0 menu no kit; a 0.13.2 config sem abas + `/` no-store; a 0.13.1 shell fora do cache; a 0.13.0 kit corporate; a 0.12.2 remove aba duplicada; a 0.12.1 PWA Fase 1; a 0.12.0 ícones + tooltip; a 0.11.5 símbolo puro; a 0.11.4 coreografia; a 0.11.3 logo; a 0.11.2 brand só-logo; a 0.11.1 fechar espelha abrir; a 0.11.0 volta + sidebar; a 0.10.5 dialogs; a 0.10.4 notificações; a 0.10.3 cascata; a 0.10.2 mobile; a 0.10.1 versão; a 0.10.0 motion; a 0.9.0 LGPD; a 0.8.0 Patrimônio).
 
 > A autoria é registrada apenas pelo nome. CPF e e-mail pessoal do autor não são
 > armazenados nem exibidos pelo sistema, pela documentação ou pelo repositório.
@@ -100,6 +100,21 @@ Guia completo para a equipe de TI: **`docs/IMPLANTACAO.md`**.
 
 O Facil opera várias empresas no mesmo D1, com todos os dados escopados por
 `company_id` (NOT NULL desde a 0.25.0). A empresa padrão é `cmp_corpservices`.
+
+### Identidade visual por empresa (F4, 0.26.0)
+
+Cada empresa personaliza a própria marca em **Configurações › Geral › Identidade
+Visual**: nome de exibição, cor principal e as imagens de logo (tema claro e
+escuro), favicon, fundo da tela de login e capa da home. Sem personalização, o
+sistema mantém exatamente os arquivos estáticos de `src/client/public/branding/`.
+
+- Imagens são validadas pela assinatura binária no Worker (PNG/JPG/WebP; ICO/PNG
+  no favicon), com teto por slot, e gravadas no R2 em
+  `t/{company_id}/branding/{slot}-{hash}.{ext}`; o D1 guarda só a chave.
+- A leitura pública usa `/branding-asset/{company_id}/{arquivo}` (cache
+  imutável); o login aceita `?empresa=<slug>` e consulta
+  `GET /api/branding/public?slug=`, que devolve somente dados de apresentação e
+  responde 404 uniforme para slug inexistente.
 
 A conta de plataforma (super-admin, decisão D-84) gerencia empresas mas nunca
 lê nem escreve dados de empresa cliente. Ela é criada fora de banda, nunca por
@@ -279,8 +294,8 @@ memory/                     decisões, status, histórico, problemas e TODO
 
 ## Dados e migrations
 
-- 22 migrations aplicadas em sequência; a última é
-  `0022_control_and_return.sql`.
+- 38 migrations aplicadas em sequência; a última é
+  `0038_branding_settings.sql`.
 - Tabelas centrais do fluxo novo: `cost_centers`, `purchase_awards`,
   `purchase_orders`, `purchase_order_items`, `integration_outbox`,
   `ticket_intake_events`, `departments`, `department_managers` e

@@ -28,6 +28,9 @@ describe("configurações: efeito real na operação", () => {
   let structure: Structure;
 
   const DEFAULTS: Record<string, string> = {
+    // Identidade visual (F4): texto/cor vazios voltam ao padrão.
+    "brand.display_name": "",
+    "brand.primary_color": "",
     "company.name": "Empresa Teste",
     "company.timezone": "America/Sao_Paulo",
     "stock.allow_negative": "false",

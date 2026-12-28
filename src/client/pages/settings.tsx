@@ -7,6 +7,7 @@ import { formatDateTime } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import { ThemePicker } from "../lib/theme-picker";
+import { BrandingSection } from "./settings-branding";
 import {
   Alert,
   Badge,
@@ -112,7 +113,7 @@ const SETTINGS_SECTIONS = [
   {
     id: "geral",
     label: "Geral",
-    description: "Nome exibido no topo da aplicação e fuso horário",
+    description: "Nome exibido no topo, fuso horário e identidade visual",
     icon: <GearIcon />,
   },
   {
@@ -280,6 +281,8 @@ export function SettingsPage() {
           backLabel="Voltar às configurações"
         />
         <SettingsSectionEditor section={settingsSection.id} />
+        {/* Identidade Visual fica dentro de Configurações › Geral (F4). */}
+        {settingsSection.id === "geral" ? <BrandingSection /> : null}
       </div>
     );
   }

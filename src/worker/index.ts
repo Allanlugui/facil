@@ -39,6 +39,8 @@ import controlRoutes from "./routes/control";
 import documentRoutes from "./routes/documents";
 import documentLibraryRoutes from "./routes/document-library";
 import platformRoutes from "./routes/platform";
+import brandingRoutes from "./routes/branding";
+import { BRANDING_FILE_PATTERN, brandingMime, type BrandingImageFormat } from "./branding";
 import { runOutboxConsumer } from "./outbox-consumer";
 
 const app = new Hono<AppEnv>();
@@ -157,6 +159,31 @@ app.get("/api/health", (c) =>
   }),
 );
 
+/**
+ * Mídia de identidade visual por empresa (F4). Pública para o login sem
+ * sessão, mas só resolve objetos do prefixo de branding do tenant com nome
+ * versionado (`slot-hash.ext`); nada fora desse padrão é servido.
+ */
+app.get("/branding-asset/:companyId/:file", async (c) => {
+  const companyId = c.req.param("companyId");
+  const file = c.req.param("file");
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(companyId) || !BRANDING_FILE_PATTERN.test(file)) {
+    return c.text("Not found", 404);
+  }
+  const bucket = (c.env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS;
+  const object = bucket ? await bucket.get(`t/${companyId}/branding/${file}`) : null;
+  if (!object) return c.text("Not found", 404);
+  const ext = file.slice(file.lastIndexOf(".") + 1) as BrandingImageFormat;
+  return new Response(object.body, {
+    headers: {
+      "content-type": brandingMime(ext),
+      "content-length": String(object.size),
+      "cache-control": "public, max-age=31536000, immutable",
+      etag: object.httpEtag,
+    },
+  });
+});
+
 app.route("/api/auth", authRoutes);
 app.route("/api/structure", structureRoutes);
 app.route("/api/users", userRoutes);
@@ -188,6 +215,8 @@ app.route("/api/documents", documentRoutes);
 app.route("/api/document-library", documentLibraryRoutes);
 // Administracao da plataforma (D-84): so a conta de plataforma acessa.
 app.route("/api/platform", platformRoutes);
+// Marca pública por slug (login sem sessão, F4).
+app.route("/api/branding", brandingRoutes);
 
 app.notFound((c) => {
   if (c.req.path.startsWith("/api/")) {

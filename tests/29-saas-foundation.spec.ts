@@ -234,7 +234,8 @@ describe("29: fundação SaaS multi-tenant (migration 0035)", () => {
         "/api/settings",
       );
       expect(list.status).toBe(200);
-      expect(list.body.items.length).toBe(22);
+      // 22 chaves da fundação + brand.display_name e brand.primary_color (F4).
+      expect(list.body.items.length).toBe(24);
 
       const lowScope = await queryOne<{ company_id: string; value: string }>(
         "SELECT company_id, value FROM settings WHERE key = 'stock.low_stock_scope'",

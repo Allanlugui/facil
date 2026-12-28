@@ -3,6 +3,18 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.26.0] - 2026-12-28
+
+**Identidade visual por empresa — Fase F4 (marca editável, mídia por tenant e login por slug)**
+
+- Migration `0038` aditiva: apenas semeia as chaves vazias `brand.display_name`, `brand.primary_color`, `brand.logo_light`, `brand.logo_dark`, `brand.favicon`, `brand.login_background` e `brand.home_cover` para `cmp_corpservices` e `cmp_platform` (`INSERT OR IGNORE`). Sem linha/valor = visual atual intacto.
+- **Configurações › Geral › Identidade Visual** (`settings-branding.tsx`): nome de exibição (até 80 caracteres), cor principal `#rrggbb` (validação no servidor) e cinco slots de imagem — logo claro, logo escuro, favicon, fundo do login e capa da home — com pré-visualização, envio e remoção. Altera só a marca; tema/aparência (`ui.theme`) e PDFs (`company.*`) inalterados.
+- **Upload por slot** (`POST/DELETE /api/settings/branding/:slot`, permissão `settings.manage` do tenant): formato detectado pela assinatura binária (PNG/JPG/WebP; favicon aceita ICO/PNG), teto por slot (1 MB logos, 256 KB favicon, 5 MB fundo/capa), nome gerado pelo servidor `t/{company_id}/branding/{slot}-{hash}.{ext}`, gravação do objeto no R2 + settings + auditoria na mesma operação, limpeza do objeto antigo e rollback do R2 se o banco falhar. HTML/SVG disfarçados e excesso de tamanho são rejeitados.
+- **Marca resolvida**: `GET /api/settings` e `GET /api/auth/me` devolvem `branding` com URLs versionadas `/branding-asset/{company_id}/{slot}-{hash}.{ext}` (rota pública restrita ao padrão de nome, cache imutável, fora de `/api/*` para não herdar `no-store`; incluída em `run_worker_first`) ou exatamente os padrões estáticos `/branding/*`. O cliente (`brand.tsx`, `session.tsx`, `login.tsx`, `dashboard.tsx`) consome a marca da sessão com fallback byte a byte ao visual atual; favicon e cor principal acompanham a sessão.
+- **Login por slug** (`?empresa=<slug>`): `GET /api/branding/public?slug=` devolve somente dados de apresentação (allowlist: slug, nome, cor e URLs de imagem), sem configurações/PII; slug inexistente ou inválido responde o mesmo 404 (`Empresa não encontrada.`), com limite básico de requisições por IP.
+- **Testes**: nova suíte `32-branding.spec.ts` (8 cenários: padrão sem personalização, upload nos 5 slots + R2/settings/auditoria, HTML/SVG/ICO em slot errado/slot desconhecido, excedente de tamanho, isolamento cross-tenant com 404 e allowlist pública, 404 uniforme de slug, validação de PATCH, remoção volta ao padrão); ajustes de contagem de catálogo em `08` e `29`. Suíte completa: 34 arquivos / 251 testes verdes.
+- Mobile (`D:\f`) intocado (campos de `AppMeta` aditivos: cliente antigo simplesmente ignora `branding`). F5 mobile e F8 billing seguem fora desta release; wipe só depois dos gates F7.
+
 ## [0.25.0] - 2026-12-28
 
 **Endurecimento multi-tenant — Fase F3 (NOT NULL, UNIQUEs por empresa, provisão e super-admin de plataforma)**

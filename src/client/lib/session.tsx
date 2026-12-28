@@ -9,6 +9,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { BrandingInfo } from "@shared/branding";
+import { defaultBranding, isHexColor } from "@shared/branding";
 import type { AppInfo, LoginResponse, SessionUser } from "@shared/types";
 import { apiErrorMessage, apiGet, apiPatch, apiPost } from "./api";
 import { setActiveTimeZone } from "./format";
@@ -43,7 +45,24 @@ interface SessionValue {
   startupError: string | null;
 }
 
-const DEFAULT_APP: AppInfo = { companyName: null, timezone: "America/Sao_Paulo", theme: "classico" };
+const DEFAULT_APP: AppInfo = {
+  companyName: null,
+  timezone: "America/Sao_Paulo",
+  theme: "classico",
+  branding: defaultBranding(),
+};
+
+/** Aplica cor principal e favicon da empresa no documento (F4). */
+function applyBrandingDocument(branding: BrandingInfo): void {
+  if (typeof document === "undefined") return;
+  const root = document.documentElement;
+  if (isHexColor(branding.primaryColor)) {
+    root.style.setProperty("--color-brand-600", branding.primaryColor);
+    root.style.setProperty("--color-brand-700", branding.primaryColor);
+  }
+  const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+  if (favicon && branding.favicon) favicon.href = branding.favicon;
+}
 
 const SessionContext = createContext<SessionValue | null>(null);
 
@@ -63,16 +82,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const applySession = useCallback((session: { user: SessionUser; app: AppInfo }) => {
     setUser(session.user);
-    setApp(session.app);
+    setApp({ ...session.app, branding: session.app.branding ?? defaultBranding() });
     setActiveTimeZone(session.app.timezone);
     setStatus("authenticated");
   }, []);
 
   const refresh = useCallback(async () => {
     try {
-      const setup = await apiGet<{ needsSetup: boolean; companyName: string | null; theme: string | null }>(
-        "/api/auth/setup-status",
-      );
+      const setup = await apiGet<{
+        needsSetup: boolean;
+        companyName: string | null;
+        theme: string | null;
+        branding?: BrandingInfo;
+      }>("/api/auth/setup-status");
       if (setup.needsSetup) {
         if (mounted.current) {
           setUser(null);
@@ -87,6 +109,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           ...current,
           companyName: setup.companyName ?? current.companyName,
           theme: setup.theme ?? current.theme,
+          branding: setup.branding ?? current.branding ?? defaultBranding(),
         }));
       }
       const session = await apiGet<LoginResponse>("/api/auth/me");
@@ -142,6 +165,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     applyTheme(resolveTheme(user?.theme, app.theme));
   }, [user?.theme, app.theme]);
 
+  // Marca da empresa: cor principal e favicon acompanham a sessão (ou a marca
+  // pública carregada em /setup-status antes do login).
+  useEffect(() => {
+    applyBrandingDocument(app.branding ?? defaultBranding());
+  }, [app.branding]);
+
   const setThemePreference = useCallback(async (theme: string | null) => {
     await apiPatch("/api/auth/preferences", { theme });
     setUser((current) => (current ? { ...current, theme } : current));
@@ -186,7 +215,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       reloadAppInfo: async () => {
         const session = await apiGet<LoginResponse>("/api/auth/me");
-        setApp(session.app);
+        setApp({ ...session.app, branding: session.app.branding ?? defaultBranding() });
         setActiveTimeZone(session.app.timezone);
       },
       setThemePreference,

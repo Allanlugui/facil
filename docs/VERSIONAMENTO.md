@@ -334,3 +334,11 @@ A quadragésima oitava entrega foi publicada na versão **0.25.0**, em 28/12/202
 - Auditoria de joins auxiliares correlacionados ao `company_id` do pai em ativos, documentos, chamados, OS, LGPD, relatórios, compras, consumo, inventário, estoque e biblioteca de documentos; joins sem risco justificados.
 - Nova suíte `31-platform-provisioning.spec.ts` + ajustes em `02`, `18`, `29`, `30` (mesmo código de chamado/OS/SKU em duas empresas sem colisão); 33 arquivos / 243 testes verdes.
 - Multi-tenant estruturalmente completo e com provisão operacional: subiu o **minor**.
+
+A quadragésima nona entrega foi publicada na versão **0.26.0**, em 28/12/2026:
+**Identidade visual por empresa — Fase F4 (minor)**.
+- Migration `0038` aditiva: semeia apenas chaves vazias `brand.*` (nome de exibição, cor principal e cinco imagens) para `cmp_corpservices` e `cmp_platform`; sem valor, o visual atual (`/branding/*` estático) permanece idêntico.
+- Configurações › Geral › Identidade Visual: nome, cor `#rrggbb` e upload/remoção por slot (logo claro/escuro, favicon, fundo do login, capa da home) com validação de assinatura binária e limite de tamanho no servidor, objeto em `t/{company_id}/branding/{slot}-{hash}.{ext}`, settings + auditoria na mesma operação e rota pública versionada `/branding-asset/...` com cache imutável (fora de `/api/*`).
+- Login por `?empresa=<slug>` via `GET /api/branding/public?slug=`: allowlist de apresentação (nome, cor e URLs), 404 uniforme para slug inexistente/inválido e limite básico por IP; `/api/auth/me` e `/api/settings` expõem a marca resolvida com fallback aos padrões.
+- Nova suíte `32-branding.spec.ts` (8 cenários: padrão, upload nos 5 slots, rejeições de tipo/tamanho/slot, isolamento cross-tenant, 404 uniforme, validação de PATCH, remoção) + ajustes de contagem em `08` e `29`; 34 arquivos / 251 testes verdes. Mobile `D:\f` não foi alterado.
+- Funcionalidade nova de marca por empresa: subiu o **minor**.

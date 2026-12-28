@@ -7,6 +7,8 @@
  * deriva de ponto flutuante nos saldos.
  */
 
+import type { BrandingInfo } from "./branding";
+
 export type Id = string;
 export type IsoDateTime = string;
 export type IsoDate = string;
@@ -352,6 +354,8 @@ export interface AppInfo {
   companyName: string | null;
   timezone: string;
   theme: string;
+  /** Identidade visual da empresa (F4). Campo aditivo: clientes antigos ignoram. */
+  branding?: BrandingInfo;
 }
 
 export interface LoginResponse {

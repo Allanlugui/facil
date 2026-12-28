@@ -23,6 +23,7 @@ import {
   formatRelative,
   plural,
 } from "../lib/format";
+import { useBranding } from "../lib/brand";
 import { useAsync } from "../lib/hooks";
 import { useSession } from "../lib/session";
 import {
@@ -216,12 +217,15 @@ function useDashboardData() {
  * que preserva a marca e as formas em telas estreitas.
  */
 function HomeCover() {
+  // Marca da empresa (F4): capa personalizada ou a arte padrão; a variante
+  // mobile só difere enquanto a capa padrão estiver em uso.
+  const branding = useBranding();
   return (
     <div className="relative h-[clamp(190px,12.5vw,320px)] overflow-hidden rounded-2xl border border-slate-200 bg-slate-900">
       <picture>
-        <source media="(max-width: 767px)" srcSet="/branding/cover-mobile.webp" />
+        <source media="(max-width: 767px)" srcSet={branding.homeCoverMobile} />
         <img
-          src="/branding/cover.webp"
+          src={branding.homeCover}
           alt=""
           aria-hidden
           className="h-full w-full object-cover"

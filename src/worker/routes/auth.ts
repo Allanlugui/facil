@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import type { SessionUser } from "@shared/types";
+import type { AppInfo, SessionUser } from "@shared/types";
 import { DEFAULT_THEME, THEME_IDS, isThemeId } from "@shared/themes";
 import type { AppEnv, AuthUser } from "../types";
 import {
@@ -14,6 +14,7 @@ import {
   setSessionCookie,
 } from "../auth";
 import { clientInfo, recordAudit } from "../audit";
+import { loadBranding } from "../branding";
 import { allRows } from "../db";
 import {
   ApiError,
@@ -91,16 +92,20 @@ function toSessionUser(user: AuthUser): SessionUser {
 
 router.get("/setup-status", async (c) => {
   // Fluxo publico sem sessao: le a empresa padrao criada pela migration 0035.
-  const row = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake' AND company_id = ?`,
-  )
-    .bind(DEFAULT_COMPANY_ID)
-    .first<{ total: number }>();
-  const settings = await allRows<{ key: string; value: string }>(
-    c.env.DB,
-    `SELECT key, value FROM settings WHERE company_id = ? AND key IN ('company.name','ui.theme')`,
-    [DEFAULT_COMPANY_ID],
-  );
+  // As consultas sao independentes e rodam em paralelo.
+  const [row, settings, branding] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake' AND company_id = ?`,
+    )
+      .bind(DEFAULT_COMPANY_ID)
+      .first<{ total: number }>(),
+    allRows<{ key: string; value: string }>(
+      c.env.DB,
+      `SELECT key, value FROM settings WHERE company_id = ? AND key IN ('company.name','ui.theme')`,
+      [DEFAULT_COMPANY_ID],
+    ),
+    loadBranding(c.env.DB, DEFAULT_COMPANY_ID),
+  ]);
   const values = new Map(settings.map((entry) => [String(entry.key), String(entry.value)]));
   const theme = values.get("ui.theme");
   return c.json({
@@ -108,6 +113,8 @@ router.get("/setup-status", async (c) => {
     companyName: values.get("company.name") ?? null,
     // Páginas públicas (login, suporte) aplicam o tema padrão antes da sessão existir.
     theme: isThemeId(theme) ? theme : DEFAULT_THEME,
+    // Marca da empresa padrão para a tela de login sem sessão.
+    branding,
   });
 });
 
@@ -299,19 +306,23 @@ async function loadUserForResponse(db: D1Database, userId: string): Promise<Sess
 async function loadAppSettings(
   db: D1Database,
   companyId: string,
-): Promise<{ companyName: string | null; timezone: string; theme: string }> {
-  const rows = await allRows<{ key: string; value: string }>(
-    db,
-    `SELECT key, value FROM settings
-      WHERE company_id = ? AND key IN ('company.name','company.timezone','ui.theme')`,
-    [companyId],
-  );
+): Promise<AppInfo> {
+  const [rows, branding] = await Promise.all([
+    allRows<{ key: string; value: string }>(
+      db,
+      `SELECT key, value FROM settings
+        WHERE company_id = ? AND key IN ('company.name','company.timezone','ui.theme')`,
+      [companyId],
+    ),
+    loadBranding(db, companyId),
+  ]);
   const values = new Map(rows.map((r) => [String(r.key), String(r.value)]));
   const theme = values.get("ui.theme");
   return {
     companyName: values.get("company.name") ?? null,
     timezone: values.get("company.timezone") ?? "America/Sao_Paulo",
     theme: isThemeId(theme) ? theme : DEFAULT_THEME,
+    branding,
   };
 }
 

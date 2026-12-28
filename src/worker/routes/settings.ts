@@ -2,11 +2,21 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { PERMISSIONS } from "@shared/permissions";
 import { THEME_IDS } from "@shared/themes";
+import { isBrandingSlot, isHexColor } from "@shared/branding";
 import type { AppEnv } from "../types";
 import { currentUser, requireAuth, requirePermission } from "../auth";
 import { auditStatement, clientInfo } from "../audit";
+import {
+  BRANDING_SLOTS,
+  brandingAssetUrl,
+  brandingMime,
+  isTenantBrandingKey,
+  loadBranding,
+  sha256Hex,
+  sniffImageFormat,
+} from "../branding";
 import { allRows, insertStatement, oneRow, updateStatement } from "../db";
-import { badRequest, conflict, notFound, parseBody } from "../errors";
+import { ApiError, badRequest, conflict, notFound, parseBody } from "../errors";
 import { tenantId } from "../tenant";
 import { nowIso, uuid } from "../util";
 
@@ -46,6 +56,18 @@ export const SETTINGS_CATALOG: SettingDefinition[] = [
     type: "enum",
     options: [...THEME_IDS],
     section: "aparencia",
+  },
+  {
+    key: "brand.display_name",
+    description: "Nome exibido na identidade visual (vazio usa o nome da empresa)",
+    type: "string",
+    section: "identidade",
+  },
+  {
+    key: "brand.primary_color",
+    description: "Cor principal da marca no formato #rrggbb (vazio usa o padrão)",
+    type: "string",
+    section: "identidade",
   },
   { key: "company.name", description: "Nome exibido no topo da aplicação", type: "string", section: "geral" },
   { key: "company.timezone", description: "Fuso horário de apresentação", type: "string", section: "geral" },
@@ -170,6 +192,7 @@ router.get("/", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) => {
     [tenantId(c)],
   );
   const known = new Set(SETTINGS_CATALOG.map((item) => item.key));
+  const branding = await loadBranding(c.env.DB, tenantId(c));
 
   return c.json({
     items: rows
@@ -188,6 +211,9 @@ router.get("/", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) => {
           updatedBy: row.updated_by ? String(row.updated_by) : null,
         };
       }),
+    // Marca resolvida (URLs versionadas ou padrão estático) para a tela de
+    // identidade visual e para os componentes que exibem a marca.
+    branding,
   });
 });
 
@@ -317,12 +343,27 @@ function normalizeSettingValue(definition: SettingDefinition, raw: string): stri
         "company.address",
         "company.phone",
         "company.email",
+        // Identidade visual: vazio volta ao padrão (nome da empresa / cor padrão).
+        "brand.display_name",
+        "brand.primary_color",
       ];
       if (value.length === 0 && !mayBeEmpty.includes(definition.key)) {
         throw badRequest(`A configuração ${definition.key} não pode ficar vazia.`);
       }
       if (definition.key === "company.timezone") assertIanaTimeZone(value);
       if (definition.key === "mail.relay_url" && value !== "") assertHttpsUrl(value);
+      if (definition.key === "brand.display_name" && value.length > 80) {
+        throw badRequest("O nome da identidade visual pode ter no máximo 80 caracteres.");
+      }
+      if (definition.key === "brand.primary_color") {
+        if (value === "") return "";
+        if (!isHexColor(value)) {
+          throw badRequest("A cor principal deve estar no formato hexadecimal #rrggbb.", {
+            example: "#0f766e",
+          });
+        }
+        return value.toLowerCase();
+      }
       return value;
     }
   }
@@ -375,6 +416,198 @@ export async function getSetting(
   );
   return row?.value ?? fallback;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Identidade visual: upload e remoção de imagens                             */
+/*                                                                            */
+/* Cada slot aceita apenas formatos validados pela assinatura binária do      */
+/* conteúdo (nunca pelo nome ou Content-Type declarado), com teto próprio de  */
+/* tamanho. O objeto vai para `t/{company_id}/branding/{slot}-{hash}.{ext}` e */
+/* o D1 guarda a chave; a marca só é trocada depois que o upload termina.     */
+/* -------------------------------------------------------------------------- */
+
+function optionalBrandingBucket(env: Env): R2Bucket | undefined {
+  return (env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS;
+}
+
+function requireBrandingBucket(env: Env): R2Bucket {
+  const bucket = optionalBrandingBucket(env);
+  if (!bucket) {
+    throw new ApiError(
+      503,
+      "R2_UNAVAILABLE",
+      "Armazenamento de identidade visual indisponível: o bucket R2 não está configurado neste ambiente.",
+    );
+  }
+  return bucket;
+}
+
+router.post("/branding/:slot", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
+  const user = currentUser(c);
+  const companyId = tenantId(c);
+  const slotParam = c.req.param("slot");
+  if (!isBrandingSlot(slotParam)) throw notFound("Espaço de identidade visual desconhecido.");
+  const config = BRANDING_SLOTS[slotParam];
+
+  // Recusa antes de materializar o FormData (overhead de boundary/campos).
+  const declaredLength = Number(c.req.header("content-length") ?? 0);
+  if (Number.isFinite(declaredLength) && declaredLength > config.maxBytes + 1_048_576) {
+    throw new ApiError(
+      413,
+      "PAYLOAD_TOO_LARGE",
+      `A imagem excede o limite de ${Math.floor(config.maxBytes / 1024)} KB para este espaço.`,
+    );
+  }
+  const contentType = c.req.header("content-type") ?? "";
+  if (!contentType.includes("multipart/form-data")) {
+    throw badRequest("Envie a imagem em multipart/form-data no campo file.");
+  }
+  let form: FormData;
+  try {
+    form = await c.req.formData();
+  } catch {
+    throw badRequest("Formulário inválido: não foi possível ler a imagem enviada.");
+  }
+  const entry = form.get("file");
+  if (!(entry instanceof File) || entry.size === 0) {
+    throw badRequest("Selecione uma imagem para enviar.");
+  }
+  if (entry.size > config.maxBytes) {
+    throw new ApiError(
+      413,
+      "PAYLOAD_TOO_LARGE",
+      `A imagem excede o limite de ${Math.floor(config.maxBytes / 1024)} KB para este espaço.`,
+    );
+  }
+
+  const bytes = new Uint8Array(await entry.arrayBuffer());
+  const format = sniffImageFormat(bytes);
+  if (!format || !config.formats.includes(format)) {
+    throw badRequest(
+      `Formato inválido para ${slotParam}. Aceitos: ${config.formats
+        .map((item) => item.toUpperCase())
+        .join(", ")}.`,
+    );
+  }
+
+  const hash = await sha256Hex(bytes);
+  const objectKey = `t/${companyId}/branding/${slotParam}-${hash.slice(0, 16)}.${format}`;
+  const bucket = requireBrandingBucket(c.env);
+  try {
+    await bucket.put(objectKey, bytes, {
+      httpMetadata: {
+        contentType: brandingMime(format),
+        cacheControl: "public, max-age=31536000, immutable",
+      },
+    });
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw new ApiError(
+      503,
+      "R2_UNAVAILABLE",
+      "Não foi possível gravar a imagem no R2. Verifique se o bucket facil-attachments foi criado.",
+    );
+  }
+
+  const existing = await oneRow<{ value: string }>(
+    c.env.DB,
+    `SELECT value FROM settings WHERE company_id = ? AND key = ?`,
+    [companyId, config.settingKey],
+  );
+  const oldKey = existing?.value?.trim() || null;
+  const ts = nowIso();
+  const info = clientInfo(c);
+  const statements: D1PreparedStatement[] = [];
+  if (existing) {
+    statements.push(
+      c.env.DB.prepare(
+        `UPDATE settings SET value = ?, description = ?, updated_at = ?, updated_by = ?
+          WHERE company_id = ? AND key = ?`,
+      ).bind(objectKey, config.description, ts, user.id, companyId, config.settingKey),
+    );
+  } else {
+    statements.push(
+      insertStatement(c.env.DB, "settings", {
+        company_id: companyId,
+        key: config.settingKey,
+        value: objectKey,
+        description: config.description,
+        updated_at: ts,
+        updated_by: user.id,
+      }),
+    );
+  }
+  statements.push(
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "settings",
+      action: "settings.branding.upload",
+      entityType: "branding",
+      entityId: slotParam,
+      before: { key: oldKey },
+      after: { key: objectKey, format, sizeBytes: bytes.byteLength },
+      ...info,
+    }),
+  );
+
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    // Banco falhou: não deixa o objeto novo órfão no R2.
+    await bucket.delete(objectKey).catch(() => undefined);
+    throw error;
+  }
+  if (oldKey && oldKey !== objectKey && isTenantBrandingKey(companyId, oldKey)) {
+    await bucket.delete(oldKey).catch(() => undefined);
+  }
+
+  const url = brandingAssetUrl(companyId, objectKey);
+  return c.json({ ok: true, slot: slotParam, key: objectKey, url }, 201);
+});
+
+router.delete("/branding/:slot", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
+  const user = currentUser(c);
+  const companyId = tenantId(c);
+  const slotParam = c.req.param("slot");
+  if (!isBrandingSlot(slotParam)) throw notFound("Espaço de identidade visual desconhecido.");
+  const config = BRANDING_SLOTS[slotParam];
+
+  const existing = await oneRow<{ value: string }>(
+    c.env.DB,
+    `SELECT value FROM settings WHERE company_id = ? AND key = ?`,
+    [companyId, config.settingKey],
+  );
+  const oldKey = existing?.value?.trim() ?? "";
+  // Sem valor no tenant da sessão = nada a remover (nunca alcança outra empresa).
+  if (!existing || oldKey.length === 0) {
+    throw notFound("Nenhuma imagem configurada neste espaço.");
+  }
+
+  const ts = nowIso();
+  const info = clientInfo(c);
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE settings SET value = '', updated_at = ?, updated_by = ?
+        WHERE company_id = ? AND key = ?`,
+    ).bind(ts, user.id, companyId, config.settingKey),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "settings",
+      action: "settings.branding.delete",
+      entityType: "branding",
+      entityId: slotParam,
+      before: { key: oldKey },
+      after: { key: null },
+      ...info,
+    }),
+  ]);
+
+  if (isTenantBrandingKey(companyId, oldKey)) {
+    const bucket = optionalBrandingBucket(c.env);
+    if (bucket) await bucket.delete(oldKey).catch(() => undefined);
+  }
+  return c.json({ ok: true, slot: slotParam });
+});
 
 /* -------------------------------------------------------------------------- */
 /* Categorias de ticket                                                       */

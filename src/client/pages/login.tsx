@@ -1,8 +1,9 @@
-import { useState, type CSSProperties } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { apiErrorMessage } from "../lib/api";
+import { useEffect, useState, type CSSProperties } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { isHexColor, type PublicBrandingInfo } from "@shared/branding";
+import { apiErrorMessage, apiGet } from "../lib/api";
 import { useSession } from "../lib/session";
-import { Logo, useDarkSurface } from "../lib/brand";
+import { Logo, useBranding, useDarkSurface } from "../lib/brand";
 import { useAppVersion } from "../lib/version";
 import { Alert, Button, Field, Input } from "../lib/ui";
 
@@ -14,14 +15,56 @@ export function LoginPage() {
   const { login, startupError, app } = useSession();
   const version = useAppVersion();
   const dark = useDarkSurface();
+  const branding = useBranding();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [publicBranding, setPublicBranding] = useState<PublicBrandingInfo | null>(null);
 
   const redirectTo = (location.state as LocationState | null)?.from ?? "/";
+  const slug = (searchParams.get("empresa") ?? "").trim().toLowerCase();
+
+  // Login com marca por empresa (F4): `?empresa=<slug>` resolve a identidade
+  // pública da empresa; sem slug ou slug inválido, segue a marca padrão.
+  useEffect(() => {
+    if (!slug) {
+      setPublicBranding(null);
+      return;
+    }
+    let cancelled = false;
+    apiGet<PublicBrandingInfo>("/api/branding/public", { slug })
+      .then((result) => {
+        if (!cancelled) setPublicBranding(result);
+      })
+      .catch(() => {
+        if (!cancelled) setPublicBranding(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
+
+  useEffect(() => {
+    if (!publicBranding) return;
+    if (publicBranding.favicon) {
+      const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (favicon) favicon.href = publicBranding.favicon;
+    }
+    if (isHexColor(publicBranding.primaryColor)) {
+      const root = document.documentElement;
+      root.style.setProperty("--color-brand-600", publicBranding.primaryColor);
+      root.style.setProperty("--color-brand-700", publicBranding.primaryColor);
+    }
+  }, [publicBranding]);
+
+  const wallpaper = publicBranding?.loginBackground ?? branding.loginBackground;
+  const logoLight = publicBranding?.logoLight ?? branding.logoLight;
+  const logoDark = publicBranding?.logoDark ?? branding.logoDark;
+  const displayName = publicBranding?.displayName ?? app.companyName;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -42,7 +85,7 @@ export function LoginPage() {
       {/* Papel de parede do login (D-28): foto da operação + véu escuro para o
           cartão branco ler bem em qualquer tela. */}
       <img
-        src="/branding/login-bg.webp"
+        src={wallpaper}
         alt=""
         aria-hidden
         className="absolute inset-0 h-full w-full object-cover"
@@ -55,8 +98,10 @@ export function LoginPage() {
           className="facil-login-card space-y-4 rounded-xl border border-slate-200 bg-surface p-5 shadow-xl"
         >
           <div className="facil-logo-in flex flex-col items-center gap-1 pb-1">
-            <Logo dark={dark} className="h-12 w-auto" />
-            <p className="text-sm text-slate-600">Facil — Gestão de Facilities</p>
+            <Logo dark={dark} className="h-12 w-auto" src={dark ? logoDark : logoLight} />
+            <p className="text-sm text-slate-600">
+              {publicBranding?.displayName ?? "Facil — Gestão de Facilities"}
+            </p>
           </div>
           {startupError && !error ? (
             <div key={startupError} className="facil-pop-in">
@@ -109,7 +154,7 @@ export function LoginPage() {
           </Link>
         </p>
         <p className="facil-login-item mt-6 text-center text-[11px] text-white/80 [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]" style={{ "--reveal-i": 5 } as CSSProperties}>
-          © 2026 {app.companyName ?? "CorpServices Group"} · desenvolvimento assinado por Allan Luiz Silveira Lima
+          © 2026 {displayName ?? "CorpServices Group"} · desenvolvimento assinado por Allan Luiz Silveira Lima
           {version ? ` · v${version}` : null}
         </p>
       </div>
