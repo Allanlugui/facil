@@ -2,7 +2,7 @@
 
 Atualizado em 28/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
-## SAAS MULTI-TENANT (26/12/2026) — F3 EXECUTADA (0.25.0), próxima F4; wipe segue pendente de confirmação (só após F7/gates)
+## SAAS MULTI-TENANT (26/12/2026) — F4 EXECUTADA (0.26.0), próxima F5; wipe segue pendente de confirmação (só após F7/gates)
 
 Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
 
@@ -34,8 +34,15 @@ Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`)
       idempotente em `POST /api/platform/companies`; joins auxiliares auditados; suíte
       `31-platform-provisioning.spec.ts` + ajustes `02/18/29/30`, 33 arquivos / 243 testes verdes.
       Evidências em `STATUS.md` e D-84._
-- [ ] **F4 Branding:** Configurações › Geral › Identidade Visual (upload R2 `t/{company_id}/...`)
+- [x] **F4 Branding:** Configurações › Geral › Identidade Visual (upload R2 `t/{company_id}/...`)
       + login web personalizado por slug.
+      _F4 executada (migration `0038`, 0.26.0): chaves `brand.*` no `settings` por empresa (vazias =
+      padrão estático atual); upload/remoção por slot (`logo-light`, `logo-dark`, `favicon`,
+      `login-background`, `home-cover`) com sniffing binário + teto por slot + chave
+      `t/{company_id}/branding/{slot}-{hash}.{ext}` e auditoria na mesma operação; rota pública
+      versionada `/branding-asset/...`; `GET /api/branding/public?slug=` só apresentação com 404
+      uniforme; login `?empresa=<slug>`; suíte `32-branding.spec.ts` (8 cenários), 34 arquivos / 251
+      testes verdes. Evidências em `STATUS.md` e D-85. Mobile `D:\f` não alterado (só servidor/web)._
 - [ ] **F5 Mobile:** `AppMeta` com branding + cache/fila escopados por empresa+usuário.
 - [ ] **F6 LGPD:** escopar módulos 0024–0030 por tenant, DPA/RIPD/retenção (validar texto legal
       em fonte oficial; cópia local JURBR é snapshot de 2026-10-21).

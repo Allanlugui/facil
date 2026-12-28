@@ -1559,3 +1559,42 @@
 - **Próxima:** **F4** (branding por empresa + login por slug). Wipe/L2–L3 só depois da F7 e com
   gates cumpridos (restore testado + confirmação do titular). F5 mobile (D:\f) intocado; F8
   billing fora; `users.email` segue único global.
+
+## D-85 - SaaS/F4: identidade visual por empresa e login por slug (0.26.0, 28/12/2026)
+
+- **Armazenamento:** chaves `brand.display_name`, `brand.primary_color`, `brand.logo_light`,
+  `brand.logo_dark`, `brand.favicon`, `brand.login_background` e `brand.home_cover` no `settings`
+  existente (por `company_id`), sem tabela nova; migration `0038_branding_settings.sql` aditiva
+  semeia só chaves vazias para `cmp_corpservices` e `cmp_platform`. Chave vazia/ausente = padrão
+  estático atual (`/branding/*`); `company.*` (PDFs) e `ui.theme` (aparência) permanecem separados.
+- **Upload (servidor):** `POST /api/settings/branding/:slot` e `DELETE .../:slot` exigem
+  `settings.manage` do tenant; formato detectado pela assinatura binária (PNG/JPG/WebP; favicon
+  aceita ICO/PNG), teto por slot (1 MB logos, 256 KB favicon, 5 MB fundo/capa), nome gerado pelo
+  servidor `t/{company_id}/branding/{slot}-{hash}.{ext}`; HTML/SVG e extensão/MIME mentindo são
+  rejeitados; R2 + settings + auditoria (`settings.branding.upload`/`delete`) na mesma operação,
+  objeto antigo removido e rollback do R2 se o banco falhar.
+- **Leitura:** `/api/settings` e `/api/auth/me` devolvem `branding` resolvido (URLs versionadas
+  `/branding-asset/{company_id}/{slot}-{hash}.{ext}` ou padrão); `/branding-asset/...` é rota
+  pública fora de `/api/*` (cache imutável) com padrão de nome obrigatório; `homeCoverMobile`
+  acompanha a capa customizada. Cliente consome marca da sessão com fallback byte a byte
+  (`brand.tsx`, `session.tsx`, `login.tsx`, `dashboard.tsx`; CSS vars de cor + favicon).
+- **Endpoint público:** `GET /api/branding/public?slug=` devolve só apresentação (allowlist: slug,
+  nome, cor e URLs de imagem), sem settings/PII; slug inválido ou inexistente responde o mesmo 404
+  (`Empresa não encontrada.`); limite de 60 req/min por isolate/IP. Login web resolve empresa por
+  `?empresa=<slug>`.
+- **UI:** Configurações › Geral › Identidade Visual (`src/client/pages/settings-branding.tsx`) —
+  nome (≤80), cor `#rrggbb` e os 5 slots com pré-visualização, envio e remoção; catálogo de
+  settings recebeu as chaves `brand.*` na seção `identidade` (não aparecem no editor genérico).
+- **Testes:** nova suíte `32-branding.spec.ts` (8 cenários) + ajustes de contagem em `08` (24
+  chaves) e `29` (22→24); 34 arquivos / **251/251** verdes; lint/typecheck/check:api 77×194/build
+  verdes; sign 255 arquivos tree `8e70ebfa…`; `verify` OK.
+- **Publicação:** backup pré-0038 em `D:\backups\facil-saas-20261228-pre-0038\` (remoto 57.668.312
+  bytes SHA-256 `B2D1D51E…F1351`, local sqlite 1.798.144 bytes, bundle git 40.436.860 bytes;
+  restore não testado); migration local e remota aplicadas (remoto pré migrations 37/settings 25/
+  brand_rows 0 → pós migrations 38/settings 39/brand_rows 14/companies 2); deploy Worker
+  `f392a43f-7abe-4bf0-a4f4-876079dc7113`; `/build-info.json` 0.26.0; `/api/health` ok; anônimo
+  `/api/tickets` 401 e `/api/settings` 401; público por slug OK, slug inexistente 404 uniforme,
+  asset com nome forjado/traversal 404; commit `23fdc9a`, tag `v0.26.0` enviada.
+- **Escopo mobile:** `D:\f` não foi alterado nesta release — servidor/web apenas; `AppMeta` do app
+  segue `{companyName, timezone, theme}` e a marca por empresa no app fica para a **F5**. Wipe/L2–L3
+  seguem após F7/gates; `users.email` segue único global; F8 billing fora.
