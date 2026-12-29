@@ -28,57 +28,216 @@
     />
   </head>
   <body>
-    <div id="root">
-      <!--
-        Tela de abertura (D-28): aparece antes do primeiro JavaScript e some
-        quando o aplicativo monta. Usa o logo da marca (sem dependência de arte
-        vertical) e respeita `prefers-reduced-motion`.
-      -->
+    <!--
+      Tela de abertura (identidade Facil, 0.27.0): fica FORA de `#root` para
+      não ser limpa pelo primeiro render do React; quem remove é o
+      `facilBootDone()` (boot-splash.js), chamado pelo main.tsx após o primeiro
+      commit. Sequência: marca completa → subtítulo some → "acil" engolido →
+      F pulsa com glow #00ADA2; `prefers-reduced-motion` = marca estática.
+    -->
+    <div id="boot-splash" role="status" aria-live="polite" aria-label="Carregando o Facil">
       <style>
         #boot-splash {
+          --boot-navy: #0b192c;
+          --boot-ink: #ffffff;
+          --boot-sub: rgba(255, 255, 255, 0.9);
+          --boot-glow: 0, 173, 162; /* #00ADA2 */
           position: fixed;
           inset: 0;
+          z-index: 9999;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          background: var(--boot-navy);
+          font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+          -webkit-font-smoothing: antialiased;
+          opacity: 1;
+          transition: opacity 220ms ease;
+        }
+        #boot-splash.is-leaving {
+          opacity: 0;
+          pointer-events: none;
+        }
+        #boot-splash .boot-stage {
           display: flex;
           flex-direction: column;
           align-items: center;
           justify-content: center;
-          gap: 18px;
-          background: #0f172a;
+          gap: clamp(10px, 1.2vmin + 8px, 20px);
+          transform: translateY(-3vh);
+          padding: 0 16px;
         }
-        #boot-splash img {
-          width: 190px;
-          height: auto;
+        #boot-splash .boot-word {
+          --boot-f-h: clamp(56px, 9vw + 26px, 100px);
+          position: relative;
+          display: flex;
+          flex-direction: row;
+          align-items: center;
+          justify-content: center;
+          height: var(--boot-f-h);
+          line-height: 1;
         }
-        #boot-splash p {
+        #boot-splash .boot-f {
+          height: 100%;
+          width: auto;
+          display: block;
+          user-select: none;
+          will-change: transform, filter;
+          animation: boot-pulse 1.6s ease-in-out 2.45s infinite;
+        }
+        #boot-splash .boot-acil {
+          display: inline-block;
+          overflow: hidden;
+          height: 100%;
+          font-size: var(--boot-f-h);
+          font-weight: 800;
+          letter-spacing: -0.026em;
+          color: var(--boot-ink);
+          white-space: nowrap;
+          animation: boot-swallow 0.7s cubic-bezier(0.65, 0, 0.35, 1) 1.6s forwards;
+        }
+        #boot-splash .boot-acil-inner {
+          display: inline-block;
+          height: 100%;
+          padding-left: 0.045em;
+          transform: translateY(0.02em);
+          opacity: 0;
+          animation:
+            boot-in 0.7s ease 0.1s forwards,
+            boot-swallow-x 0.7s cubic-bezier(0.65, 0, 0.35, 1) 1.6s forwards;
+        }
+        #boot-splash .boot-sub {
           margin: 0;
-          color: #94a3b8;
-          font: 500 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+          font-size: clamp(11px, 2.2vmin, 15px);
+          font-weight: 700;
+          letter-spacing: 0.24em;
+          text-indent: 0.24em;
+          color: var(--boot-sub);
+          text-align: center;
+          opacity: 0;
+          animation:
+            boot-in 0.7s ease 0.25s forwards,
+            boot-out 0.45s ease 1.5s forwards;
         }
-        #boot-splash i {
-          width: 22px;
-          height: 22px;
-          border-radius: 999px;
-          border: 2px solid rgba(148, 163, 184, 0.35);
-          border-top-color: #f97316;
-          animation: boot-spin 0.8s linear infinite;
+        #boot-splash .boot-timeout {
+          position: absolute;
+          left: 16px;
+          right: 16px;
+          bottom: max(28px, 6vh);
+          margin: 0;
+          font-size: 14px;
+          line-height: 1.45;
+          color: rgba(255, 255, 255, 0.82);
+          text-align: center;
         }
-        @keyframes boot-spin {
+        #boot-splash .boot-timeout a {
+          color: #00ada2;
+          font-weight: 600;
+        }
+        #boot-splash .boot-timeout a:focus-visible {
+          outline: 2px solid #00ada2;
+          outline-offset: 2px;
+        }
+        #boot-splash .boot-sr-only {
+          position: absolute;
+          width: 1px;
+          height: 1px;
+          overflow: hidden;
+          clip-path: inset(50%);
+          white-space: nowrap;
+        }
+        @keyframes boot-in {
+          from {
+            opacity: 0;
+            transform: translateY(6px);
+          }
           to {
-            transform: rotate(360deg);
+            opacity: 1;
+            transform: translateY(0);
+          }
+        }
+        @keyframes boot-out {
+          from {
+            opacity: 0.9;
+          }
+          to {
+            opacity: 0;
+          }
+        }
+        @keyframes boot-swallow {
+          0% {
+            max-width: 5em;
+          }
+          100% {
+            max-width: 0;
+            opacity: 0;
+          }
+        }
+        @keyframes boot-swallow-x {
+          0% {
+            transform: translateX(0) translateY(0.02em);
+            opacity: 1;
+          }
+          100% {
+            transform: translateX(-35px) translateY(0.02em);
+            opacity: 0;
+          }
+        }
+        @keyframes boot-pulse {
+          0%,
+          100% {
+            transform: scale(1);
+            filter: drop-shadow(0 0 0 rgba(var(--boot-glow), 0));
+          }
+          50% {
+            transform: scale(1.14);
+            filter: drop-shadow(0 0 14px rgba(var(--boot-glow), 0.7));
           }
         }
         @media (prefers-reduced-motion: reduce) {
-          #boot-splash i {
+          #boot-splash {
+            transition: none;
+          }
+          #boot-splash .boot-f {
             animation: none;
+          }
+          #boot-splash .boot-acil {
+            animation: none;
+            max-width: none;
+          }
+          #boot-splash .boot-acil-inner {
+            animation: none;
+            opacity: 1;
+            transform: translateY(0.02em);
+          }
+          #boot-splash .boot-sub {
+            animation: none;
+            opacity: 1;
           }
         }
       </style>
-      <div id="boot-splash">
-        <img src="/branding/logo-dark.webp" alt="Corp Services" />
-        <i></i>
-        <p>Carregando o Facil...</p>
+      <div class="boot-stage">
+        <div class="boot-word">
+          <img
+            class="boot-f"
+            src="/branding/facil-simbolo-loader.png"
+            alt=""
+            aria-hidden="true"
+            draggable="false"
+            width="266"
+            height="360"
+          />
+          <span class="boot-acil" aria-hidden="true"><span class="boot-acil-inner">acil</span></span>
+          <span class="boot-sr-only">Facil — Gestão de Facilities</span>
+        </div>
+        <p class="boot-sub">GESTÃO DE FACILITIES</p>
+        <p class="boot-timeout" id="boot-timeout" hidden>
+          Não foi possível carregar o aplicativo. <a href="./">Recarregue a página</a>.
+        </p>
       </div>
     </div>
+    <div id="root"></div>
+    <script src="/boot-splash.js"></script>
     <script type="module" src="/main.tsx"></script>
   </body>
 </html>

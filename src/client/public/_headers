@@ -29,5 +29,8 @@
 /theme-boot.js
   Cache-Control: no-store
 
+/boot-splash.js
+  Cache-Control: no-store
+
 /sw.js
   Cache-Control: no-store

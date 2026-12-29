@@ -3,6 +3,16 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.27.0] - 2026-12-28
+
+**Identidade visual do produto Facil aplicada (web + splash novo)**
+
+- **Assets da marca Facil** em `src/client/public/branding/` (mesmos 12 nomes consumidos pelo fallback da F4): `logo.webp`, `logo-dark.webp`, `logo-mark.webp`, `logo-mark-dark.webp`, `favicon.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png`, `icon-512-maskable.png`, `login-bg.webp`, `cover.webp`, `cover-mobile.webp`, gerados a partir de `D:\identidade-facil\` (símbolo oficial). `BRANDING_DEFAULTS` mantinha os mesmos caminhos — sem quebra de rotas; a marca CorpServices permanece preservada em `branding/` como identidade do tenant-piloto.
+- **Splash/loader novo** (`index.html` + `public/boot-splash.js`): `#boot-splash` agora fica **fora de `#root`** (não é limpo pelo primeiro render) e usa o símbolo oficial (`facil-simbolo-loader.png`, derivado web 360 px) — sequência marca completa → subtítulo some → "acil" engolido → F pulsando com glow `#00ADA2` sobre `#0B192C`; `prefers-reduced-motion` = marca estática; `main.tsx` chama `facilBootDone()` após o primeiro commit (fade 220 ms, remoção em 260 ms); timeout de 12 s (ou erro de script) exibe recado com link para recarregar mantendo o pulso. Script externo para respeitar `script-src 'self'`; `_headers` com `no-store` para `/boot-splash.js`.
+- **Documentação**: `branding/README.md` com a nova origem (`D:\identidade-facil`, produto Facil) e CorpServices como tenant-piloto; `docs/IDENTIDADE-FACIL.md` com o estado aplicado.
+- **Mobile** (`D:\f`, repositório próprio): mesma identidade aplicada no APK 0.4.17 / versionCode 26 (assets novos, ícone adaptativo, `FacilLoader.tsx` nativo).
+- Ajuste de identidade/visual do produto: subiu o **minor**.
+
 ## [0.26.0] - 2026-12-28
 
 **Identidade visual por empresa — Fase F4 (marca editável, mídia por tenant e login por slug)**

@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.26.0",
+    "version": "0.27.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-28T08:13:14-03:00",
-    "treeHash": "8e70ebfa85b5ea79678f4899aeba83b0531c610aa5ba8ccb9a957cd68a17a421",
-    "fileCount": 255
+    "signedAt": "2026-12-28T23:25:40-03:00",
+    "treeHash": "f0c7503a07128130dfbc08fa59336097200527b928cdf132fc59add873eaabd1",
+    "fileCount": 258
   },
-  "signature": "oT+r3K+WGO+hJAIcvEOCK2Ixz8CFnq/p3QPetdOqUTD9b+NbZStVhIdUr6zpVk0GzI8O7SOtbX/B0+UyUpW2Cw==",
+  "signature": "sxhgmzrjgO7mz3fUSdqB/CpBJoBQiUN5eFAdGN8y1svvllUQg4r1PlsB6jotoKy07xTscM56Gx60aij1WHEhCA==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "3431967ef44636efe37e296e2db77bdc2e429c1af680724ad31c2118eef7b353",
-      "bytes": 67555
+      "sha256": "71139061791cf68b3f1f244850721f89f5270031a3028f7fb57a9b60a401e737",
+      "bytes": 69297
     },
     {
       "path": "LICENSE",
@@ -59,13 +59,13 @@
     },
     {
       "path": "README.md",
-      "sha256": "805c31972defadfbe7816bae7ea4a64fefcba265a06ae0d80c99f1594549a88c",
-      "bytes": 23795
+      "sha256": "3f909c491ea058e30b975690518b5be2daea7250f132414714fafb38e0fdbfa7",
+      "bytes": 23986
     },
     {
       "path": "branding/README.md",
-      "sha256": "7b3f90d722b70007cc8a2aa25ea72a7334b6e20ea97c7b0c69b9931d45068940",
-      "bytes": 4036
+      "sha256": "8393ac4ef09a90106f78ee90e5d4cfd2b5aee54a73f7057e07a6b1b4e539824a",
+      "bytes": 5073
     },
     {
       "path": "branding/capa.jpg",
@@ -118,6 +118,11 @@
       "bytes": 23178
     },
     {
+      "path": "docs/IDENTIDADE-FACIL.md",
+      "sha256": "bb79be33bf72c2b6a1d1241dc49a6f805d314dd2148f2302d9f95d062ec3b31d",
+      "bytes": 5072
+    },
+    {
       "path": "docs/IMPLANTACAO.md",
       "sha256": "f1ea04bc49a63d6cccaafcf951be3c36a2c0d1250eb1d9c6fba6a4d982797848",
       "bytes": 11183
@@ -134,8 +139,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "9ab7f1c306c2073b3a1e4036ad5c3a241e5a268dbfe06d023164b63b17e8be1b",
-      "bytes": 27183
+      "sha256": "72d635703d48b9ddb335d33bf4b9676774fdd665d9bea426aee4323bcd2f5c53",
+      "bytes": 28001
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -349,12 +354,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "2581e8a70d8e4185cd4563b421136486367b95ffc61aab8866a761df0cb57ae5",
+      "sha256": "087c491b148ba618bffb7201f3fc662f68759a18839b80d4b5f14c9cc0b6f12e",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "d86be4dcfe51d5027fa669d4c76f82b363da898e7599c8986687f4507162fd0d",
+      "sha256": "084fd23a91707aa275489ef05cd6008c97317e3bd88ab950374df7c285b4b45d",
       "bytes": 1927
     },
     {
@@ -419,8 +424,8 @@
     },
     {
       "path": "src/client/index.html",
-      "sha256": "dddbbd75c604c8593f1c42f6e260ff63707c0ba053cac629b28cd3c3fc82860b",
-      "bytes": 3114
+      "sha256": "3b84e6940a3f26fec28e89f8867abd79bb113bb370a07e56881db0f6e3889448",
+      "bytes": 8102
     },
     {
       "path": "src/client/lib/api.ts",
@@ -509,8 +514,8 @@
     },
     {
       "path": "src/client/main.tsx",
-      "sha256": "614d6a64bb890643a3462e6c862425520f3ff90c2f374127ed96e1ed62048424",
-      "bytes": 983
+      "sha256": "f64144a9709f5e548dc7f59ea0974bf8abe5e5c824d198ca96df880e4c7161e5",
+      "bytes": 1571
     },
     {
       "path": "src/client/pages/assets.tsx",
@@ -664,68 +669,78 @@
     },
     {
       "path": "src/client/public/_headers",
-      "sha256": "0a2534d6795e8306e622adecd0c81dd26c03134e68a992343ab1b2886f9c952f",
-      "bytes": 1203
+      "sha256": "cc45f01c996969cfa898c65998749efe158c0552e872a09bc7e756652546e971",
+      "bytes": 1246
+    },
+    {
+      "path": "src/client/public/boot-splash.js",
+      "sha256": "dacba98f6d260f6507bc09c79957dab4456bbf98ce1e769f641ecfbcec0485d9",
+      "bytes": 1425
     },
     {
       "path": "src/client/public/branding/apple-touch-icon.png",
-      "sha256": "706f7a36aa3460cd05c44e6fc0ad7fe219824afa086d1a0caf8baa03a4f2ce3a",
-      "bytes": 8372
+      "sha256": "5d100529e5c04a26462b764017ec38603b500386bd7165d3f5a8a6e7149a1550",
+      "bytes": 18907
     },
     {
       "path": "src/client/public/branding/cover-mobile.webp",
-      "sha256": "f20b2f84740f5a2b2af0bbeb11e301d3c71b0d4e2057522b20881e7a6b9efd04",
-      "bytes": 22442
+      "sha256": "3ca5cc63757c3ff6e265f2efbc1c9f93223705fad48b6c3044a54f6279527bdd",
+      "bytes": 10608
     },
     {
       "path": "src/client/public/branding/cover.webp",
-      "sha256": "9d7e44253124d16734df33e8c1db5a87b4d1ee1f70b012582616cf1ccc98a514",
-      "bytes": 188750
+      "sha256": "efcb200a1bf87d23938ae291848f8df4a3d446de958e51e2659ed109f53d25cc",
+      "bytes": 30294
+    },
+    {
+      "path": "src/client/public/branding/facil-simbolo-loader.png",
+      "sha256": "ab7d063f46bcd9e39de34f23c9c4fc7305865bc1d7fc358acf07cbdc854a9c73",
+      "bytes": 35045
     },
     {
       "path": "src/client/public/branding/favicon.png",
-      "sha256": "fe02bd8833a80b951e2505f3b774ecbfda9f20625007abcac2868a81a81032d9",
-      "bytes": 15197
+      "sha256": "3447b63430e5287faabf8118fe4c29eee3608e93fe271d0146a466609135190f",
+      "bytes": 41091
     },
     {
       "path": "src/client/public/branding/icon-192.png",
-      "sha256": "557f110a5200a2a88278421ba12a34a5a7f14b73e3b0fbbdd34c823436b17ede",
-      "bytes": 9357
+      "sha256": "6bb7c1bf4609f0481b87c2b89fad8a0ab3c9310f4637abb9eb59416c68c30237",
+      "bytes": 21022
     },
     {
       "path": "src/client/public/branding/icon-512-maskable.png",
-      "sha256": "e529badece60b37b29ff65ef9ea3bd73ccd8c0d7a2858ab73c9ebc39a15b4d6b",
-      "bytes": 33621
+      "sha256": "337aff7299663651d9517af087510b3d662cb31445202073a0b86a76f8a47a8e",
+      "bytes": 71723
     },
     {
       "path": "src/client/public/branding/icon-512.png",
-      "sha256": "92914f85bf3df826993cefc460a19717c216b4cd6b5f58e2711ad54b32518d51",
-      "bytes": 45425
+      "sha256": "406053fefd2f28d2b747ad0a12ba11b6f4c9636ac4ef1112f66983289b7978da",
+      "bytes": 146907
     },
     {
       "path": "src/client/public/branding/login-bg.webp",
-      "sha256": "eea4b0fc24a291156816e47cf72a648511c3f9c1cc868c16e497b46c8c40d5af",
-      "bytes": 66970
+      "sha256": "e36c449b845f013a26a402d17d65e5d3462d7643a1c969ec92bbf5eec797586f",
+      "bytes": 27834
     },
     {
       "path": "src/client/public/branding/logo-dark.webp",
-      "sha256": "50de2ff29e458a663f33902b62e8a840938fedbe31a45aa3a2b0b107fa5808aa",
-      "bytes": 12164
+      "sha256": "11968b9df4867c789f43817243bcafd3665ca7713d6ed5179487da07ca32735d",
+      "bytes": 18086
     },
     {
       "path": "src/client/public/branding/logo-mark-dark.webp",
-      "sha256": "b7ec56c43c7b955ccc4f8d34262ee1a4f3dc586f1e3df7f72abeeaa12f4cbd23",
-      "bytes": 4840
+      "sha256": "dc5b653ff4c972d98853d1038a7aff6700880d16d33857d05a4008e2e87a1f54",
+      "bytes": 2450
     },
     {
       "path": "src/client/public/branding/logo-mark.webp",
-      "sha256": "9312959a342e5f9d87ca23336cc3ff382e5e4a45b40682e67b081377058678b9",
-      "bytes": 4834
+      "sha256": "dc5b653ff4c972d98853d1038a7aff6700880d16d33857d05a4008e2e87a1f54",
+      "bytes": 2450
     },
     {
       "path": "src/client/public/branding/logo.webp",
-      "sha256": "7d54e275d060947182bb154bd71d79307366d2a02741ee3c0e0c37089915dfa6",
-      "bytes": 11738
+      "sha256": "6c9d3ac46409d4bfc6d264e7ba28c38892d1f613bcf9b1aaf75990af3fe4a060",
+      "bytes": 26854
     },
     {
       "path": "src/client/public/manifest.webmanifest",

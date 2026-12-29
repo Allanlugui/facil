@@ -1,5 +1,18 @@
 # Identidade visual — depósito de imagens
 
+> **Origem atual (28/12/2026): identidade do produto Facil.** A fonte oficial do
+> novo símbolo está em `D:\identidade-facil\` (só leitura; arquivo
+> `facil-simbolo-icon-fundo-transparente.png`). Os processados da marca Facil
+> (mesmos nomes de arquivo) foram gerados a partir dela e aplicados em
+> `src/client/public/branding/` na release 0.27.0 — ver `docs/IDENTIDADE-FACIL.md`.
+>
+> Os arquivos desta pasta (`logo.png`, `logo-escuro.png`, `logo.svg`, `marca.png`,
+> `capa.jpg`, `login-fundo.jpg`, `splash.png`, `image.webp`) são os **originais da
+> marca CorpServices**, preservados sem edição. A marca CorpServices deixou de
+> ser o padrão do produto e passa a valer como **identidade do tenant-piloto
+> `corpservices`** (personalizável via Configurações › Geral › Identidade Visual,
+> F4). Para os demais tenants o padrão é a marca Facil.
+
 Solte aqui as imagens originais, soltas na pasta, com qualquer nome. O agente
 identifica, corta, redimensiona, otimiza, renomeia e coloca cada uma no lugar
 certo do sistema. Os arquivos desta pasta são a **fonte** — nada aqui é editado
@@ -29,7 +42,10 @@ ou apagado.
 1. A cópia processada vive em `src/client/public/branding/` — entra no build junto com o sistema.
 2. Nada vai para a internet: tudo continua local até autorização explícita de deploy.
 
-## O que já foi gerado a partir destes arquivos (19/10/2026)
+## O que foi gerado a partir dos originais CorpServices (19/10/2026 — histórico)
+
+> Substituídos em `src/client/public/branding/` pela marca Facil em 28/12/2026
+> (release 0.27.0). Ficam aqui como registro da marca do tenant-piloto.
 
 | Original (aqui) | Processado (em `src/client/public/branding/`) | Como foi feito |
 |---|---|---|

@@ -342,3 +342,9 @@ A quadragésima nona entrega foi publicada na versão **0.26.0**, em 28/12/2026:
 - Login por `?empresa=<slug>` via `GET /api/branding/public?slug=`: allowlist de apresentação (nome, cor e URLs), 404 uniforme para slug inexistente/inválido e limite básico por IP; `/api/auth/me` e `/api/settings` expõem a marca resolvida com fallback aos padrões.
 - Nova suíte `32-branding.spec.ts` (8 cenários: padrão, upload nos 5 slots, rejeições de tipo/tamanho/slot, isolamento cross-tenant, 404 uniforme, validação de PATCH, remoção) + ajustes de contagem em `08` e `29`; 34 arquivos / 251 testes verdes. Mobile `D:\f` não foi alterado.
 - Funcionalidade nova de marca por empresa: subiu o **minor**.
+
+A quinquagésima entrega foi publicada na versão **0.27.0**, em 28/12/2026:
+**Identidade visual do produto Facil aplicada (minor)**.
+- Doze processados da marca Facil substituem os arquivos em `src/client/public/branding/` com os mesmos nomes (`BRANDING_DEFAULTS` inalterado; CorpServices vira tenant-piloto com originais preservados em `branding/`).
+- Splash `#boot-splash` fora de `#root` com o símbolo oficial (`facil-simbolo-loader.png`), sequência marca → "acil" engolido → pulso com glow `#00ADA2` sobre `#0B192C`, `facilBootDone()` após o primeiro commit do React, timeout de 12 s com link e `prefers-reduced-motion` estático (`boot-splash.js` externo pela CSP). App Android recebe a mesma identidade no APK 0.4.17 (repositório próprio).
+- Ajuste de identidade/visual do produto: subiu o **minor**.
