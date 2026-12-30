@@ -2,7 +2,7 @@
 
 Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
-## SAAS MULTI-TENANT (26/12/2026) — F6 EXECUTADA (0.28.0), próxima F5/F7; wipe segue pendente de confirmação (só após F7/gates)
+## SAAS MULTI-TENANT (26/12/2026) — F1-F4/F6 executadas; F7 EXECUTADA (30/12/2026); fila pós-F7 abaixo
 
 Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
 
@@ -56,12 +56,48 @@ Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`)
       `33-company-lifecycle.spec.ts`, 35 arquivos / 254 testes verdes. Evidências em `STATUS.md`
       e D-86. **Ressalva:** prazos legais não validados por advogado; texto legal não certificado
       em fonte oficial._
-- [ ] **F5 Mobile:** `AppMeta` com branding + cache/fila escopados por empresa+usuário.
-- [ ] **F7 Corte:** limpeza definitiva do banco (L2/L3 do plano) + smoke com 2 empresas teste
+- [x] **F7 Corte:** limpeza definitiva do banco (L2/L3 do plano) + smoke com 2 empresas teste
       + matriz de retenção/eliminação por tipo de dado (seção 8 do plano; validar prazos com
       advogado/contador) e ciclo suspended → exportação → eliminação → expiração de backups.
-- [ ] **Decisões pendentes do titular:** e-mail único global vs por empresa; super-admin acessa
-      dados de cliente?; domínio/subdomínio por empresa já?; ícone único do APK aceito?
+      _F7 executada (30/12/2026): backup final em `D:\backups\facil-f7-20261230\` (D1 remoto +
+      19 objetos R2 + manifesto); conta real de plataforma em `cmp_platform`
+      (`allanestq@gmail.com`); wipe de produção mantendo `companies` 2, `permissions` 69,
+      `roles` 15, `role_permissions` 312, `settings` 39 (`brand.*` zeradas), 3 usuários (2 admins
+      CorpServices + conta de plataforma), `d1_migrations` 38; estrutura mínima CorpServices
+      reseminada (unidade `MATRIZ`, local `ALM-01` almoxarifado, categorias/UOMs/formas/bases
+      de referência); R2 só com `downloads/facil-tecnico.apk`; pós-wipe `/api/health` 200 0.28.0,
+      anônimos 401, APK 200 31.567.051 bytes. Sem código alterado/deploy. Evidências em
+      `STATUS.md` e D-87. **NÃO VALIDADO:** login real dos mantidos em produção e restore do
+      backup de 30/12 (só o de 26/12 testado)._
+- [ ] **F5 restante (mobile `D:\f`):** escopar o cache SQLite e a fila offline do app por
+      empresa+usuário (hoje zero referência a `company_id`/`companyId` em `D:\f\src`;
+      `cache_kv`/`queue_ops` são globais) + `AppMeta` com branding + commitar a árvore mobile
+      (backlog não commitado desde a 0.4.1).
+
+### Fila pós-F7 (auditada contra `PLANO-SAAS.md` + código + banco, 30/12/2026)
+
+Ordem confirmada pelo titular ("antes de avançar para qualquer nova etapa, concluímos o que
+estamos fazendo e o que ficou pendente"):
+
+1. [ ] **F5 restante** (acima): escopo por empresa+usuário de cache/fila do app + commit da
+       árvore mobile.
+2. [ ] **Eliminar empresa:** endpoint de plataforma com prévia de impacto + confirmação +
+       auditoria (fecha o ciclo `suspended → export → eliminação` da seção 8.2 do plano; hoje
+       só existem suspender/exportar em `routes/platform.ts`).
+3. [ ] **Painel Plataforma — sistema web desktop separado:** fase nova (fora do plano original,
+       D-88) — projeto/deploy próprio fora do site Facil, desktop-first, acessado só pelo
+       navegador no PC por Cloudflare Access (código por e-mail) + login de plataforma; PWA
+       instalável opcional como atalho; sem APK/app nativo e sem relação com o repo mobile
+       `D:\f`. v1: empresas/suspender/exportar/saúde; v2: métricas Cloudflare; anti-bot por
+       último. **Não construir antes dos itens 1-2.**
+4. [ ] **F8 billing.**
+5. [ ] **Anti-bot/domínio por empresa** (por último, decisão do titular).
+
+- **Decisões do titular — resolvidas na auditoria de 30/12/2026:** e-mail único global
+  (implementado: `users.email UNIQUE` desde a F3); super-admin sem acesso a dados de cliente
+  exceto exportação auditada (D-84 + exceção documentada na F6, D-86); ícone único do APK
+  (limitação aceita na prática). **Pendente de decisão formal:** domínio/subdomínio por
+  empresa e anti-bot (último item da fila).
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 

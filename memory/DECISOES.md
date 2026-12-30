@@ -1699,3 +1699,75 @@
   público conferido por download).
 - **Fora desta release:** F7 (wipe), F5 (mobile branding), F8 (billing), revisão jurídica
   independente dos prazos, DPA assinado, exportação iniciada pelo próprio cliente.
+
+## D-87 - SaaS/F7: corte definitivo em produção executado (30/12/2026) - EXECUTADO
+
+- **Backup final:** `D:\backups\facil-f7-20261230\` — `d1-remoto-pre-f7.sql` (129.817.195
+  bytes, SHA-256 `7BE7F4C2503E2B76AED751230BA5C5EA67481AC6F637030D566DDCE79366B86F`), 19
+  objetos do R2 `facil-attachments` baixados em `r2/<key>` (inventário em
+  `r2-inventory-pre.json`, hashes em `r2-download-manifest.json`), `MANIFEST.txt` com
+  contagens pré-wipe das 67 tabelas. `downloads/facil-tecnico.apk` não foi baixado nem
+  apagado (mantido vivo, APK 0.4.18, 31.567.051 bytes).
+- **Conta real de plataforma:** criada por `scripts/create-platform-admin.mjs --remote`
+  (script original falhou no `spawnSync npx.cmd` no Windows; cópia temporária executando o
+  `wrangler.js` via `process.execPath` fez a criação, sem alterar o repo). `cmp_platform`,
+  `allanestq@gmail.com` ("Allan Lima (Plataforma)"), `usr_b601121b-7be4-400e-b93f-e57960df6cf5`,
+  perfil `role_platform_admin`, `is_platform_admin=1`, `must_change_password=1`. Senha
+  temporária gravada apenas em `D:\backups\facil-f7-20261230\platform-admin-temp-password.txt`
+  (uso único; nunca registrada em memória/log).
+- **Keep-list do wipe (D1 remoto):** `companies` 2 (`cmp_corpservices`, `cmp_platform`);
+  `permissions` 69; `roles` 15; `role_permissions` 312; `settings` 39 (`brand.*` zeradas em
+  ambas as empresas; `company.*`/`mail.*` da CorpServices mantidas; `cmp_platform` com
+  `company.name`/`company.timezone`); `users` 3 — 2 admins CorpServices (`jallanluiz@gmail.com`
+  id `127bae6c-f3ec-474a-85f7-6442bb747868` e `admsis@corpservices.com.br` id
+  `862592f9-48c5-4b48-9ba8-6684e459bdf4`, ambos `role_admin`, `unit_id`/`department_id` NULL)
+  + conta de plataforma; `d1_migrations` 38. Apagados: todas as tabelas operacionais/LGPD
+  (43 `COMPANY_TABLES` + 16 `CHILD_TABLES` de `company-export.ts`), `sessions`, `audit_log`,
+  `counters`, `notifications`, `email_outbox`, `integration_outbox` e as 5 tabelas avulsas
+  de teste em produção (`consents_full`, `consents_test`, `data_subjects_test`,
+  `legal_bases_test`, `test_table`).
+- **`user_intake`:** apagada com segurança — criada sob demanda no primeiro intake por
+  `INSERT OR IGNORE` em `src/worker/routes/intake.ts` (linhas 72-88).
+- **Reseed mínimo CorpServices:** não existe seed isolado exportado em `provisioning.ts`
+  (só `provisionCompany`/`findCompanyBySlug`/`listCompanies`); os dados de referência foram
+  copiados para tabelas temporárias `_f7_*`, restaurados das mesmas linhas e as temporárias
+  removidas: 1 unidade `MATRIZ` (`54633973-4c13-4ed3-b779-6d6eb51149d5`, "Corpservices Group
+  - Matriz"), 1 local `ALM-01` "Almoxarifado Central" (`0aba1d29-46f2-4541-8246-23855aed24d0`,
+  tipo `almoxarifado`, path "Almoxarifado Central"), `legal_bases` 10, `location_types` 11,
+  `uoms` 12, `ticket_categories` 8, `product_categories` 9 (hierarquia preservada),
+  `asset_categories` 9, `payment_methods` 6. `cmp_platform` sem dados operacionais. Sem
+  função exportada de seed isolada, o reseed foi SQL direto documentado (`f7-02-restore.sql`).
+- **R2:** 19 objetos apagados por chave via `wrangler r2 object delete --remote`
+  (`r2-delete-log.json`, 0 falhas); bucket confirmado com 1 objeto apenas
+  (`downloads/facil-tecnico.apk`, 31.567.051 bytes).
+- **Verificação pós-wipe (somente leitura):** 67 tabelas, 15 não-zero (companies 2, users 3,
+  permissions 69, roles 15, role_permissions 312, settings 39, estrutura reseminada;
+  `d1_migrations` 38 fora da contagem das 67); `platform_admins=1`, admins CorpServices=2;
+  `orphan updated_by=0`; `/api/health` 200 release 0.28.0; `/build-info.json` 0.28.0;
+  anônimo `/api/tickets` 401 e `/api/platform/companies` 401; GET público
+  `/downloads/facil-tecnico.apk` 200 `Content-Length` 31567051 e SHA-256
+  `46BC2BBFB88E349797065BD95345F05E177180C4C23D961E7A2B53266B630436` (local = remoto);
+  `git status` web sem arquivos rastreados alterados (`ux-shots/` intocado). Sem migration,
+  sem deploy, zero mudança de código de produto.
+- **Não validado:** login real em produção dos usuários mantidos e da conta de plataforma
+  (senha temporária não usada nesta sessão); restore do backup de 30/12 (só o backup de
+  26/12 teve restore testado); prazos legais com advogado/contador.
+- **Desvios da keep-list:** nenhum item da keep-list foi perdido; `consents_full`,
+  `consents_test`, `data_subjects_test`, `legal_bases_test` e `test_table` (tabelas avulsas
+  de teste em produção, fora das migrations) foram apagadas por não integrarem o produto.
+
+## D-88 - Painel Plataforma: sistema web desktop separado (30/12/2026) - DESENHO APROVADO, NÃO CONSTRUÍDO
+
+- **Definição (adendo do titular, 30/12/2026):** o painel de administração da plataforma
+  (D-87/F7 e seção 8 do plano SaaS) NÃO é aplicativo mobile. É um **sistema web para
+  desktop**, projeto e deploy próprios, fora do site Facil, com layout desktop-first (telas
+  largas, tabelas de empresas, teclado/mouse), acessado apenas pelo navegador no PC. PWA
+  instalável é opcional como atalho. APK, app nativo e qualquer relação com o repo mobile
+  `D:\f` estão FORA.
+- **Acesso:** Cloudflare Access (código por e-mail) + login de plataforma.
+- **Escopo por versão:** v1 — empresas, suspender, exportar, saúde; v2 — métricas Cloudflare;
+  anti-bot por último (decisão do titular).
+- **Ordem na fila pós-F7:** somente depois de (1) F5 restante (cache/fila do app por
+  empresa+usuário + commit da árvore mobile) e (2) eliminação de empresa (endpoint de
+  plataforma com prévia de impacto + confirmação + auditoria). Registrar em `TODO.md` como
+  fase nova; não construir nesta sessão.

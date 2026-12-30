@@ -1,7 +1,7 @@
 # Plano SaaS Multi-tenant — Facil (26/12/2026)
 
-**Estado: PLANEJADO. Backup geral VALIDADO. Nenhum código alterado. Nenhum dado apagado.**
-A limpeza do banco e a transformação SaaS aguardam confirmação de escopo do titular (gate destrutivo).
+**Estado: EM EXECUÇÃO — F1, F2, F3, F4 e F6 executadas e publicadas (0.23.0–0.28.0); F7 (corte/wipe em produção) executada em 30/12/2026 (D-87); F5 restante e F8 pendentes.**
+Fila pós-F7 auditada em `TODO.md` (F5 restante → eliminar empresa → Painel Plataforma desktop separado, D-88 → F8 billing → anti-bot/domínio por último); decisões D-82 a D-88 em `DECISOES.md`; evidências em `STATUS.md`. A seção 1 abaixo é o diagnóstico histórico de 26/12/2026 (anterior à F1).
 
 ## 1. Diagnóstico atual (verificado no código em 26/12/2026)
 
