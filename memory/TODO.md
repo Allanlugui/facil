@@ -69,18 +69,21 @@ Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`)
       anônimos 401, APK 200 31.567.051 bytes. Sem código alterado/deploy. Evidências em
       `STATUS.md` e D-87. **NÃO VALIDADO:** login real dos mantidos em produção e restore do
       backup de 30/12 (só o de 26/12 testado)._
-- [ ] **F5 restante (mobile `D:\f`):** escopar o cache SQLite e a fila offline do app por
-      empresa+usuário (hoje zero referência a `company_id`/`companyId` em `D:\f\src`;
-      `cache_kv`/`queue_ops` são globais) + `AppMeta` com branding + commitar a árvore mobile
-      (backlog não commitado desde a 0.4.1).
+- [x] **F5 restante (mobile `D:\f`):** escopar o cache SQLite e a fila offline do app por
+      empresa+usuário + commitar a árvore mobile.
+      _F5 executada (30/12/2026, APK 0.4.19/vc28): escopo por `user.id` em `src/db.ts` (cache
+      `${userId}:${key}` e `queue_ops.user_id` em todas as leituras), fail-closed sem usuário,
+      `setScopeUserId` síncrono no render do `AuthProvider` + `queryClient.clear()` na troca;
+      commits `a1820fb` e `add30f0` (árvore mobile limpa); APK 0.4.19 publicado no link
+      (SHA-256 `9C27A6E2…A61`). Evidências em `STATUS.md`. **NÃO VALIDADO:** aparelho real._
 
 ### Fila pós-F7 (auditada contra `PLANO-SAAS.md` + código + banco, 30/12/2026)
 
 Ordem confirmada pelo titular ("antes de avançar para qualquer nova etapa, concluímos o que
 estamos fazendo e o que ficou pendente"):
 
-1. [ ] **F5 restante** (acima): escopo por empresa+usuário de cache/fila do app + commit da
-       árvore mobile.
+1. [x] **F5 restante** (acima): escopo por empresa+usuário de cache/fila do app + commit da
+       árvore mobile. _Concluída em 30/12/2026 (APK 0.4.19)._
 2. [ ] **Eliminar empresa:** endpoint de plataforma com prévia de impacto + confirmação +
        auditoria (fecha o ciclo `suspended → export → eliminação` da seção 8.2 do plano; hoje
        só existem suspender/exportar em `routes/platform.ts`).
