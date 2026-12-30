@@ -40,6 +40,14 @@ Extrair conhecimento reutilizavel para o cerebro global.
 
 Nao tratar o cerebro global como espelho da memoria local.
 
+## Regra permanente: limpeza é só de DADOS, nunca de UI (2026-12-30)
+
+Correção de escopo do titular (D-93) após a 0.31.0:
+
+- Pedidos de limpeza, wipe, reset, "apagar dados da empresa", "limpar configurações/campos" significam **exclusivamente apagar/zerar registros e valores no banco/R2** nos campos/tabelas explicitamente indicados.
+- **PROIBIDO** remover, esconder, comentar ou ocultar campos, labels, seções, abas, cartões, módulos, links de menu, rotas ou permissões da interface (ou alterar telas para ficar "mais enxuta" por interpretação própria), salvo quando o titular disser EXPLICITAMENTE e literalmente "remova o campo/cartão/menu da tela" (e ainda assim, confirmar listando exatamente o que sai da UI antes).
+- Na dúvida entre "limpar valor" e "remover campo": assumir sempre limpar apenas o valor/dado e perguntar se restar ambiguidade — nunca remover UI por conta própria.
+
 ## Execucao Autonoma Continua
 
 Apos validar uma sub tarefa, consultar o proximo item de TODO

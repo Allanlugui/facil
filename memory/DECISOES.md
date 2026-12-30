@@ -1967,3 +1967,25 @@
 - **Não validado:** interação real em navegador de produção (wizard e nova tela de
   Configurações), login real pós-0.31.0 e clique real admin nas permissões — só testes
   automatizados em D1 isolado.
+
+## D-93 — Correção de escopo: Configurações completa restaurada/reorganizada, limpeza é só de DADOS (30/12/2026) - PUBLICADA (0.31.2)
+
+- **Erro de escopo da 0.31.0 (reconhecido pelo titular):** D-92 interpretou "limpar
+  configurações/campos" como retirada de cartões/abas da tela Configurações. O titular
+  esclareceu que pediu apenas limpeza de dados em campos específicos, não remoção de UI.
+- **Correção (0.31.2, publicada em 30/12/2026 após verificação local completa e autorização do titular):**
+  `src/client/pages/settings.tsx` restaurado da versão pré-0.31.0 (`5d52041`, todos os
+  componentes internos e campos preservados) e reorganizado apenas na moldura: grupos
+  "Dados e aparência da empresa", "Parâmetros operacionais" e "Módulos, cadastros e
+  relatórios" (8 seções + 7 atalhos originais, via `components/settings/settings-groups.ts`,
+  `SettingsOverview`, `SettingsSectionNav`). `GET /api/settings` projeta o `SETTINGS_CATALOG`
+  completo (27 chaves) com defaults de runtime (`CATALOG_DEFAULT_VALUE`) para chaves sem
+  linha no banco, somente leitura (sem gravar); `PATCH` segue inserindo a linha quando
+  ausente. Nenhum dado de produção foi restaurado.
+- **Regra permanente registrada em `memory/AGENTS.md`:** "limpeza é só de DADOS, nunca de
+  UI" — nunca remover campos/módulos/cartões sem pedido explícito e literal do titular.
+- **Contenção cumprida e liberada:** durante a preparação, produção permaneceu em 0.31.1 sem
+  sign/deploy/tag/push; após auditoria local aprovada e autorização explícita do titular, a
+  0.31.2 foi assinada (tree `3735758eb87a66f0fcef4065e377f6fa5141fac31789c066515e1d47dd013795`),
+  publicada (Worker `0c551694-f1d5-4bff-ac0c-ad05b7c2fe77`), commitada (`ff1966c`) e tagueada
+  (`v0.31.2`), com contagens D1 pré = pós (banco intocado, sem migration).

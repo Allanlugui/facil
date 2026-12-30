@@ -130,8 +130,12 @@ estamos fazendo e o que ficou pendente"):
       concede 71/71 a todo `role_admin`; `PUT/PATCH /roles/:id` liberam o Administrador com
       guarda mínima `users.permissions`; UI de perfis atualizada. Evidências em `STATUS.md` e
       D-92.
-- [x] **Configurações enxuta:** somente cartões Geral, Identidade Visual e Usuários (demais
-      áreas seguem nas URLs próprias).
+- [x] **Configurações enxuta (ERRO DE ESCOPO — corrigido e PUBLICADO na 0.31.2):** a 0.31.0
+      removeu cartões/seções da tela por interpretação indevida; o titular pediu apenas
+      limpeza de dados. A 0.31.2 publicada restaura todos os campos/cartões/atalhos originais
+      (com ícones próprios) e reorganiza por grupos, mantendo os dados limpos e o GET de
+      settings projetando o catálogo; regra permanente em `memory/AGENTS.md` e D-93. Ver
+      `STATUS.md` (0.31.2). Aguardando validação do titular no navegador após Ctrl+F5.
 - [x] **Limpeza dirigida da CorpServices:** mantidos `company.*` (idênticos ao backup),
       `brand.*` válidos (sem `brand.favicon`), os 2 admins e `role_admin` com 71 permissões;
       removidos demais perfis/settings/estrutura/cadastros de referência; `cmp_platform` e
@@ -186,6 +190,9 @@ estamos fazendo e o que ficou pendente"):
       configuração (aparece só 1 vez por empresa; dados da companhia já vêm preenchidos).
 - [ ] Conferir o perfil Administrador (editar permissões e salvar) e o módulo Base Legal LGPD
       salvando normalmente (`legal.view`/`legal.manage` presentes no catálogo).
+- [ ] Após a publicação da 0.31.2: abrir Configurações na CorpServices (Ctrl+F5) e conferir a
+      tela completa (todos os cartões/8 seções/7 atalhos com ícones próprios + campos com
+      dados limpos projetados) e o assistente de primeira configuração no 1º login.
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 
