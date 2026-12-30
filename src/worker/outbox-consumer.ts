@@ -124,7 +124,9 @@ export async function runOutboxConsumer(env: {
           `UPDATE integration_outbox
               SET status = 'sent', processed_at = ?, next_attempt_at = NULL
             WHERE id = ?`,
-        ).bind(now, row.id);
+        )
+          .bind(now, row.id)
+          .run();
         sent++;
       } else {
         const text = await response.text();
@@ -159,12 +161,16 @@ async function markFailed(
       `UPDATE integration_outbox
           SET status = 'failed', processed_at = ?, last_error = ?, next_attempt_at = NULL
         WHERE id = ?`,
-    ).bind(now, error.slice(0, 1000), id);
+    )
+      .bind(now, error.slice(0, 1000), id)
+      .run();
   } else {
     await env.DB.prepare(
       `UPDATE integration_outbox
           SET status = 'pending', last_error = ?, next_attempt_at = ?
         WHERE id = ?`,
-    ).bind(error.slice(0, 1000), nextAttemptAt(attempts), id);
+    )
+      .bind(error.slice(0, 1000), nextAttemptAt(attempts), id)
+      .run();
   }
 }

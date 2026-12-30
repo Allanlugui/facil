@@ -52,6 +52,9 @@
   "observability": {
     "enabled": true
   },
+  // Cron unico do Worker: consome o `integration_outbox` a cada 5 minutos.
+  // O handler `scheduled` em src/worker/index.ts processa qualquer disparo
+  // (event.cron e esta expressao cron, nao um rotulo).
   "triggers": {
     "crons": ["*/5 * * * *"]
   },

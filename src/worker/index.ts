@@ -247,13 +247,16 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
-  async scheduled(event, env, _ctx) {
-    if (event.cron === "outbox-consumer") {
-      await runOutboxConsumer(env as {
-        DB: D1Database;
-        TICKET_INTAKE_KEY?: string | null;
-        SERVICENOW_INSTANCE_URL?: string | null;
-      });
-    }
+  async scheduled(_event, env, _ctx) {
+    // O unico gatilho configurado e `triggers.crons = ["*/5 * * * *"]` em
+    // wrangler.jsonc; no Workers `event.cron` e a expressao cron, nunca o
+    // rotulo antigo "outbox-consumer" (que fazia o cron nunca processar).
+    // Qualquer disparo scheduled deste Worker consome o outbox; sem
+    // TICKET_INTAKE_KEY/SERVICENOW_INSTANCE_URL o consumidor pula sozinho.
+    await runOutboxConsumer(env as {
+      DB: D1Database;
+      TICKET_INTAKE_KEY?: string | null;
+      SERVICENOW_INSTANCE_URL?: string | null;
+    });
   },
 } satisfies ExportedHandler<Env>;

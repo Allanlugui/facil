@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.29.1",
+    "version": "0.30.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-30T10:56:19-03:00",
-    "treeHash": "e4b73444090f66f1eb6e1beb510e98bbfcd72e80304e16cb6a2f1714addc5c2e",
-    "fileCount": 266
+    "signedAt": "2026-12-30T11:14:26-03:00",
+    "treeHash": "0636f94cc7860713c4908d53109806af8f878ddb854f0f00d5b5b0b780d8fbb4",
+    "fileCount": 267
   },
-  "signature": "TSgjpcs3LtnbYBSyImoYrsAgisuaYINCFQoFgUKBeJm90cUnqNoSvcKa1ioeVPrepjzIyVD9pMGDX3H0MG6EBA==",
+  "signature": "GuTIZ3//GoThKTwRm/pka1JdluQlCCkwBjz+LpBOp58OHs8a4ZYMrM6iG6DaeZPg3qb2Nc/FjAKdYpyfUk/hAw==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "fcf68c2fa3cd82684359c457eee7dfb4aa5f364f18ffbf4b794c0ac3f7605aae",
-      "bytes": 79702
+      "sha256": "5872e2636d2bd68c237c3c056730a1a5128bec70ed828da014cfc4349a02911c",
+      "bytes": 81984
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "7ba24b83fad7bcfd94f91e5523ed345594e1322e0e80c2c8d20ae75d054e3632",
-      "bytes": 26664
+      "sha256": "55f8293cb382e5ecb9d32f5d13ed25cddc7d05bcab9c83c0cad7b7373a4e9fc2",
+      "bytes": 26960
     },
     {
       "path": "branding/README.md",
@@ -154,8 +154,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "0e8b7788431315e041ffd07ed47617b27b6bd47036536a0a762ee48f9bad45ee",
-      "bytes": 32150
+      "sha256": "b46fad93c062019ff9ad634d622318f7a208a7be8a6301789473ddf7d3734171",
+      "bytes": 33226
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -369,12 +369,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "ae76ebae789274d109aa1361f2699fe12747aacca9d02ffb964a69056aededc1",
+      "sha256": "cf13cd87ed48a317b2b26608bb9236513553dce508e29256e44efadb19597939",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "499943073ec50cb66c74db3ec19d1bc0c17328061d4206d3e55c6785f55d3247",
+      "sha256": "2b93e6e0dbd357a18152b072f08836a59ae6caa51a2c7d9eb09339ac22902162",
       "bytes": 1927
     },
     {
@@ -874,8 +874,8 @@
     },
     {
       "path": "src/worker/index.ts",
-      "sha256": "7bab1b821a81b6003b2c4b9f32fc2c074a9e88da3274b6314d6f3fa5bc9cda18",
-      "bytes": 9996
+      "sha256": "d7fdf5976075e44d3983a6c102982d67d6258f4f3614db9f2951ac3021770387",
+      "bytes": 10307
     },
     {
       "path": "src/worker/legal.ts",
@@ -899,8 +899,8 @@
     },
     {
       "path": "src/worker/outbox-consumer.ts",
-      "sha256": "d4dde03662ed33a202398944ce11334a151e3c33b3a6c256355248896b87005d",
-      "bytes": 5376
+      "sha256": "e24a8b21b41713d27e7dc626533852c52a086fad090ce1781c56466742146713",
+      "bytes": 5444
     },
     {
       "path": "src/worker/outbox.ts",
@@ -1019,8 +1019,8 @@
     },
     {
       "path": "src/worker/routes/platform.ts",
-      "sha256": "0cb0b7b880663440dd601976e9bde21d264c96b05d1d86566430ec5882e596cd",
-      "bytes": 12979
+      "sha256": "822fa7a978154f7e3f05c496d1c40eea72f5060567c7590e44769ba91cf68597",
+      "bytes": 16088
     },
     {
       "path": "src/worker/routes/purchases.ts",
@@ -1303,6 +1303,11 @@
       "bytes": 31696
     },
     {
+      "path": "tests/35-platform-audit-and-cron.spec.ts",
+      "sha256": "472847fb72d2d45f0421ad8588fd5bab7da840b714b3eab305cad87530245a45",
+      "bytes": 11350
+    },
+    {
       "path": "tests/helpers.ts",
       "sha256": "6a6f9b2cca9aa23dea04c715771f74c425a5e7b714d2892a1c8732fd55080fe6",
       "bytes": 15236
@@ -1344,8 +1349,8 @@
     },
     {
       "path": "wrangler.jsonc",
-      "sha256": "0e27191563d22a53823fc050eb86a8d83d62121463fc50e1b691fa5e3ec9c427",
-      "bytes": 1793
+      "sha256": "2085d1892ac992b3485d2fcb864b9cbf2e8066e321cd5e7508c0f086d2adad38",
+      "bytes": 2001
     }
   ]
 }

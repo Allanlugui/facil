@@ -370,3 +370,9 @@ A quinquagésima terceira entrega foi publicada na versão **0.29.1**, em 30/12/
 - `docs/DPA-MODELO.md` criado: minuta Controlador × Operador (documento-modelo, **não é parecer jurídico**; revisão de advogado obrigatória; snapshot JURBR 2026-10-21 sem vigência certificada), 12 cláusulas + Anexo I (tratamento por módulo) e Anexo II (suboperadores, incluindo Cloudflare Workers/D1/R2 e Gmail SMTP opcional), ciclo de eliminação idêntico a `docs/RETENCAO-LGPD.md`.
 - `memory/PROBLEMAS.md` P-21 corrigido para RESOLVIDO pela 0.7.4 com cron/endpoint conferidos no código e ressalva operacional (secrets + homologação do integrador); observação registrada do guard `event.cron` divergente do gatilho.
 - Sem migration e sem mudança de runtime; **36 arquivos / 260 testes verdes**. Correção + documentação: subiu o **patch**.
+
+A quinquagésima quarta entrega foi publicada na versão **0.30.0**, em 30/12/2026:
+**Auditoria da plataforma e cron do outbox corrigido (minor)**.
+- `GET /api/platform/audit` (só conta de plataforma): eventos de `audit_log` exclusivamente de `cmp_platform`; recusa `companyId`/`company_id` com 400; `limit` 1..100, `offset`, `action` e `entityId` em allowlist; resposta `{ items, total, limit, offset }` com campos da UI do Painel Plataforma externo.
+- Cron do outbox: `scheduled` em `src/worker/index.ts` chamava o consumidor só quando `event.cron === "outbox-consumer"`, mas o gatilho configurado é `*/5 * * * *`; agora processa qualquer disparo `scheduled` (consumidor continua pulando sem chaves). Corrigido também o `.run()` ausente nas atualizações de status do `integration_outbox` (`sent`/`failed`/`pending`).
+- Nova suíte `35-platform-audit-and-cron.spec.ts` (4 cenários, incluindo o handler `scheduled` real com `event.cron = "*/5 * * * *"`); **37 arquivos / 264 testes verdes**. Sem migration. Funcionalidade nova na API de plataforma: subiu o **minor**.

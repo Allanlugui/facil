@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.30.0] - 2026-12-30
+
+**Preparação do Painel Plataforma externo: auditoria da plataforma (`GET /api/platform/audit`) e correção do cron do outbox (`*/5 * * * *`)**
+
+- **`GET /api/platform/audit`** (só `requirePlatformAdmin`, fonte do Painel Plataforma externo): devolve **apenas** eventos de `audit_log` com `company_id = cmp_platform`; qualquer parâmetro `companyId`/`company_id` é recusado com 400 ("Filtro de empresa não é permitido.") e nunca há filtro por tenant. Query params em allowlist: `limit` (1..100, padrão 50), `offset` (>= 0), `action` (até 80 chars `[A-Za-z0-9._-]`) e `entityId` (até 80 chars `[A-Za-z0-9._:@-]`) — fora disso 400. Resposta `{ items, total, limit, offset }`, ordenado `created_at DESC, id DESC`, com `id, module, action, entityType, entityId, actorId, actorName, result, reason, createdAt` (nomes reais de `audit_log`).
+- **Cron do outbox corrigido:** `src/worker/index.ts` `scheduled` filtrava `event.cron === "outbox-consumer"`, mas no Workers `event.cron` é a expressão do gatilho (`*/5 * * * *` em `wrangler.jsonc`) — o guard nunca casava e o cron não processava nada. Agora qualquer disparo `scheduled` do Worker chama `runOutboxConsumer` (o consumidor continua pulando em silêncio sem `TICKET_INTAKE_KEY`/`SERVICENOW_INSTANCE_URL`). No mesmo fluxo, as três atualizações de status do consumidor (`sent`, `failed`, `pending`/backoff) terminavam em `.bind()` sem `.run()` e não persistiam — corrigido com `.run()`.
+- **Testes:** nova suíte `tests/35-platform-audit-and-cron.spec.ts` (4 cenários): anônimo 401/tenant 403/`companyId`/`company_id` 400/params inválidos 400; listagem só com eventos de `cmp_platform` (marcador de tenant excluído), paginação, filtro `action` e `entityId`, total conferido no banco; handler `scheduled` real do Worker chamado com `event.cron = "*/5 * * * *"` processando uma linha pendente de `integration_outbox` até `status='sent'` com fetch stubado; e sem chaves o `scheduled` não chama a rede. Suíte completa: **37 arquivos / 264 testes verdes**.
+- Sem migration e sem alteração no frontend web; `check:api` segue 77 caminhos × 199 rotas do worker (rota nova é server-only, consumida pelo painel externo). Funcionalidade nova na API de plataforma: subiu o **minor**.
+
 ## [0.29.1] - 2026-12-30
 
 **Fechamento das 3 pendências técnicas antes do Painel Plataforma: script de conta de plataforma no Windows, modelo DPA e memória P-21 (sem migration, sem mudança de runtime)**

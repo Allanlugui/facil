@@ -20,7 +20,7 @@ import {
   previewCompanyDeletion,
 } from "../company-delete";
 import { exportCompanyArchive } from "../company-export";
-import { oneRow } from "../db";
+import { allRows, countRows, oneRow } from "../db";
 import { badRequest, conflict, notFound, parseBody } from "../errors";
 import { listCompanies, provisionCompany } from "../provisioning";
 import { PLATFORM_COMPANY_ID } from "../tenant";
@@ -259,6 +259,99 @@ router.get("/companies/:id/export", async (c) => {
       "content-disposition": `attachment; filename="${result.fileName}"`,
       "cache-control": "private, no-store",
     },
+  });
+});
+
+/**
+ * Auditoria da plataforma (0.30.0) — somente eventos gravados na empresa de
+ * plataforma (`cmp_platform`), para o Painel Plataforma externo.
+ *
+ * Nunca expõe eventos de empresas clientes: o `company_id` é fixo no
+ * servidor (não vem da query) e qualquer tentativa de filtrar por empresa
+ * (`companyId`/`company_id`) é recusada com 400. Query params em allowlist:
+ * `limit` (1..100, padrão 50), `offset` (>= 0), `action` e `entityId`.
+ */
+router.get("/audit", async (c) => {
+  const url = new URL(c.req.url);
+  if (url.searchParams.has("companyId") || url.searchParams.has("company_id")) {
+    throw badRequest("Filtro de empresa não é permitido.");
+  }
+
+  const intParam = (name: string, fallback: number, min: number, max: number): number => {
+    const raw = url.searchParams.get(name);
+    if (raw === null || raw.trim() === "") return fallback;
+    if (!/^\d+$/.test(raw.trim())) {
+      throw badRequest(`Parâmetro ${name} inválido.`);
+    }
+    const value = Number(raw.trim());
+    if (!Number.isSafeInteger(value) || value < min || value > max) {
+      throw badRequest(`Parâmetro ${name} fora do intervalo permitido (${min}..${max}).`);
+    }
+    return value;
+  };
+
+  const limit = intParam("limit", 50, 1, 100);
+  const offset = intParam("offset", 0, 0, 100_000);
+
+  const action = url.searchParams.get("action")?.trim() ?? "";
+  if (action && (action.length > 80 || !/^[A-Za-z0-9._-]+$/.test(action))) {
+    throw badRequest("Parâmetro action inválido.");
+  }
+  const entityId = url.searchParams.get("entityId")?.trim() ?? "";
+  if (entityId && (entityId.length > 80 || !/^[A-Za-z0-9._:@-]+$/.test(entityId))) {
+    throw badRequest("Parâmetro entityId inválido.");
+  }
+
+  const clauses: string[] = ["a.company_id = ?"];
+  const params: (string | number)[] = [PLATFORM_COMPANY_ID];
+  if (action) {
+    clauses.push("a.action = ?");
+    params.push(action);
+  }
+  if (entityId) {
+    clauses.push("a.entity_id = ?");
+    params.push(entityId);
+  }
+  const where = `WHERE ${clauses.join(" AND ")}`;
+
+  const total = await countRows(c.env.DB, `SELECT COUNT(*) FROM audit_log a ${where}`, params);
+  const rows = await allRows<{
+    id: string;
+    module: string;
+    action: string;
+    entity_type: string | null;
+    entity_id: string | null;
+    actor_id: string | null;
+    actor_name: string;
+    result: string;
+    reason: string | null;
+    created_at: string;
+  }>(
+    c.env.DB,
+    `SELECT a.id, a.module, a.action, a.entity_type, a.entity_id, a.actor_id, a.actor_name,
+            a.result, a.reason, a.created_at
+       FROM audit_log a ${where}
+      ORDER BY a.created_at DESC, a.id DESC
+      LIMIT ? OFFSET ?`,
+    [...params, limit, offset],
+  );
+
+  return c.json({
+    items: rows.map((row) => ({
+      id: row.id,
+      module: row.module,
+      action: row.action,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      actorId: row.actor_id,
+      actorName: row.actor_name,
+      result: row.result,
+      reason: row.reason,
+      createdAt: row.created_at,
+    })),
+    total,
+    limit,
+    offset,
   });
 });
 
