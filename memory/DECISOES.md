@@ -2059,3 +2059,28 @@
   menu fechado"/"Logo do menu aberto (tema claro)" True e sem "Logo curta (icone)"/"Logo quadrada
   (1:1)"; POST anonimo logo-mark 401; D1 pre=pos). Commit `757de53`, tag `v0.31.6` enviada.
   **NAO VALIDADO:** upload real em producao pelo titular na tela e abrir/fechar no navegador.
+
+## D-96 - Logo do menu fechado tambem com variante por tema: 4 campos independentes (0.31.7, 30/12/2026) - PUBLICADA
+
+- **Decisao do titular (por voz):** "e preciso ter a opcao de enviar a logo para o tema claro ou
+  escuro" — a logo do menu fechado passa a ter variante por tema. Identidade Visual fica com
+  QUATRO campos de logomarca independentes: "Logo do menu aberto (tema claro)", "Logo do menu
+  aberto (tema escuro)", "Logo do menu fechado (tema claro)" e "Logo do menu fechado (tema
+  escuro)" (PNG/JPG/WebP ate 1 MB, qualquer proporcao, sem `.ico`).
+- **Retrocompatibilidade:** `logo-mark` (`brand.logo_mark`) vira a variante TEMA CLARO do menu
+  fechado (quem ja subiu na 0.31.6 nao perde nada); novo `logo-mark-dark` (`brand.logo_mark_dark`,
+  default `/branding/logo-mark-dark.webp`); `BRANDING_FILE_PATTERN` com `logo-mark-dark` antes de
+  `logo-mark`; fora do `SETTINGS_CATALOG`; sem migration.
+- **Prioridade no menu fechado:** mesmo tema -> variante do outro tema -> logo personalizada do
+  menu aberto -> simbolo padrao do produto. No menu aberto nada muda (so `logoLight`/`logoDark`).
+- **UI:** 4 cartoes agrupados no topo com previews nos fundos de cada tema, banner "Logos para o
+  menu aberto e para o menu fechado, nos temas claro e escuro" e aviso ambar unico dos campos
+  vazios quando ha alguma logo salva.
+- **Validacao e publicacao:** provas Playwright locais (porta 8796) com 4 uploads reais pela UI
+  (AZUL/VERDE/VERMELHA/AMARELA), D1 local com 4 chaves/hashes distintos, tema claro (aberto azul /
+  fechado vermelho) e escuro (aberto verde / fechado amarelo) em `validacao-4-slots.json`;
+  `npm run check` 43 arquivos / 294 testes verdes; sign 282 arquivos tree
+  `85f75d96e7f63602acff1b2f060f9de72e7947782dcfa2a895ab1579fcb7e86e`; verify OK; build OK; deploy
+  Worker `dc41488e-bcda-40a2-a76f-9e7e06f8ba0d`; producao 0.31.7 com strings dos 4 campos True e
+  sem "Logo curta (icone)"; POST anonimo `logo-mark-dark` 401; D1 pre=pos. Commit `5cd141b`, tag
+  `v0.31.7` enviada. **NAO VALIDADO:** upload real em producao pelo titular e teste nos dois temas.
