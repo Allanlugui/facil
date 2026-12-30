@@ -2160,3 +2160,77 @@
 - **NAO VALIDADO (depende do titular logado em producao com a senha dele):** uso real logado da
   pagina "Acessos e bloqueios" em producao, recebimento real do e-mail OTP apos clicar em Continuar e
   a recuperacao com a senha correta em producao.
+
+## D-98 - Painel Plataforma 1.2.0: 2FA principal por autenticador TOTP (RFC 6238) com recuperacao por e-mail Facil (30/12/2026) - PUBLICADA
+
+- **Decisao do titular (literal):** "Autenticarmos com usuario e senha, depois com codigo de
+  autenticacao de um autenticador como o Google. E se eu nao tiver mais acesso ao autenticador, eu
+  posso recuperar com um codigo por e-mail." E sobre o e-mail: "Nao podemos receber o e-mail feio
+  simples, sem detalhe nenhum, porque o proprio Google reconhece como spam... precisamos configurar
+  o e-mail para ele ir com a identidade visual do Facil, bem feitinho."
+- **2FA principal = TOTP, nao e-mail:** o login normal passa a ser e-mail allowlistado + senha da
+  conta de plataforma (validada no Facil) + codigo de 6 digitos do aplicativo autenticador
+  (Google Authenticator ou qualquer app RFC 6238/4226, HMAC-SHA1, 30s). Nenhum e-mail e enviado no
+  login normal (`stage: "totp"`/`"enroll"`); o OTP de e-mail de `verify-otp`/`resend-otp` foi
+  removido do fluxo.
+- **Ativacao sem PC:** na 1a entrada o painel gera um segredo base32 (160 bits CSPRNG) e o
+  navegador mostra **QR Code** (SVG gerado pelo pacote `qrcode`, sem imagem externa e sem
+  `dangerouslySetInnerHTML` — passa na CSP) + a **chave em blocos com "Copiar chave"** (para quem
+  esta no celular usar "+" -> "Inserir chave de configuracao") + campo do codigo de 6 digitos.
+  Confirmar com o 1o codigo (`enroll-totp`) grava `totp:config` ativo e ja abre a sessao. O segredo
+  ativo nunca mais sai numa resposta; `login-start` com config ativo devolve so `stage: "totp"`.
+- **Seguranca reforcada e limites preservados:** 5 tentativas por desafio (4 erros 401, 5o esgota
+  -> 429 `TOO_MANY_ATTEMPTS` e desafio apagado); desafio TTL 10 min e uso unico; **anti-replay**
+  (`lastAcceptedStep`): codigo do mesmo passo de 30s ou anterior e rechacado (`401 TOTP_REPLAYED`,
+  consumindo tentativa); janela ±1 passo (relogio levemente fora). `rateLimitAuthIp` (20/15 min) e
+  `reserveOtpSend` (3 envios/15 min + cooldown 60s, agora para o e-mail de recuperacao) intactos —
+  falha de SMTP continua consumindo cota (sem reembolso). `recover-otp-counter` (zerar contador
+  por senha, 10/15 min por IP) mantida.
+- **Recuperacao por e-mail (so com desafio `totp` valido):** `send-recovery-email` recebe apenas
+  `challengeId`; o destino e sempre `challenge.email` da allowlist (e-mail forjado no body e
+  ignorado e o objeto Zod descarta campos extras). Codigo CSPRNG de 6 digitos hasheado SHA-256 com
+  pepper (`challengeId:code:pepper`), TTL 10 min, 5 tentativas proprias. `verify-recovery` valido
+  **apaga o `totp:config` antigo no mesmo instante** (o aparelho perdido para de valer), transforma
+  o desafio em `enroll` com segredo novo e devolve `stage: "enroll"` com QR/chave **sem abrir
+  sessao**; o login so termina depois de `enroll-totp` com o novo autenticador. Nenhum momento o
+  autenticador antigo segue ativo e nenhum estado "logado sem 2FA".
+- **Troca voluntaria logada:** cartao "Autenticador do painel" na Visao geral -> modal "Trocar
+  autenticador": `POST /api/panel/security/reconfigure-totp` (sessao + CSRF) reexige a senha da
+  conta de plataforma (e encerra o token temporario no Facil), devolve um `enroll` novo **sem
+  apagar o autenticador atual**; `enroll-totp` com o desafio de reconfiguracao troca o segredo e
+  mantem a sessao aberta (`{ ok: true, replaced: true }`, sem novo cookie).
+- **E-mail com identidade visual Facil e tecnica anti-spam honesta:** template `recoveryEmailTemplate`
+  (navy `#0B192C`, teal `#0f766e`, fundo `#F8FAFC`, texto `#0F172A`, tabelas com estilos inline,
+  selo "F" em CSS, codigo em mono grande, aviso de seguranca, rodape) — **sem imagens externas e
+  sem nenhum link `<a href>`**; `mime.ts` monta `multipart/alternative` com `text/plain` e
+  `text/html` em base64 UTF-8 (76 colunas por CRLF), `From: Painel Facil <lima.atecnica@gmail.com>`
+  (endereco autenticado do proprio Gmail -> SPF/DKIM/DMARC nativos), `Subject` encoded-word UTF-8
+  base64, `Date` UTC, `Message-ID`, CRLF em tudo e dot-stuffing; `smtpDeliver` envia e termina com
+  `\r\n.\r\n`. **Honestidade:** o visual e o multipart bem formado ajudam a credibilidade, mas
+  quem mais evita spam e a autenticacao nativa do remetente Gmail; nao ha garantia de 100% de
+  entrega na caixa de entrada — so testes reais no Gmail do titular confirmam (item no TODO).
+- **Arquivos novos/alterados no painel (repo `D:\DEV\Opencode\FacilPainel`):** novos
+  `src/server/totp.ts`, `src/server/totpStore.ts`, `src/server/authEvents.ts`, `src/server/mime.ts`,
+  `src/server/recoveryEmailTemplate.ts`, `src/client/components/QrCode.tsx`,
+  `src/client/components/ReconfigureTotpDialog.tsx`; alterados `src/server/auth.ts` (OtpChallenge
+  com `mode`/`pendingSecret`/`recovery*`/`reconfigure`), `src/server/routes/auth.ts`,
+  `src/server/routes/panel.ts` (reconfigure-totp), `src/server/smtp.ts`, `src/server/mailer.ts`,
+  `src/server/index.ts` (`1.2.0`), `src/client/pages/LoginPage.tsx`, `src/client/pages/OverviewPage.tsx`,
+  `package.json`/`package-lock.json` (`qrcode` + `@types/qrcode`, 0 vulnerabilidades), `README.md`.
+- **Validacao:** `npm run check` **5 arquivos / 40 testes verdes** (totp.spec com os 6 vetores
+  oficiais RFC 6238, janela, anti-replay e otpauth; mime-recovery.spec com debug do assunto
+  encoded-word, base64 76 colunas, acentos, sem links e smtpDeliver real contra socket fake;
+  totp-flow.spec com TOTP independente node:crypto; panel.spec 12 e security.spec 9 adaptados).
+  E2E local com os 2 Workers reais (persist/KV isolados, config temporaria sem service binding
+  removida ao fim): `D:\backups\verificacao-totp-painel-1.2.0\e2e-totp.json` ok=true, 13 asserts,
+  0 erro de console; screenshots lidos `totp-qr-enroll.png`, `totp-tela-6-digitos.png`,
+  `totp-reconfigurar-modal.png`. **Publicacao:** Painel 1.2.0 deploy Worker
+  `51096eea-6706-4753-a7f8-377606f5b7c0`, commit local `67ec5cc`; producao: health
+  `"panelVersion":"1.2.0"`, secrets so nomes (`PANEL_OTP_PEPPER`, `PANEL_SMTP_PASS`), sonda
+  `login-start` senha errada -> 401 `INVALID_CREDENTIALS` (Service Binding vivo; nenhum
+  `otp:`/`totp:` criado), chunk `index-DCBD9x_f.js` com "Ative seu autenticador", "Perdi o acesso
+  ao autenticador", "Google Authenticator", "Acessos e bloqueios", "Zerar tempo", "Trocar
+  autenticador", "Copiar chave" True. Facil 0.32.0 intocado (nada em src/migrations/tests).
+- **NAO VALIDADO (depende do titular em producao):** ativar o autenticador no Google Authenticator
+  do celular dele com a senha real (em producao ainda nao existe `totp:config`), fazer login real
+  com TOTP, e a entrega real do e-mail de recuperacao na caixa do Gmail.

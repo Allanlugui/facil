@@ -2,15 +2,31 @@
 
 Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
-## VALIDAÇÃO DO TITULAR — desbloqueios e resets auditados (Facil 0.32.0 + Painel 1.1.0, 30/12/2026)
+## VALIDAÇÃO DO TITULAR — Painel Plataforma 1.2.0 (TOTP) + desbloqueios (Facil 0.32.0 + Painel 1.1.0, 30/12/2026)
 
-Publicado em produção (D-97): Painel `https://facil-painel.cf-pilot-disposable.workers.dev` versão
-1.1.0 e Facil 0.32.0. Ficam dependendo do titular logado com a senha nova da conta de plataforma:
+Publicado em produção (D-97 e D-98): Painel `https://facil-painel.cf-pilot-disposable.workers.dev`
+versão **1.2.0** (login por autenticador TOTP; e-mail só na recuperação) e Facil 0.32.0. Ficam
+dependendo do titular logado com a senha dele:
 
-- [ ] Abrir o painel em produção (senha nova + código OTP pelo e-mail) e entrar em **Acessos e
-      bloqueios** (`/seguranca`): conferir a lista "Usuários com tempo de bloqueio correndo agora"
-      (empresa, e-mail, nome, perfil com selo Administrador ou código, falhas nos 15 min, última
-      tentativa), com "Zerar tempo"/"Redefinir senha" habilitados só nas linhas de administrador.
+- [ ] **1ª entrada no painel em produção:** digitar e-mail + senha da conta de plataforma →
+      tela "Ative seu autenticador" → escanear o **QR Code** no Google Authenticator (ou, no
+      celular, "Copiar chave" e "+" → "Inserir chave de configuração") → digitar o código de 6
+      números → "Ativar e entrar no painel". A partir daqui o login é senha + código de 6 dígitos
+      do app (sem e-mail no login normal).
+- [ ] Testar um segundo login (Sair → e-mail + senha → tela "Confirme com seu autenticador" →
+      código do app). Se reusar um código já usado deve aparecer "Este código já foi usado.
+      Aguarde o próximo código do autenticador."
+- [ ] Opcional: **Trocar autenticador** pelo cartão "Autenticador do painel" na Visão geral (pede a
+      senha de novo, mostra QR novo e só substitui o atual depois de confirmar o código do novo).
+- [ ] Opcional: testar a **recuperação por e-mail** (na tela do código: "Perdi o acesso ao
+      autenticador — receber código por e-mail"): chega um e-mail com a identidade visual do Facil
+      (cabeçalho navy/teal, código em destaque, sem links); se não aparecer em 1 minuto, conferir
+      a caixa de spam. Após confirmar o código, o autenticador antigo deixa de valer e a tela já
+      mostra o QR do novo. (Só é possível validar a entrega real quando o titular pedir um código.)
+- [ ] Entrar em **Acessos e bloqueios** (`/seguranca`): conferir a lista "Usuários com tempo de
+      bloqueio correndo agora" (empresa, e-mail, nome, perfil com selo Administrador ou código,
+      falhas nos 15 min, última tentativa), com "Zerar tempo"/"Redefinir senha" habilitados só nas
+      linhas de administrador.
 - [ ] Quando um cliente pedir desbloqueio: clicar em **Zerar tempo** na linha do admin bloqueado
       (confirmar) e conferir a mensagem verde + a linha sair da lista; o login do admin volta a
       funcionar sem apagar auditoria (a Auditoria da plataforma mostra `login.throttle.reset`).
@@ -18,11 +34,6 @@ Publicado em produção (D-97): Painel `https://facil-painel.cf-pilot-disposable
       e-mail"); copiar a senha temporária `Fl-...` do modal (aparece uma única vez), entregar pelo
       canal seguro e confirmar que o admin entra com ela e é obrigado a trocar no 1º acesso. A senha
       antiga e as sessões antigas param de valer.
-- [ ] Conferir que o contêiner "Contador de códigos do Painel" zera o contador de OTP do próprio
-      painel para o e-mail titular allowlistado (útil quando o botão Continuar responder "Aguarde Xs").
-- [ ] Testar a recuperação fora do painel na tela de login ("Estou bloqueado para pedir código" →
-      "Reiniciar meu contador de códigos" com senha da plataforma) se algum dia o contador de OTP
-      do próprio painel bloquear o titular.
 - [ ] Confirmar que um administrador de cliente NÃO tem nenhuma rota/tela de desbloqueio dentro do
       Facil (protocolo de segurança do sistema: só a conta de plataforma libera tempo/password de
       admin; usuários comuns continuam sendo redefinidos pelo admin do próprio cliente em Usuários).
