@@ -300,6 +300,40 @@ router.patch("/", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
   return c.json({ ok: true, changes });
 });
 
+/**
+ * Conclusão do assistente de primeira configuração (0.31.0).
+ *
+ * Grava a flag única por empresa em `settings` (`setup.completed_at`), fora do
+ * `SETTINGS_CATALOG` de propósito (não é configurável pela tela e não altera a
+ * contagem do catálogo). `INSERT OR IGNORE` torna a conclusão idempotente e
+ * imutável: a primeira data gravada prevalece e o assistente nunca reabre
+ * automaticamente para a empresa.
+ */
+router.post("/complete-initial-setup", requirePermission(PERMISSIONS.SETTINGS_MANAGE), async (c) => {
+  const user = currentUser(c);
+  const companyId = tenantId(c);
+  const ts = nowIso();
+  const info = clientInfo(c);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT OR IGNORE INTO settings (company_id, key, value, description, updated_at)
+       VALUES (?, 'setup.completed_at', ?, 'Data de conclusão da configuração inicial', ?)`,
+    ).bind(companyId, ts, ts),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "settings",
+      action: "initial_setup.complete",
+      entityType: "settings",
+      entityId: "setup.completed_at",
+      after: { completedAt: ts },
+      ...info,
+    }),
+  ]);
+
+  return c.json({ ok: true, initialSetupCompleted: true });
+});
+
 function normalizeSettingValue(definition: SettingDefinition, raw: string): string {
   const value = raw.trim();
   switch (definition.type) {

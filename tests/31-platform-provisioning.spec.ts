@@ -130,8 +130,8 @@ interface Provisioned {
   temporaryPassword: string;
   adminUserId: string;
   adminRoleId: string;
-  unitId: string;
-  warehouseId: string;
+  unitId: string | null;
+  warehouseId: string | null;
   api: Api;
 }
 
@@ -191,8 +191,8 @@ async function provisionGama(platform: Actor): Promise<Provisioned> {
     temporaryPassword: created.body.temporaryPassword,
     adminUserId: created.body.ids.adminUserId!,
     adminRoleId: created.body.ids.adminRoleId!,
-    unitId: created.body.ids.unitId!,
-    warehouseId: created.body.ids.warehouseId!,
+    unitId: created.body.ids.unitId,
+    warehouseId: created.body.ids.warehouseId,
     api: adminApi,
   };
 }
@@ -308,34 +308,20 @@ describe("31: plataforma e provisionamento de empresas (Fase F3)", () => {
       .bind(DEFAULT_COMPANY_ID, ts)
       .run();
 
-    // Conta antes para comparar os clones.
+    // Conta antes para comparar o contrato mínimo da provisão (0.31.0).
     const templateRoles = await queryAll<{ id: string; code: string }>(
       "SELECT id, code FROM roles WHERE company_id = ?",
       [DEFAULT_COMPANY_ID],
     );
-    const templatePermissions = await queryOne<{ total: number }>(
-      `SELECT COUNT(*) AS total FROM role_permissions rp
-         JOIN roles r ON r.id = rp.role_id WHERE r.company_id = ?`,
-      [DEFAULT_COMPANY_ID],
+    const catalogPermissions = await queryOne<{ total: number }>(
+      "SELECT COUNT(*) AS total FROM permissions",
     );
-    const templateSettingsKeys = await queryAll<{ key: string }>(
-      "SELECT key FROM settings WHERE company_id = ?",
-      [DEFAULT_COMPANY_ID],
-    );
-    const templateCounts = {
-      uoms: await queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM uoms WHERE company_id = ? AND deleted_at IS NULL", [DEFAULT_COMPANY_ID]),
-      locationTypes: await queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM location_types WHERE company_id = ? AND deleted_at IS NULL", [DEFAULT_COMPANY_ID]),
-      ticketCategories: await queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM ticket_categories WHERE company_id = ? AND deleted_at IS NULL", [DEFAULT_COMPANY_ID]),
-      productCategories: await queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM product_categories WHERE company_id = ? AND deleted_at IS NULL", [DEFAULT_COMPANY_ID]),
-      assetCategories: await queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM asset_categories WHERE company_id = ? AND deleted_at IS NULL", [DEFAULT_COMPANY_ID]),
-      legalBases: await queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM legal_bases WHERE company_id = ?", [DEFAULT_COMPANY_ID]),
-      paymentMethods: await queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM payment_methods WHERE company_id = ? AND deleted_at IS NULL", [DEFAULT_COMPANY_ID]),
-    };
 
     const provisioned = await provisionGama(platform);
     expect(provisioned.temporaryPassword).toMatch(GAMA_TEMP_PREFIX);
-    expect(provisioned.warehouseId).toBeTruthy();
-    expect(provisioned.unitId).toBeTruthy();
+    // Provisão mínima: sem unidade/almoxarifado semeados (ficam para o assistente).
+    expect(provisioned.warehouseId).toBeNull();
+    expect(provisioned.unitId).toBeNull();
 
     // Empresa criada.
     const company = await queryOne<{ id: string; slug: string; legal_name: string; trade_name: string; status: string }>(
@@ -378,7 +364,8 @@ describe("31: plataforma e provisionamento de empresas (Fase F3)", () => {
     expect(after.slug).toBe(GAMA_SLUG);
     expect(after.adminEmail).toBe(GAMA_ADMIN_EMAIL);
 
-    // Settings clonados: identidade propria, segredos em branco, sem o titular.
+    // Settings mínimos (0.31.0): somente a identidade company.*, sem
+    // credenciais nem configurações do titular (mail/stock/etc.).
     const settings = await queryAll<{ key: string; value: string }>(
       "SELECT key, value FROM settings WHERE company_id = ?",
       [provisioned.companyId],
@@ -392,12 +379,11 @@ describe("31: plataforma e provisionamento de empresas (Fase F3)", () => {
     expect(byKey.get("company.address")).toBe("");
     expect(byKey.get("company.phone")).toBe("");
     expect(byKey.get("company.email")).toBe("");
-    expect(byKey.get("mail.relay_secret")).toBe("");
+    expect(byKey.has("mail.relay_secret")).toBe(false);
+    expect(byKey.has("stock.allow_negative")).toBe(false);
     expect([...byKey.values()].includes("Empresa Teste")).toBe(false);
     expect([...byKey.values()].includes("segredo-do-titular")).toBe(false);
-    for (const { key } of templateSettingsKeys) {
-      expect(byKey.has(key), `chave de setting ${key} deve existir na empresa nova`).toBe(true);
-    }
+    expect(settings.every((row) => row.key.startsWith("company."))).toBe(true);
     // O segredo do titular continua intacto na empresa padrao.
     const templateSecret = await queryOne<{ value: string }>(
       "SELECT value FROM settings WHERE company_id = ? AND key = 'mail.relay_secret'",
@@ -405,12 +391,14 @@ describe("31: plataforma e provisionamento de empresas (Fase F3)", () => {
     );
     expect(templateSecret?.value).toBe("segredo-do-titular");
 
-    // Perfis e permissoes clonados com IDs novos (mesma quantidade).
-    const roles = await queryAll<{ id: string; code: string }>(
-      "SELECT id, code FROM roles WHERE company_id = ?",
+    // Perfis: SOMENTE o Administrador do sistema, com todas as permissões do
+    // catálogo (1 perfil; 71/71 permissões).
+    const roles = await queryAll<{ id: string; code: string; name: string }>(
+      "SELECT id, code, name FROM roles WHERE company_id = ?",
       [provisioned.companyId],
     );
-    expect(roles.length).toBe(templateRoles.length);
+    expect(roles).toHaveLength(1);
+    expect(roles[0]).toMatchObject({ code: "admin", name: "Administrador do sistema" });
     const templateRoleIds = new Set(templateRoles.map((row) => row.id));
     expect(roles.every((row) => !templateRoleIds.has(row.id))).toBe(true);
     expect(roles.some((row) => row.id === provisioned.adminRoleId && row.code === "admin")).toBe(true);
@@ -419,37 +407,27 @@ describe("31: plataforma e provisionamento de empresas (Fase F3)", () => {
          JOIN roles r ON r.id = rp.role_id WHERE r.company_id = ?`,
       [provisioned.companyId],
     );
-    expect(permissions?.total).toBe(templatePermissions?.total);
+    expect(permissions?.total).toBe(catalogPermissions?.total);
+    expect(catalogPermissions?.total).toBe(71);
 
-    // Estrutura inicial: unidade MATRIZ + almoxarifado padrao.
-    const unitRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*) AS total FROM units WHERE company_id = ? AND id = ?",
-      [provisioned.companyId, provisioned.unitId],
-    );
-    expect(unitRow?.total).toBe(1);
-    const warehouseRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*) AS total FROM locations WHERE company_id = ? AND id = ? AND code = 'ALM-01'",
-      [provisioned.companyId, provisioned.warehouseId],
-    );
-    expect(warehouseRow?.total).toBe(1);
-    const refCounts = await Promise.all([
-      queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM uoms WHERE company_id = ? AND deleted_at IS NULL", [provisioned.companyId]),
-      queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM location_types WHERE company_id = ? AND deleted_at IS NULL", [provisioned.companyId]),
-      queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM ticket_categories WHERE company_id = ? AND deleted_at IS NULL", [provisioned.companyId]),
-      queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM product_categories WHERE company_id = ? AND deleted_at IS NULL", [provisioned.companyId]),
-      queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM asset_categories WHERE company_id = ? AND deleted_at IS NULL", [provisioned.companyId]),
-      queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM legal_bases WHERE company_id = ?", [provisioned.companyId]),
-      queryOne<{ total: number }>("SELECT COUNT(*) AS total FROM payment_methods WHERE company_id = ? AND deleted_at IS NULL", [provisioned.companyId]),
-    ]);
-    expect(refCounts.map((row) => row?.total ?? -1)).toEqual([
-      templateCounts.uoms?.total,
-      templateCounts.locationTypes?.total,
-      templateCounts.ticketCategories?.total,
-      templateCounts.productCategories?.total,
-      templateCounts.assetCategories?.total,
-      templateCounts.legalBases?.total,
-      templateCounts.paymentMethods?.total,
-    ]);
+    // Provisão mínima: sem estrutura nem cadastros de referência semeados.
+    for (const table of [
+      "units",
+      "locations",
+      "location_types",
+      "uoms",
+      "ticket_categories",
+      "product_categories",
+      "asset_categories",
+      "legal_bases",
+      "payment_methods",
+    ]) {
+      const row = await queryOne<{ total: number }>(
+        `SELECT COUNT(*) AS total FROM ${table} WHERE company_id = ?`,
+        [provisioned.companyId],
+      );
+      expect(row?.total, `${table} deveria nascer vazia`).toBe(0);
+    }
 
     // O admin provisionado usa a empresa de verdade: cria UOM, produto e chamado.
     const uom = await provisioned.api.post<{ id: string }>("/api/catalog/uoms", {
@@ -522,11 +500,11 @@ describe("31: plataforma e provisionamento de empresas (Fase F3)", () => {
       [omegaCompanyId],
     );
     expect(omegaUsers).toEqual([{ email: "admin@omega.test", must_change_password: 1 }]);
-    const omegaRoles = await queryAll<{ id: string }>(
-      "SELECT id FROM roles WHERE company_id = ?",
+    const omegaRoles = await queryAll<{ id: string; code: string }>(
+      "SELECT id, code FROM roles WHERE company_id = ?",
       [omegaCompanyId],
     );
-    expect(omegaRoles.length).toBe(templateRoles.length);
+    expect(omegaRoles.map((role) => role.code)).toEqual(["admin"]);
     const idempotentAudit = await queryOne<{ total: number }>(
       `SELECT COUNT(*) AS total FROM audit_log
         WHERE company_id = ? AND action = 'company.provision.idempotent'`,

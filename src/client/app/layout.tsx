@@ -219,6 +219,17 @@ export function AppShell() {
     return <Navigate to="/trocar-senha" replace />;
   }
 
+  // Assistente de primeira configuração (0.31.0): enquanto a empresa não
+  // concluir (flag única `setup.completed_at`), o administrador é levado para
+  // os passos; depois de concluído nunca mais redireciona.
+  if (
+    app.initialSetupRequired &&
+    can(PERMISSIONS.SETTINGS_MANAGE) &&
+    location.pathname !== "/configuracao-inicial"
+  ) {
+    return <Navigate to="/configuracao-inicial" replace />;
+  }
+
   const renderNav = (items: NavItem[], startOrder = 0) => (
     <ul className="space-y-0.5 facil-sidebar-nav">
       {items

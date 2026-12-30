@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.30.0",
+    "version": "0.31.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-30T11:14:26-03:00",
-    "treeHash": "0636f94cc7860713c4908d53109806af8f878ddb854f0f00d5b5b0b780d8fbb4",
-    "fileCount": 267
+    "signedAt": "2026-12-30T11:49:27-03:00",
+    "treeHash": "d34564ff8fda0236e5977907c0fa88f6d54497c0be07bfab628e52a0fdbf3568",
+    "fileCount": 273
   },
-  "signature": "GuTIZ3//GoThKTwRm/pka1JdluQlCCkwBjz+LpBOp58OHs8a4ZYMrM6iG6DaeZPg3qb2Nc/FjAKdYpyfUk/hAw==",
+  "signature": "l4khNmcx3n/+oeS6eq1dW2b3/Yre1MFDYl0B/Tw4eAz+Yy2FuqlxW0mnsIFgGzyUuN58lfrLRXW9QJhUEY4PBw==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "5872e2636d2bd68c237c3c056730a1a5128bec70ed828da014cfc4349a02911c",
-      "bytes": 81984
+      "sha256": "08851eef9ae2006a9a26f3d7d9dddf1299bc3e3e7a6b7688156368f7937d4311",
+      "bytes": 86626
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "55f8293cb382e5ecb9d32f5d13ed25cddc7d05bcab9c83c0cad7b7373a4e9fc2",
-      "bytes": 26960
+      "sha256": "5bdf1e0c22da463c5f3a267f145dec8193419cef7076689001bcf17f7523efe3",
+      "bytes": 27447
     },
     {
       "path": "branding/README.md",
@@ -154,8 +154,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "b46fad93c062019ff9ad634d622318f7a208a7be8a6301789473ddf7d3734171",
-      "bytes": 33226
+      "sha256": "5b8f2ce9265f0b64cbc44b37f42dd438990ddb504cffb4ee7bd252cc0f945117",
+      "bytes": 35090
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -368,13 +368,18 @@
       "bytes": 2520
     },
     {
+      "path": "migrations/0039_legal_permissions_reconcile.sql",
+      "sha256": "c4ad1313d740045594d0ee35c22c21489828b3edabdd83835f918f002d9555ad",
+      "bytes": 1356
+    },
+    {
       "path": "package-lock.json",
-      "sha256": "cf13cd87ed48a317b2b26608bb9236513553dce508e29256e44efadb19597939",
+      "sha256": "f3eb8b62539a227cd61da7fb9ac5c2ac72eaf7c17bfc32455690482769ba2e2c",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "2b93e6e0dbd357a18152b072f08836a59ae6caa51a2c7d9eb09339ac22902162",
+      "sha256": "cbbd86b7ed8923a5dceb4f31f6a59967d9d489cce72a8452097687244811616e",
       "bytes": 1927
     },
     {
@@ -429,13 +434,28 @@
     },
     {
       "path": "src/client/app/layout.tsx",
-      "sha256": "da54674af3597f9a93ea208cbb21e2663356f7c4fdb6c26f435264111244c1ce",
-      "bytes": 25323
+      "sha256": "183d45e32199c759c9255642a3bc47d992881ce9bccf650c22fcab6ebcc6c82b",
+      "bytes": 25742
     },
     {
       "path": "src/client/app/router.tsx",
-      "sha256": "d809f55603899045122c7b3d1b9d462afcf25d6ec172c6d9b55517d380dc1731",
-      "bytes": 11948
+      "sha256": "012309f9dfaa6bcf16acab1a506cbd93af6a3f1b7f984225b213d96448695607",
+      "bytes": 12409
+    },
+    {
+      "path": "src/client/components/initial-setup/StepCompany.tsx",
+      "sha256": "84f30ea1f0a81f614c5959d5c27873d2a28ffe2e3befbc3a24434cddff73a404",
+      "bytes": 8306
+    },
+    {
+      "path": "src/client/components/initial-setup/StepRoles.tsx",
+      "sha256": "4237612578db08dd53135d138223491ad226cbc71c7afc76478f434a395a8b7e",
+      "bytes": 3639
+    },
+    {
+      "path": "src/client/components/initial-setup/StepStructure.tsx",
+      "sha256": "e500c2e8daa86ef541edac311cdbb42632e638fb3a15121dc8be0817dc82eb82",
+      "bytes": 3625
     },
     {
       "path": "src/client/index.html",
@@ -499,8 +519,8 @@
     },
     {
       "path": "src/client/lib/session.tsx",
-      "sha256": "fa0c21e8fd3b2168962f4fae5c1a708164265c0e36769d3efdf7d9547b01c556",
-      "bytes": 8419
+      "sha256": "4e3aa093533383164b7c8614d6648753f0540c75cf551ca51d766f4270722165",
+      "bytes": 8450
     },
     {
       "path": "src/client/lib/stock-nav.tsx",
@@ -588,6 +608,11 @@
       "bytes": 8881
     },
     {
+      "path": "src/client/pages/initial-setup.tsx",
+      "sha256": "909bda7c4913ee958dff9e9b0b13b90530811f16fa4d622b80ec24530c4babae",
+      "bytes": 5113
+    },
+    {
       "path": "src/client/pages/inventory.tsx",
       "sha256": "f7c59dd30bf7b9155fb76d45fb15454fc48689d8769cf4ad3f182d55c8832996",
       "bytes": 37129
@@ -639,8 +664,8 @@
     },
     {
       "path": "src/client/pages/settings.tsx",
-      "sha256": "3f844bbc2c4b87ce5b6cbb2e88b5898eedfe416b6be8bb130f891c557081878a",
-      "bytes": 31193
+      "sha256": "c452d9c6d203945e3ad0024243c6cece564d0eeb815ef2343828bbee01dcb385",
+      "bytes": 16960
     },
     {
       "path": "src/client/pages/setup.tsx",
@@ -674,8 +699,8 @@
     },
     {
       "path": "src/client/pages/users.tsx",
-      "sha256": "b793ab6ce08c33bd5060d6d44347c6b4ce66da90294fbc6ac9d74cedd5438f1b",
-      "bytes": 43531
+      "sha256": "b9139bbd5844917ea10d8f1c01c4f32c16971844da1c580f4d3ee02713ddcbbb",
+      "bytes": 43822
     },
     {
       "path": "src/client/pages/workorders.tsx",
@@ -804,8 +829,8 @@
     },
     {
       "path": "src/shared/types.ts",
-      "sha256": "22dafd62961cdd64ad8c4467e581b89a8e5a21e581c581c29eb193bb48a2b790",
-      "bytes": 24410
+      "sha256": "8adda6fdfe2695aec1d933c53eafaf46d35c2d36a58bebd359137286c6a71efd",
+      "bytes": 24650
     },
     {
       "path": "src/worker/audit.ts",
@@ -909,8 +934,8 @@
     },
     {
       "path": "src/worker/provisioning.ts",
-      "sha256": "546d76282f4594b1fb4603a1654b800e84ebc91e43ea9af42c63cef3920f2ad4",
-      "bytes": 22140
+      "sha256": "bf719f2bb26ee45813f8829a8bc14d79e18071152a86637271d452b8bace400c",
+      "bytes": 11248
     },
     {
       "path": "src/worker/purchase-access.ts",
@@ -934,8 +959,8 @@
     },
     {
       "path": "src/worker/routes/auth.ts",
-      "sha256": "1130fe9a7847c0e2ff48945575520a8fd0a52c486fbc53da97391e7ee6bd87db",
-      "bytes": 21017
+      "sha256": "b603ba9a643712050043f765a95fc83d3c03d04c0d80a1c9370bcba45c9d1e4c",
+      "bytes": 21114
     },
     {
       "path": "src/worker/routes/branding.ts",
@@ -1039,8 +1064,8 @@
     },
     {
       "path": "src/worker/routes/settings.ts",
-      "sha256": "b1cb96ccd9d2c2300a4f21a5d8792677d576a4829f457efa02190e6c86516b4f",
-      "bytes": 26686
+      "sha256": "cb949bbfcf732026e2c060bc2796498e4ee57b2ec435d57e598a8aecccb65719",
+      "bytes": 27941
     },
     {
       "path": "src/worker/routes/stock.ts",
@@ -1064,8 +1089,8 @@
     },
     {
       "path": "src/worker/routes/users.ts",
-      "sha256": "420c6eb9e58e0370eb741e58fa3624554911658c8e47e1a69d4d778aab6d8418",
-      "bytes": 37626
+      "sha256": "bc18b29faa2d6112d53c037f44c0078af441a79e7edb97382124f1f87d707b01",
+      "bytes": 38321
     },
     {
       "path": "src/worker/routes/workorders.ts",
@@ -1284,8 +1309,8 @@
     },
     {
       "path": "tests/31-platform-provisioning.spec.ts",
-      "sha256": "d793480df4ab5679ccfbdb12e18444e0a6a777acf7edc1d68361a5ebeaa96dfb",
-      "bytes": 29867
+      "sha256": "2efc6a09daaab6c5635a1642cade6bcab520df2f8aad157ea142a28bef005b76",
+      "bytes": 27348
     },
     {
       "path": "tests/32-branding.spec.ts",
@@ -1299,13 +1324,18 @@
     },
     {
       "path": "tests/34-company-deletion.spec.ts",
-      "sha256": "153b3d213a1bb554c09d3c5a1f107c627fc5eca2e0650f04d6841dbc76df6554",
-      "bytes": 31696
+      "sha256": "9636b14b6f4101918cee8cf48d3f97a5f85c452f080793bea43e9c0a03e92505",
+      "bytes": 32709
     },
     {
       "path": "tests/35-platform-audit-and-cron.spec.ts",
       "sha256": "472847fb72d2d45f0421ad8588fd5bab7da840b714b3eab305cad87530245a45",
       "bytes": 11350
+    },
+    {
+      "path": "tests/36-permissions-and-initial-setup.spec.ts",
+      "sha256": "099957f2ae2ac57a4fcea33b755d3256975fe57231692d7b3e9bbe61974a4e50",
+      "bytes": 14220
     },
     {
       "path": "tests/helpers.ts",

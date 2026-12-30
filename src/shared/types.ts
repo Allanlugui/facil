@@ -356,6 +356,12 @@ export interface AppInfo {
   theme: string;
   /** Identidade visual da empresa (F4). Campo aditivo: clientes antigos ignoram. */
   branding?: BrandingInfo;
+  /**
+   * true enquanto a empresa não concluiu o assistente de primeira
+   * configuração (0.31.0). Flag única por empresa (`setup.completed_at`);
+   * campo aditivo — clientes antigos ignoram.
+   */
+  initialSetupRequired: boolean;
 }
 
 export interface LoginResponse {

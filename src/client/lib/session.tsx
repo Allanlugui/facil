@@ -50,6 +50,7 @@ const DEFAULT_APP: AppInfo = {
   timezone: "America/Sao_Paulo",
   theme: "classico",
   branding: defaultBranding(),
+  initialSetupRequired: false,
 };
 
 /** Aplica a cor principal da empresa no documento (F4); o favicon é o do produto. */

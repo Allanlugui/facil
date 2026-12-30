@@ -1113,7 +1113,7 @@ function RolesTab() {
       cell: (row) =>
         canManage ? (
           <div className="flex flex-wrap items-center justify-end gap-1">
-            {!row.isSystem || row.code !== "admin" ? (
+            {!row.isSystem || row.code === "admin" ? (
               <Button variant="ghost" size="sm" onClick={() => setEditing(row)}>
                 Editar
               </Button>
@@ -1135,8 +1135,8 @@ function RolesTab() {
     <Card padded={false}>
       <div className="flex items-center justify-between border-b border-slate-100 p-4">
         <p className="text-sm text-slate-600">
-          O perfil Administrador é imutável. As demais matrizes podem ser ajustadas sem ampliar os
-          próprios poderes de quem edita.
+          O perfil Administrador já vem com acesso total e pode ser ajustado (mantendo a permissão de
+          gerenciar permissões). As demais matrizes seguem sem ampliar os poderes de quem edita.
         </p>
         {canManage ? <Button onClick={() => setCreating(true)}>Novo perfil</Button> : null}
       </div>
@@ -1306,9 +1306,7 @@ function PermissionsDialog({
     setError(null);
     try {
       await apiPut(`/api/users/roles/${role.id}/permissions`, { permissions: [...selected].sort() });
-      toast.success(
-        role.code === "admin" ? "O perfil Administrador mantem todas as permissões." : "Permissões salvas.",
-      );
+      toast.success("Permissões salvas.");
       onSaved();
     } catch (cause) {
       setError(apiErrorMessage(cause));
@@ -1337,6 +1335,13 @@ function PermissionsDialog({
     >
       <div className="space-y-4">
         {error ? <Alert tone="red">{error}</Alert> : null}
+        {role.code === "admin" ? (
+          <Alert tone="blue">
+            O perfil Administrador possui acesso total por padrão. Você pode ajustar as permissões;
+            mantenha marcada a permissão de gerenciar permissões para não perder o acesso à
+            administração.
+          </Alert>
+        ) : null}
         {catalog.loading && !catalog.data ? (
           <LoadingBlock />
         ) : catalog.error ? (

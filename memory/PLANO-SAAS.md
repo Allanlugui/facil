@@ -59,9 +59,16 @@ Pendente antes de qualquer wipe: **teste de restore** do `d1-remoto.sql` num D1 
   anexar/exportar/auditar dados da B) **antes** de vender a primeira licença.
 
 ### 3.3 Provisão de nova empresa (onboarding)
-Transacional (`db.batch`): company + settings padrão + roles/permissions seed + categorias/
-UOMs padrão quando aplicável + usuário admin inicial com `must_change_password`.
-Idempotente e auditada.
+**Revisado em 30/12/2026 (release 0.31.0, decisão do titular):** a empresa nasce **mínima** e
+o administrador configura o resto pelo assistente de primeira configuração
+(`/configuracao-inicial`, exibido uma vez por empresa via `setup.completed_at`).
+Transacional (`db.batch`): `companies` + settings apenas com a identidade `company.*` + UM
+perfil `admin` ("Administrador do sistema") com TODAS as permissões do catálogo (71) + usuário
+admin inicial com `must_change_password`. NÃO semeia os demais perfis, unidade/almoxarifado,
+categorias, UOMs, formas de pagamento nem bases legais — estrutura/perfis são opcionais no
+assistente (unidade inicial e perfis sugeridos desmarcados) ou criados depois em
+Estrutura/Usuários. Idempotente e auditada (chaves `company`, `created`,
+`temporaryPassword`, `admin`, `ids` preservadas para o Painel Plataforma).
 
 ### 3.4 Identidade visual por cliente (Configurações > Geral)
 **Duas camadas (decisão do titular, 28/12/2026):** (1) **Identidade do produto Facil** — fixa e

@@ -56,6 +56,9 @@ const DocumentLibraryPage = lazy(() =>
 );
 const UsersPage = lazy(() => import("../pages/users").then((m) => ({ default: m.UsersPage })));
 const SettingsPage = lazy(() => import("../pages/settings").then((m) => ({ default: m.SettingsPage })));
+const InitialSetupPage = lazy(() =>
+  import("../pages/initial-setup").then((m) => ({ default: m.InitialSetupPage })),
+);
 const ControlPage = lazy(() => import("../pages/control").then((m) => ({ default: m.ControlPage })));
 const StructurePage = lazy(() => import("../pages/structure"));
 const ProfilePage = lazy(() => import("../pages/profile").then((m) => ({ default: m.ProfilePage })));
@@ -129,6 +132,13 @@ export const router = createBrowserRouter([
       </RequireSession>
     ),
     children: [
+      {
+        // Assistente de primeira configuração (0.31.0): exibido uma única vez
+        // por empresa (flag `setup.completed_at`); o AppShell redireciona o
+        // administrador para cá enquanto `app.initialSetupRequired` for true.
+        path: "configuracao-inicial",
+        element: page(<InitialSetupPage />),
+      },
       {
         index: true,
         element: (

@@ -311,7 +311,7 @@ async function loadAppSettings(
     allRows<{ key: string; value: string }>(
       db,
       `SELECT key, value FROM settings
-        WHERE company_id = ? AND key IN ('company.name','company.timezone','ui.theme')`,
+        WHERE company_id = ? AND key IN ('company.name','company.timezone','ui.theme','setup.completed_at')`,
       [companyId],
     ),
     loadBranding(db, companyId),
@@ -323,6 +323,7 @@ async function loadAppSettings(
     timezone: values.get("company.timezone") ?? "America/Sao_Paulo",
     theme: isThemeId(theme) ? theme : DEFAULT_THEME,
     branding,
+    initialSetupRequired: !(values.get("setup.completed_at") ?? "").trim(),
   };
 }
 

@@ -288,7 +288,7 @@ interface Provisioned {
   adminEmail: string;
   temporaryPassword: string;
   adminUserId: string;
-  warehouseId: string;
+  warehouseId: string | null;
   api: Api;
 }
 
@@ -332,7 +332,7 @@ async function provisionCompany(
     adminEmail: options.adminEmail,
     temporaryPassword: created.body.temporaryPassword,
     adminUserId: created.body.ids.adminUserId ?? "",
-    warehouseId: created.body.ids.warehouseId ?? "",
+    warehouseId: created.body.ids.warehouseId,
     api,
   };
 }
@@ -627,15 +627,34 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
     assert(converted.status === 201 || converted.status === 200, `converter B: ${converted.status} ${JSON.stringify(converted.body)}`);
     await uploadD1Attachment(company.api, ticket.body.id);
 
-    const uomRow = await queryOne<{ id: string }>(
-      "SELECT id FROM uoms WHERE company_id = ? ORDER BY id LIMIT 1",
-      [companyId],
-    );
-    assert(uomRow?.id, "empresa B sem UOM provisionada");
+    // Empresa provisionada nasce mínima (0.31.0): estrutura, UOM e produto
+    // são criados pela API oficial, exercitando as FKs reais na eliminação.
+    const unit = await company.api.post<{ id: string }>("/api/structure/units", {
+      name: "Unidade Delta",
+      code: "UNI-DELTA",
+    });
+    assert(unit.status === 201, `unidade B: ${unit.status} ${JSON.stringify(unit.body)}`);
+    const locationType = await company.api.post<{ id: string }>("/api/structure/location-types", {
+      name: "Almoxarifado Delta",
+      code: "almox_delta",
+    });
+    assert(locationType.status === 201, `tipo local B: ${locationType.status} ${JSON.stringify(locationType.body)}`);
+    const location = await company.api.post<{ id: string }>("/api/structure/locations", {
+      unitId: unit.body.id,
+      typeId: locationType.body.id,
+      name: "Almoxarifado Delta",
+      code: "ALM-D",
+    });
+    assert(location.status === 201, `local B: ${location.status} ${JSON.stringify(location.body)}`);
+    const uom = await company.api.post<{ id: string }>("/api/catalog/uoms", {
+      code: "UNDELTA",
+      name: "Unidade Delta",
+    });
+    assert(uom.status === 201, `UOM B: ${uom.status} ${JSON.stringify(uom.body)}`);
     const product = await company.api.post<{ id: string }>("/api/catalog/products", {
       name: "Produto Delta",
       sku: `SKU-${slug}`,
-      uomId: uomRow.id,
+      uomId: uom.body.id,
       minQty: 0,
       tracksStock: true,
     });
@@ -643,7 +662,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
     const movement = await company.api.post("/api/stock/movements", {
       type: "return",
       requestKey: `carga-${slug}-inicial`,
-      toLocationId: company.warehouseId,
+      toLocationId: location.body.id,
       reason: "Carga inicial da Delta",
       items: [{ productId: product.body.id, qty: 5 }],
     });

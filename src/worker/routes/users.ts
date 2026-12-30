@@ -362,7 +362,16 @@ router.patch("/roles/:id", requirePermission(PERMISSIONS.USERS_PERMISSIONS), asy
     [id, companyId],
   );
   if (!role) throw notFound("Perfil não encontrado.");
-  if (role.code === "admin") throw conflict("O perfil Administrador não pode ser alterado.");
+  if (role.code === "admin") {
+    // O perfil Administrador é editável (nome/descrição), mas nunca muda de
+    // código nem é desativado (o código `admin` é referência em toda a app).
+    if (body.code !== undefined && body.code !== "admin") {
+      throw badRequest("O código do perfil Administrador não pode ser alterado.");
+    }
+    if (body.isActive === false) {
+      throw badRequest("O perfil Administrador não pode ser desativado.");
+    }
+  }
   // Só altera perfis cujas permissões o ator já possui (não dá para desativar
   // ou renomear um perfil mais poderoso e contornar a matriz).
   await assertRoleWithinAuthority(c.env.DB, companyId, user, id);
@@ -414,15 +423,18 @@ router.put("/roles/:id/permissions", requirePermission(PERMISSIONS.USERS_PERMISS
     [id, companyId],
   );
   if (!role) throw notFound("Perfil não encontrado.");
-  if (role.code === "admin") {
-    throw conflict(
-      "As permissões do perfil Administrador não podem ser alteradas por seguranca. Crie um perfil específico.",
-    );
-  }
 
   const requested = [...new Set(body.permissions)];
   const unknown = requested.filter((code) => !ALL_PERMISSION_CODES.includes(code as never));
   if (unknown.length > 0) throw badRequest("Permissões desconhecidas.", { unknown });
+  // O perfil Administrador fica editável (decisão do titular, 0.31.0), com
+  // uma única guarda: nunca pode perder `users.permissions`, senão ninguém
+  // conseguiria reabrir a tela de perfis/permissões para se recuperar.
+  if (role.code === "admin" && !requested.includes(PERMISSIONS.USERS_PERMISSIONS)) {
+    throw badRequest(
+      "O perfil Administrador precisa manter a permissão de gerenciar permissões (users.permissions) para não bloquear o acesso à administração.",
+    );
+  }
 
   const current = await allRows<{ permission_code: string }>(
     c.env.DB,
