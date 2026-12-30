@@ -1906,3 +1906,64 @@
   fazer o 1º login/OTP real (troca da senha temporária da conta de plataforma); até lá o
   login responde `503 PANEL_MAIL_NOT_CONFIGURED`. Envio real de OTP e login completo em
   produção não exercitados. `PANEL_SMTP_PASS` deliberadamente NÃO configurado nesta sessão.
+
+## D-92 — Pacote 0.31.0: limpeza da CorpServices, Administrador editável, provisão mínima e assistente inicial (30/12/2026) - EXECUTADO
+
+- **Causa raiz do bug "LGPD - Base legal" (confirmada em produção):** `permissions` tinha 69
+  linhas e ZERO `legal.*` (migration 0024 aplicada por script manual parcial em 24/10); a FK
+  `role_permissions.permission_code → permissions(code)` recusava gravar `legal.view`/
+  `legal.manage`; somado a isso, `PUT /api/users/roles/:id/permissions` devolvia 409 para
+  `role.code === 'admin'` e `PATCH /roles/:id` bloqueava o admin. Decisão do titular:
+  reconciliar o catálogo, dar 100% das permissões ao Administrador e **permitir editá-lo**.
+- **Migration 0039 (`0039_legal_permissions_reconcile.sql`):** aditiva/idempotente —
+  `INSERT OR IGNORE` das duas permissões `legal.*` e `INSERT OR IGNORE ... SELECT r.id, p.code
+  FROM roles r CROSS JOIN permissions p WHERE r.code='admin' AND r.company_id <> 'cmp_platform'`.
+- **Guarda mínima do Administrador:** `PUT /roles/:id/permissions` exige que o array do
+  `admin` inclua `users.permissions` (400 caso contrário) para não trancar a administração;
+  `PATCH /roles/:id` permite nome/descrição do admin, recusa `isActive: false` e qualquer
+  `code` diferente de `admin` (400). Demais perfis seguem a regra de autoridade.
+- **Limpeza dirigida da CorpServices (decisão do titular):** manter somente Configurações
+  Gerais (`company.*`, valores intactos), Identidade Visual (`brand.*` válidos, sem
+  `brand.favicon`), os 2 admins existentes e o perfil `role_admin` (71 permissões). Removidos:
+  demais settings (`mail.*`, `stock.*`, `consumption.*`, `inventory.*`, `purchases.*`,
+  `ui.theme`, `attachments.max_bytes`), os 13 perfis extras e os cadastros mestres/estrutura
+  (`units`, `locations`, `location_types`, `ticket_categories`, `product_categories`,
+  `asset_categories`, `uoms`, `payment_methods`, `departments`). **Mantidos** `legal_bases`
+  (10 — referência legal do módulo LGPD, não configuração da empresa; decisão do primário
+  informada ao titular) e `cmp_platform` (intocada). `setup.completed_at` não existe na
+  CorpServices → o assistente inicial aparece no 1º login pós-deploy.
+- **Configurações enxuta:** `settings.tsx` mostra somente cartões Geral, Identidade Visual
+  (nova seção própria) e Usuários; as demais páginas/rotas/endpoints continuam existindo por
+  URL direta (nada foi apagado do produto).
+- **Provisão mínima (`provisioning.ts`):** empresa nova nasce com `companies` + 8 chaves
+  `company.*` + UM perfil `admin` ("Administrador do sistema") com as 71 permissões +
+  1º admin com troca obrigatória; sem perfis extras, estrutura, categorias, UOMs, formas de
+  pagamento ou bases legais. Resposta mantém `company`, `created`, `temporaryPassword`,
+  `admin`, `ids` (Painel externo compatível; `unitId`/`warehouseId` = `null`). Trigger de
+  estoque já usa `COALESCE(..., 'false')`, seguro sem a linha `stock.allow_negative`.
+- **Assistente de primeira configuração:** flag única por empresa `setup.completed_at`
+  (fora do `SETTINGS_CATALOG`), exposta como `AppInfo.initialSetupRequired` em
+  `/api/auth/login` e `/api/auth/me`; `POST /api/settings/complete-initial-setup`
+  (`requirePermission(settings.manage)`) grava `INSERT OR IGNORE` (idempotente e imutável) e
+  audita `initial_setup.complete`. Rota `/configuracao-inicial` em 3 passos: (1) dados da
+  companhia pelo mesmo `PATCH /api/settings` da Geral; (2) unidade inicial opcional
+  (`POST /api/structure/units`); (3) perfis sugeridos opcionais desmarcados (`solicitante`,
+  `tecnico`, `comprador`; 409 existente é ignorado com aviso) + concluir. `AppShell`
+  redireciona somente admin (`settings.manage`) e somente enquanto a flag for true, depois de
+  `mustChangePassword`; página concluída não reabre o fluxo.
+- **Ordem de publicação e dados:** backup em `D:\backups\facil-saas-20261230-pre-0039\`
+  (dump 175.740 bytes SHA-256 `3F0FB7B7C064A5206F76EB1179AEE40325A6A148C89CEF4931DBDACCF8EEC98A`,
+  contagens pré, `company.*` pré, lista de usuários); migration local + `npm run check`
+  (38 arquivos / 267 testes verdes); sign 273 arquivos tree
+  `d34564ff8fda0236e5977907c0fa88f6d54497c0be07bfab628e52a0fdbf3568`; migration remota
+  (permissions 69→71, migrations 39); deploy Worker
+  `e7fb4a0e-c24e-44c4-a74a-72484689f428`; limpeza dirigida (pré-checagem: 2 admins esperados,
+  zero dados operacionais; 318 linhas alteradas) e pós-verificação (`company.*` idênticos
+  byte a byte, 14 settings restantes, `role_admin` 1/71, 2 usuários, mestres/estrutura 0,
+  `legal_bases` 10, `cmp_platform` intacta). Produção 0.31.0 (`/build-info.json` tree
+  `d34564ff…`, `/api/health` 200, anônimos 401, APK 200).
+- **Nota de roteiro:** `legal_bases` mantidos da CorpServices (referência legal do módulo);
+  o assistente inicial vai aparecer no 1º login web da CorpServices e o titular deve concluí-lo.
+- **Não validado:** interação real em navegador de produção (wizard e nova tela de
+  Configurações), login real pós-0.31.0 e clique real admin nas permissões — só testes
+  automatizados em D1 isolado.

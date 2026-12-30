@@ -122,6 +122,27 @@ estamos fazendo e o que ficou pendente"):
        validado.
 5. [ ] **F8 billing.**
 6. [ ] **Anti-bot/domínio por empresa** (por último, decisão do titular).
+
+### Pacote 0.31.0 (aprovado pelo titular em 30/12/2026) — EXECUTADO
+
+- [x] **Permissões `legal.view`/`legal.manage` + Administrador 100% editável:** migration
+      `0039` reconcilia as duas permissões ausentes (causa raiz do bug "LGPD - Base legal") e
+      concede 71/71 a todo `role_admin`; `PUT/PATCH /roles/:id` liberam o Administrador com
+      guarda mínima `users.permissions`; UI de perfis atualizada. Evidências em `STATUS.md` e
+      D-92.
+- [x] **Configurações enxuta:** somente cartões Geral, Identidade Visual e Usuários (demais
+      áreas seguem nas URLs próprias).
+- [x] **Limpeza dirigida da CorpServices:** mantidos `company.*` (idênticos ao backup),
+      `brand.*` válidos (sem `brand.favicon`), os 2 admins e `role_admin` com 71 permissões;
+      removidos demais perfis/settings/estrutura/cadastros de referência; `cmp_platform` e
+      `legal_bases` (10) preservados. Backup + contagens em
+      `D:\backups\facil-saas-20261230-pre-0039\`.
+- [x] **Provisão mínima + assistente de primeira configuração:** empresa nova nasce com
+      `company.*`, 1 perfil admin (71) e 1º admin; `/configuracao-inicial` em 3 passos aparece
+      uma única vez (`setup.completed_at`), com estrutura e perfis opcionais.
+- [x] **Release 0.31.0 publicada:** `npm run check` 38 arquivos / 267 testes verdes;
+      `/build-info.json` e `/api/health` 0.31.0; commit `2eeb262`, tag `v0.31.0`. **Ressalva:**
+      visual do assistente/Configurações e login real em produção ficam para o titular.
 4. [ ] **F8 billing.**
 5. [ ] **Anti-bot/domínio por empresa** (por último, decisão do titular).
 
@@ -161,6 +182,10 @@ estamos fazendo e o que ficou pendente"):
 - [ ] Teste de restore do backup F7 de 30/12.
 - [ ] Ativar o e-mail do Painel Plataforma: `PANEL_SMTP_PASS` em `D:\DEV\Opencode\FacilPainel`
       (`npx wrangler secret put PANEL_SMTP_PASS`) + 1º login/OTP real na conta de plataforma.
+- [ ] Fazer o 1º login web na CorpServices pós-0.31.0 e concluir o assistente de primeira
+      configuração (aparece só 1 vez por empresa; dados da companhia já vêm preenchidos).
+- [ ] Conferir o perfil Administrador (editar permissões e salvar) e o módulo Base Legal LGPD
+      salvando normalmente (`legal.view`/`legal.manage` presentes no catálogo).
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 
