@@ -390,3 +390,9 @@ A quinquagésima sexta entrega foi publicada na versão **0.31.1**, em 30/12/202
 **Ajuste fino da janela da capa do dashboard no desktop (patch)**.
 - `HomeCover` (`src/client/pages/dashboard.tsx`): `md:aspect-[47/10] md:h-auto` no container + `<picture class="block h-full w-full">`, mantendo `object-cover`; no desktop a logo ("Facil" + "GESTÃO DE FACILITIES") aparece inteira com respiro acima/abaixo; mobile inalterado.
 - Validação com o CSS do build (`.md\:aspect-\[47\/10\]{aspect-ratio:47/10}` em `@media (min-width:48rem)`) e screenshot Playwright em `D:\backups\facil-ajuste-capa-pos-0.31.1.png`; **38 arquivos / 267 testes verdes**. Sem migration. Ajuste visual: subiu o **patch**.
+
+A quinquagésima sétima entrega foi publicada na versão **0.31.2**, em 30/12/2026 (após verificação local completa e autorização do titular):
+**Tela Configurações restaurada por completo, reorganizada por grupos, e GET de settings projetando o catálogo (patch)**.
+- `src/client/pages/settings.tsx` restaurado da versão pré-0.31.0 (`5d52041`) e reorganizado sem remover nada: `components/settings/settings-groups.ts` (8 seções + 7 atalhos originais), `SettingsOverview` (3 grupos: Dados e aparência da empresa; Parâmetros operacionais; Módulos, cadastros e relatórios) e `SettingsSectionNav` (chips agrupados Empresa/Parâmetros em toda seção); `AppearanceSection`/`ThemePicker`, `TicketCategoriesTab`, `SettingsSectionEditor` e `BrandingSection` preservados.
+- `GET /api/settings` projeta o `SETTINGS_CATALOG` completo (27 chaves) com `CATALOG_DEFAULT_VALUE` (defaults de runtime) para chaves sem linha no banco, somente leitura (sem gravar; `PATCH` segue inserindo a linha quando ausente); `includeHidden` preservado.
+- Dados de produção intocados (sem migration). Novas suítes `37-settings-clean-state.spec.ts` e `38-settings-groups.spec.ts`; `08`/`29` ajustados. **40 arquivos / 275 testes verdes**. Correção de escopo/UI: subiu o **patch**.

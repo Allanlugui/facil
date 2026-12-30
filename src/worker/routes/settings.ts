@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { PERMISSIONS } from "@shared/permissions";
-import { THEME_IDS } from "@shared/themes";
+import { DEFAULT_THEME, THEME_IDS } from "@shared/themes";
 import { isBrandingSlot, isHexColor } from "@shared/branding";
 import type { AppEnv } from "../types";
 import { currentUser, requireAuth, requirePermission } from "../auth";
@@ -182,6 +182,41 @@ export const SETTINGS_CATALOG: SettingDefinition[] = [
 
 const CATALOG_BY_KEY = new Map(SETTINGS_CATALOG.map((item) => [item.key, item]));
 
+/**
+ * Valor de exibição de uma configuração do catálogo SEM linha no banco — é o
+ * mesmo default que o backend/trigger usa em runtime quando a chave está
+ * ausente (comentado por chave; ver auditoria em `tests/37`). Serve só para a
+ * projeção de leitura de `GET /api/settings`; NUNCA é gravado no banco.
+ */
+export const CATALOG_DEFAULT_VALUE: Record<string, string> = {
+  // auth.ts:324 (isThemeId ? theme : DEFAULT_THEME) / shared/themes.ts:59
+  "ui.theme": DEFAULT_THEME,
+  // auth.ts:323 (?? "America/Sao_Paulo")
+  "company.timezone": "America/Sao_Paulo",
+  // stock.ts:31 (row?.value === "true") + trigger 0036 (COALESCE(...,'false'))
+  "stock.allow_negative": "false",
+  // reports.ts:105 (row?.value === "global" ? "global" : "per_location")
+  "stock.low_stock_scope": "per_location",
+  // consumption.ts:268 (?? "weekly")
+  "consumption.periodicity": "weekly",
+  // inventory.ts:51 (?? "monthly")
+  "inventory.periodicity": "monthly",
+  // purchases.ts:56 (row?.value !== "false" -> ausente exige aprovação)
+  "purchases.require_approval": "true",
+  // mailer.ts:98 (=== "true")
+  "mail.enabled": "false",
+  // mailer.ts:99 (?? "none")
+  "mail.provider": "none",
+  // attachments.ts:193 e support.ts:202/216 ("20971520" = 20 MB)
+  "attachments.max_bytes": "20971520",
+  // captcha.ts:21 (=== "1"; ausente mantém captcha desligado)
+  "captcha.enabled": "false",
+};
+
+function catalogDefaultValue(key: string): string {
+  return CATALOG_DEFAULT_VALUE[key] ?? "";
+}
+
 router.get("/", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) => {
   const user = currentUser(c);
   const includeHidden = url10Flag(c.req.url, "includeHidden") && user.permissions.has(PERMISSIONS.SETTINGS_MANAGE);
@@ -194,23 +229,52 @@ router.get("/", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) => {
   const known = new Set(SETTINGS_CATALOG.map((item) => item.key));
   const branding = await loadBranding(c.env.DB, tenantId(c));
 
+  const storedItem = (row: Record<string, unknown>, definition: SettingDefinition | null) => ({
+    key: String(row.key),
+    // Credenciais nunca saem da API; o cliente só sabe se há valor.
+    value: definition?.secret ? "" : String(row.value),
+    hasValue: String(row.value).length > 0,
+    secret: Boolean(definition?.secret),
+    description: row.description ? String(row.description) : null,
+    definition,
+    updatedAt: String(row.updated_at),
+    updatedBy: row.updated_by ? String(row.updated_by) : null,
+  });
+
+  const rowByKey = new Map(rows.map((row) => [String(row.key), row]));
+  const items: Array<ReturnType<typeof storedItem>> = [];
+
+  // Projeção de LEITURA do catálogo completo: chaves ainda sem linha no banco
+  // (ex.: empresa em estado limpo) aparecem com o default de runtime do
+  // backend, sem INSERT/UPDATE algum — os dados do banco não são alterados.
+  for (const definition of SETTINGS_CATALOG) {
+    const row = rowByKey.get(definition.key);
+    if (row) {
+      items.push(storedItem(row, definition));
+    } else {
+      items.push({
+        key: definition.key,
+        value: catalogDefaultValue(definition.key),
+        hasValue: false,
+        secret: Boolean(definition.secret),
+        description: definition.description,
+        definition,
+        updatedAt: "",
+        updatedBy: null,
+      });
+    }
+  }
+  if (includeHidden) {
+    for (const row of rows) {
+      if (known.has(String(row.key))) continue;
+      items.push(storedItem(row, null));
+    }
+  }
+  // Ordem determinística idêntica ao ORDER BY key BINARY do SQLite.
+  items.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+
   return c.json({
-    items: rows
-      .filter((row) => includeHidden || known.has(String(row.key)))
-      .map((row) => {
-        const definition = CATALOG_BY_KEY.get(String(row.key)) ?? null;
-        return {
-          key: String(row.key),
-          // Credenciais nunca saem da API; o cliente só sabe se há valor.
-          value: definition?.secret ? "" : String(row.value),
-          hasValue: String(row.value).length > 0,
-          secret: Boolean(definition?.secret),
-          description: row.description ? String(row.description) : null,
-          definition,
-          updatedAt: String(row.updated_at),
-          updatedBy: row.updated_by ? String(row.updated_by) : null,
-        };
-      }),
+    items,
     // Marca resolvida (URLs versionadas ou padrão estático) para a tela de
     // identidade visual e para os componentes que exibem a marca.
     branding,

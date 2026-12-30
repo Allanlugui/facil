@@ -1,26 +1,34 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { PERMISSIONS } from "@shared/permissions";
-import { apiErrorMessage, apiGet, apiPatch, fieldErrors } from "../lib/api";
+import { themeLabel } from "@shared/themes";
+import { apiErrorMessage, apiGet, apiPatch, apiPost, fieldErrors } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { useSession } from "../lib/session";
+import { ThemePicker } from "../lib/theme-picker";
 import { BrandingSection } from "./settings-branding";
+import { SettingsOverview } from "../components/settings/SettingsOverview";
+import { SettingsSectionNav } from "../components/settings/SettingsSectionNav";
+import { findSettingsSection } from "../components/settings/settings-groups";
 import {
   Alert,
+  Badge,
   Button,
   Card,
   Checkbox,
+  Dialog,
   EmptyState,
   ErrorBlock,
-  GearIcon,
+  Field,
   Input,
   LoadingBlock,
-  PaletteIcon,
   PageHeader,
   Select,
-  UsersIcon,
+  Table,
+  Textarea,
   useToast,
+  type Column,
 } from "../lib/ui";
 
 /* -------------------------------------------------------------------------- */
@@ -50,38 +58,44 @@ interface SettingItem {
   updatedBy: string | null;
 }
 
+interface TicketCategoryRow {
+  id: string;
+  name: string;
+  code: string | null;
+  defaultKind: string;
+  description: string | null;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const KIND_LABEL: Record<string, string> = {
+  cleaning: "Limpeza",
+  maintenance: "Manutenção",
+  other: "Outros",
+};
+
+const PERIODICITY_LABEL: Record<string, string> = {
+  daily: "Diário",
+  weekly: "Semanal",
+  biweekly: "Quinzenal",
+  monthly: "Mensal",
+  quarterly: "Trimestral",
+  annual: "Anual",
+  custom: "Período livre",
+};
+
 /* -------------------------------------------------------------------------- */
 /* Mapa das seções                                                            */
 /*                                                                            */
-/* Desde a 0.31.0 (decisão do titular) Configurações mostra somente: Geral,   */
-/* Identidade Visual e o link para Usuários. As demais áreas administrativas  */
-/* continuam nas próprias URLs (não são rotas removidas).                     */
+/* A área de Configurações reúne as regras do sistema e as páginas            */
+/* administrativas (F-18). Cada seção tem URL própria: /configuracoes/<id>.   */
 /* -------------------------------------------------------------------------- */
 
-const SETTINGS_SECTIONS = [
-  {
-    id: "geral",
-    label: "Geral",
-    description: "Nome exibido, dados institucionais e fuso horário",
-    icon: <GearIcon />,
-  },
-  {
-    id: "identidade",
-    label: "Identidade Visual",
-    description: "Nome da marca, cor principal, logos, fundo do login e capa",
-    icon: <PaletteIcon />,
-  },
-] as const;
-
-const ADMIN_LINKS = [
-  {
-    to: "/usuarios",
-    label: "Usuários",
-    description: "Contas, perfis, permissões e escopos por local",
-    permission: PERMISSIONS.USERS_VIEW,
-    icon: <UsersIcon />,
-  },
-] as const;
+// A estrutura das 8 seções e dos 7 atalhos de módulos vive em
+// `components/settings/settings-groups.ts` (fonte única para a visão geral e
+// para a navegação interna — nada foi removido, apenas reorganizado).
 
 /* -------------------------------------------------------------------------- */
 /* Página                                                                     */
@@ -92,12 +106,15 @@ export function SettingsPage() {
   const { can } = useSession();
 
   const canViewSettings = can(PERMISSIONS.SETTINGS_VIEW);
-  const settingsSection = SETTINGS_SECTIONS.find((entry) => entry.id === section);
+  const found = findSettingsSection(section);
+  const settingsSection = found?.section;
 
   let body: ReactNode;
   if (!section) {
-    body = <OverviewSection />;
+    body = <SettingsOverview />;
   } else if (section === "administracao") {
+    // Aba removida em 30/11/2026 (era idêntica à visão geral): a URL antiga
+    // redireciona para não quebrar favoritos e links profundos.
     body = <Navigate to="/configuracoes" replace />;
   } else if (!settingsSection) {
     body = (
@@ -115,19 +132,19 @@ export function SettingsPage() {
     );
   } else if (!canViewSettings) {
     body = <RestrictedCard />;
-  } else if (settingsSection.id === "identidade") {
-    body = (
-      <div>
-        <PageHeader
-          title={settingsSection.label}
-          description={settingsSection.description}
-          backTo="/configuracoes"
-          backLabel="Voltar às configurações"
-        />
-        <BrandingSection />
-      </div>
-    );
   } else {
+    const content =
+      settingsSection.kind === "appearance" ? (
+        <AppearanceSection />
+      ) : settingsSection.kind === "ticket-categories" ? (
+        <TicketCategoriesTab />
+      ) : (
+        <>
+          <SettingsSectionEditor section={settingsSection.id} />
+          {/* Identidade Visual fica dentro de Configurações › Geral (F4). */}
+          {settingsSection.kind === "fields-with-branding" ? <BrandingSection /> : null}
+        </>
+      );
     body = (
       <div>
         <PageHeader
@@ -136,7 +153,8 @@ export function SettingsPage() {
           backTo="/configuracoes"
           backLabel="Voltar às configurações"
         />
-        <SettingsSectionEditor section={settingsSection.id} />
+        <SettingsSectionNav current={settingsSection.id} />
+        {content}
       </div>
     );
   }
@@ -145,87 +163,17 @@ export function SettingsPage() {
     <div>
       <PageHeader
         title="Configurações"
-        description="Dados da empresa, identidade visual e acesso aos usuários."
+        description="Regras do sistema, aparência e áreas administrativas em um só lugar."
       />
+
       {body}
     </div>
   );
 }
 
 /* -------------------------------------------------------------------------- */
-/* Visão geral                                                                */
+/* Acesso restrito                                                            */
 /* -------------------------------------------------------------------------- */
-
-function OverviewSection() {
-  const { can } = useSession();
-  const canViewSettings = can(PERMISSIONS.SETTINGS_VIEW);
-  const canAnyAdmin = ADMIN_LINKS.some((entry) => can(entry.permission));
-
-  return (
-    <div className="space-y-6">
-      {canViewSettings ? (
-        <section>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Empresa</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {SETTINGS_SECTIONS.map((entry) => (
-              <SectionCard
-                key={entry.id}
-                to={`/configuracoes/${entry.id}`}
-                icon={entry.icon}
-                label={entry.label}
-                description={entry.description}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {canAnyAdmin ? (
-        <section>
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Acesso</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {ADMIN_LINKS.filter((entry) => can(entry.permission)).map((entry) => (
-              <SectionCard
-                key={entry.to}
-                to={entry.to}
-                icon={entry.icon}
-                label={entry.label}
-                description={entry.description}
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {!canViewSettings && !canAnyAdmin ? <RestrictedCard /> : null}
-    </div>
-  );
-}
-
-function SectionCard({
-  to,
-  icon,
-  label,
-  description,
-}: {
-  to: string;
-  icon: ReactNode;
-  label: string;
-  description: string;
-}) {
-  return (
-    <Link
-      to={to}
-      className="flex items-start gap-3 rounded-xl border border-slate-200 bg-surface p-4 transition hover:border-brand-300 hover:shadow-sm"
-    >
-      <span className="mt-0.5 text-slate-400">{icon}</span>
-      <span className="min-w-0">
-        <span className="block text-sm font-semibold text-slate-800">{label}</span>
-        <span className="mt-0.5 block text-xs text-slate-500">{description}</span>
-      </span>
-    </Link>
-  );
-}
 
 function RestrictedCard() {
   return (
@@ -239,7 +187,7 @@ function RestrictedCard() {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Editor genérico das seções de regras                                       */
+/* Seções de regras (editor genérico por seção)                               */
 /* -------------------------------------------------------------------------- */
 
 function SettingsSectionEditor({ section }: { section: string }) {
@@ -277,6 +225,7 @@ function SettingsSectionEditor({ section }: { section: string }) {
   );
 
   const setValue = (key: string, value: string) => {
+    // Digitar de novo cancela um "limpar credencial" pendente.
     setClearedSecrets((current) => {
       if (!current.has(key)) return current;
       const next = new Set(current);
@@ -300,20 +249,29 @@ function SettingsSectionEditor({ section }: { section: string }) {
   };
 
   const save = async () => {
+    if (pendingKeys.size === 0) return;
     setSaving(true);
     setError(null);
     setErrors({});
-    const values: Record<string, string> = {};
-    for (const key of pendingKeys) {
-      values[key] = drafts[key] ?? "";
-    }
     try {
+      const values: Record<string, string> = {};
+      for (const key of pendingKeys) {
+        const value = clearedSecrets.has(key) ? "" : drafts[key];
+        if (value !== undefined) values[key] = value;
+      }
       await apiPatch("/api/settings", { values });
-      toast.success("Configurações salvas.");
+      const touchedSession = dirtyKeys.some((key) => key === "company.timezone" || key === "company.name");
+      toast.success(
+        touchedSession
+          ? "Configurações salvas. Nome e fuso da empresa atualizados na sessão."
+          : "Configurações salvas e valendo imediatamente.",
+      );
       setDrafts({});
       setClearedSecrets(new Set());
       state.reload();
-      await refresh();
+      if (touchedSession) {
+        await refresh();
+      }
     } catch (cause) {
       setError(apiErrorMessage(cause));
       setErrors(fieldErrors(cause));
@@ -359,9 +317,7 @@ function SettingsSectionEditor({ section }: { section: string }) {
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     Atualizada em {formatDateTime(item.updatedAt)}
-                    {definition
-                      ? ` · tipo: ${typeLabel(definition)}`
-                      : " · fora do catálogo (somente leitura)"}
+                    {definition ? ` · tipo: ${typeLabel(definition)}` : " · fora do catálogo (somente leitura)"}
                   </p>
                 </div>
                 <div>
@@ -383,7 +339,7 @@ function SettingsSectionEditor({ section }: { section: string }) {
                         >
                           {(definition.options ?? []).map((option) => (
                             <option key={option} value={option}>
-                              {option}
+                              {enumLabel(item.key, option)}
                             </option>
                           ))}
                         </Select>
@@ -406,7 +362,9 @@ function SettingsSectionEditor({ section }: { section: string }) {
                               autoComplete="new-password"
                               value={value}
                               placeholder={
-                                item.hasValue ? "(configurado - digite para substituir)" : "Não configurado"
+                                item.hasValue
+                                  ? "•••••••• (configurado — digite para substituir)"
+                                  : "Não configurado"
                               }
                               invalid={Boolean(errors[item.key])}
                               onChange={(event) => setValue(item.key, event.target.value)}
@@ -422,11 +380,15 @@ function SettingsSectionEditor({ section }: { section: string }) {
                                     : clearSecret(item.key)
                                 }
                               >
-                                {clearedSecrets.has(item.key) ? "Cancelar remoção" : "Limpar credencial"}
+                                {clearedSecrets.has(item.key)
+                                  ? "Cancelar remoção"
+                                  : "Limpar credencial"}
                               </button>
                             ) : null}
                             {clearedSecrets.has(item.key) ? (
-                              <p className="text-xs text-amber-700">A credencial será removida ao salvar.</p>
+                              <p className="text-xs text-amber-700">
+                                A credencial será removida ao salvar.
+                              </p>
                             ) : null}
                           </div>
                         ) : (
@@ -475,4 +437,284 @@ function typeLabel(definition: SettingDefinition): string {
     integer: "número inteiro",
   };
   return labels[definition.type];
+}
+
+function enumLabel(key: string, option: string): string {
+  if (key === "stock.low_stock_scope") {
+    return option === "global" ? "Global (soma dos locais)" : "Por local";
+  }
+  if (key === "mail.provider") {
+    return (
+      {
+        none: "Desativado (fila interna)",
+        resend: "Resend",
+        brevo: "Brevo",
+        relay: "Relay (Google Apps Script / webhook)",
+        gmail: "Gmail (senha de app)",
+      }[option] ?? option
+    );
+  }
+  if (key === "ui.theme") return themeLabel(option);
+  return PERIODICITY_LABEL[option] ?? option;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Aparência                                                                  */
+/* -------------------------------------------------------------------------- */
+
+function AppearanceSection() {
+  const { can, reloadAppInfo } = useSession();
+  const toast = useToast();
+  const manage = can(PERMISSIONS.SETTINGS_MANAGE);
+
+  const state = useAsync(async () => {
+    const result = await apiGet<{ items: SettingItem[] }>("/api/settings");
+    return result.items.find((item) => item.key === "ui.theme")?.value ?? "classico";
+  }, []);
+  const [saving, setSaving] = useState<string | null>(null);
+
+  const change = async (theme: string | null) => {
+    if (!theme) return;
+    setSaving(theme);
+    try {
+      await apiPatch("/api/settings", { values: { "ui.theme": theme } });
+      toast.success(`Tema padrão definido como ${themeLabel(theme)}.`);
+      state.reload();
+      await reloadAppInfo();
+    } catch (error) {
+      toast.error(apiErrorMessage(error));
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  if (state.loading && !state.data) return <LoadingBlock />;
+  if (state.error) return <ErrorBlock message={state.error} onRetry={state.reload} />;
+
+  return (
+    <Card
+      title="Tema padrão do sistema"
+      description="Vale para quem não escolheu um tema pessoal em Meu perfil. A prévia de cada cartão usa as cores, a fonte, os cantos e os ícones do tema de verdade."
+    >
+      <ThemePicker
+        value={state.data ?? "classico"}
+        systemTheme={state.data ?? "classico"}
+        disabled={!manage || saving !== null}
+        onChange={(theme) => void change(theme)}
+      />
+      {!manage ? (
+        <p className="mt-3 text-xs text-slate-500">Somente quem pode alterar configurações troca o tema padrão.</p>
+      ) : null}
+    </Card>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Categorias de chamados                                                     */
+/* -------------------------------------------------------------------------- */
+
+function TicketCategoriesTab() {
+  const { can } = useSession();
+  const toast = useToast();
+  const [editing, setEditing] = useState<TicketCategoryRow | "new" | null>(null);
+
+  const state = useAsync(async () => {
+    const result = await apiGet<{ items: TicketCategoryRow[] }>("/api/settings/ticket-categories");
+    return result.items;
+  }, []);
+
+  const manage = can(PERMISSIONS.SETTINGS_MANAGE);
+
+  const toggle = async (row: TicketCategoryRow) => {
+    try {
+      await apiPatch(`/api/settings/ticket-categories/${row.id}`, { isActive: !row.isActive });
+      toast.success(row.isActive ? "Categoria desativada." : "Categoria reativada.");
+      state.reload();
+    } catch (cause) {
+      toast.error(apiErrorMessage(cause));
+    }
+  };
+
+  const columns: Column<TicketCategoryRow>[] = [
+    {
+      key: "name",
+      header: "Categoria",
+      cell: (row) => (
+        <div className="min-w-0">
+          <p className="font-medium text-slate-800">{row.name}</p>
+          <p className="truncate text-xs text-slate-500">
+            {row.code ?? "sem código"} · ordem {row.sortOrder}
+            {row.description ? ` · ${row.description}` : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "kind",
+      header: "Tipo padrão",
+      cell: (row) => <Badge tone="blue">{KIND_LABEL[row.defaultKind] ?? row.defaultKind}</Badge>,
+    },
+    {
+      key: "status",
+      header: "Situação",
+      cell: (row) => (row.isActive ? <Badge tone="green">Ativa</Badge> : <Badge tone="slate">Inativa</Badge>),
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      cell: (row) =>
+        manage ? (
+          <div className="flex items-center justify-end gap-1">
+            <Button variant="ghost" size="sm" onClick={() => setEditing(row)}>
+              Editar
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => void toggle(row)}>
+              {row.isActive ? "Desativar" : "Reativar"}
+            </Button>
+          </div>
+        ) : null,
+    },
+  ];
+
+  return (
+    <Card padded={false}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-4">
+        <p className="text-sm text-slate-600">
+          Usadas na abertura de chamados e nos relatórios por categoria. Categorias inativas deixam de
+          aparecer em novos chamados.
+        </p>
+        {manage ? <Button onClick={() => setEditing("new")}>Nova categoria</Button> : null}
+      </div>
+      <div className="p-4">
+        {state.loading && !state.data ? (
+          <LoadingBlock />
+        ) : state.error ? (
+          <ErrorBlock message={state.error} onRetry={state.reload} />
+        ) : (
+          <Table
+            columns={columns}
+            rows={state.data ?? []}
+            keyOf={(row) => row.id}
+            empty={<EmptyState title="Nenhuma categoria" description="Cadastre categorias para classificar chamados." />}
+          />
+        )}
+      </div>
+
+      {editing ? (
+        <TicketCategoryDialog
+          category={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            setEditing(null);
+            state.reload();
+          }}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
+function TicketCategoryDialog({
+  category,
+  onClose,
+  onSaved,
+}: {
+  category: TicketCategoryRow | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useToast();
+  const [name, setName] = useState(category?.name ?? "");
+  const [code, setCode] = useState(category?.code ?? "");
+  const [defaultKind, setDefaultKind] = useState(category?.defaultKind ?? "maintenance");
+  const [description, setDescription] = useState(category?.description ?? "");
+  const [sortOrder, setSortOrder] = useState(String(category?.sortOrder ?? 100));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    setSaving(true);
+    setError(null);
+    const payload = {
+      name,
+      code: code || null,
+      defaultKind,
+      description: description || null,
+      sortOrder: Number(sortOrder) || 0,
+    };
+    try {
+      if (category) {
+        await apiPatch(`/api/settings/ticket-categories/${category.id}`, payload);
+        toast.success("Categoria atualizada.");
+      } else {
+        await apiPost("/api/settings/ticket-categories", payload);
+        toast.success("Categoria criada.");
+      }
+      onSaved();
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      title={category ? `Editar ${category.name}` : "Nova categoria de chamado"}
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button onClick={submit} loading={saving}>
+            Salvar
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {error ? <Alert tone="red">{error}</Alert> : null}
+        <Field label="Nome" required htmlFor="tcName">
+          <Input id="tcName" value={name} onChange={(event) => setName(event.target.value)} autoFocus />
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Código" hint="Opcional, para integrações." htmlFor="tcCode">
+            <Input id="tcCode" value={code} onChange={(event) => setCode(event.target.value)} />
+          </Field>
+          <Field label="Ordem de exibição" htmlFor="tcOrder">
+            <Input
+              id="tcOrder"
+              type="number"
+              min={0}
+              max={9999}
+              value={sortOrder}
+              onChange={(event) => setSortOrder(event.target.value)}
+            />
+          </Field>
+        </div>
+        <Field
+          label="Tipo padrão do atendimento"
+          hint="Define se o chamado tende a virar limpeza ou manutenção nos relatórios."
+          htmlFor="tcKind"
+        >
+          <Select id="tcKind" value={defaultKind} onChange={(event) => setDefaultKind(event.target.value)}>
+            <option value="cleaning">Limpeza</option>
+            <option value="maintenance">Manutenção</option>
+            <option value="other">Outros</option>
+          </Select>
+        </Field>
+        <Field label="Descrição" htmlFor="tcDescription">
+          <Textarea
+            id="tcDescription"
+            rows={2}
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </Field>
+      </div>
+    </Dialog>
+  );
 }

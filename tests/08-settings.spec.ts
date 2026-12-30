@@ -75,7 +75,9 @@ describe("configurações: efeito real na operação", () => {
       "/api/settings",
     );
     expect(list.status).toBe(200);
-    expect(list.body.items.length).toBe(Object.keys(DEFAULTS).length);
+    // 0.31.2: GET projeta o catálogo inteiro (27 chaves) com defaults para
+    // chaves ainda sem linha no banco, sem gravar nada (projeção de leitura).
+    expect(list.body.items.length).toBe(27);
     expect(list.body.items.every((item) => item.definition !== null)).toBe(true);
     expect(list.body.items.find((i) => i.key === "company.timezone")?.value).toBe("America/Sao_Paulo");
 
