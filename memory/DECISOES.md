@@ -2084,3 +2084,79 @@
   Worker `dc41488e-bcda-40a2-a76f-9e7e06f8ba0d`; producao 0.31.7 com strings dos 4 campos True e
   sem "Logo curta (icone)"; POST anonimo `logo-mark-dark` 401; D1 pre=pos. Commit `5cd141b`, tag
   `v0.31.7` enviada. **NAO VALIDADO:** upload real em producao pelo titular e teste nos dois temas.
+
+## D-97 - Desbloqueios e resets auditados de seguranca pela plataforma, sem apagar auditoria (0.32.0 Facil + Painel 1.1.0, 30/12/2026) - PUBLICADA
+
+- **Especificacao final do titular (literal + adendo):** "dentro da minha plataforma de gestao do meu
+  SaaS, meu painel la, tenha uma area para eu visualizar TODOS os usuarios de todos os clientes que
+  estao com o tempo de bloqueio correndo — bloqueados por excesso de tentativas de login e/ou porque
+  esqueceram credenciais. Eles tem duas ferramentas: a primeira e zerar o contador e liberar para
+  tentar mais uma vez; a segunda e redefinir a senha/credenciais porque esqueceu. Um cliente NAO pode
+  ter essa funcao de liberacao de tempo — so eu tenho essa ferramenta de zerar contador de tempo. E
+  eu so libero o contador de tempo para usuarios administradores, o cliente direto. Redefinicao de
+  senha e outra coisa: meus clientes ja tem dentro do sistema redefinicao de senha dos seus usuarios
+  [comuns]; no caso eu, como dono do SaaS, preciso poder resetar a senha desses USUARIOS
+  ADMINISTRADORES."
+- **Contador de seguranca mantido:** 10 falhas/15 min no login do Facil e 3 envios/15 min + cooldown
+  60s de OTP do painel (`reserveOtpSend` intacto) — nao removido, nao afrouxado. O desbloqueio nao
+  apaga auditoria: grava o marco `login_throttle_reset` (module `auth`, entityType `email`, entityId
+  e-mail, na empresa do usuario) e o login passa a contar `login_failed` com `created_at > resetAt`;
+  as falhas antigas permanecem no historico.
+- **Plataforma-only:** as 4 rotas de seguranca ficam em `src/worker/routes/platform.ts` sob
+  `requirePlatformAdmin` (401 anonimo, 403 tenant e 403 `is_platform_admin` falso); nenhuma rota/UI
+  no Facil para a empresa cliente. No painel, tudo sob sessao do painel (`PANEL_ALLOWED_EMAILS` +
+  OTP) e CSRF.
+- **Zerar tempo restrito a `roles.code = 'admin'`:** `POST /api/platform/security/reset-login-throttle`
+  devolve 403 para qualquer outro perfil sem gravar nada; a lista `GET /api/platform/security/blocked-logins`
+  mostra todos (admin e nao-admin) com empresa, nome, e-mail, perfil (`roleCode`, `isAdmin`),
+  `failCount` na janela e `lastAttemptAt`; na UI os botoes do nao-admin ficam desabilitados com
+  aviso "Acoes restritas a administradores do cliente".
+- **Reset de senha da plataforma restrito a admins (`POST /api/platform/security/reset-user-password`):**
+  mesma tecnica da rota interna `POST /api/users/:id/reset-password` — senha temporaria
+  `Fl-` + `randomToken(9)` (12 chars base64url), `hashPassword`, `must_change_password = 1`,
+  `UPDATE ... WHERE id = ? AND company_id = ?`, `DELETE FROM sessions WHERE user_id = ?` e, no mesmo
+  batch, o marco `login_throttle_reset` (para o temporario funcionar na hora mesmo com o admin
+  bloqueado) + auditoria `user.reset_password` + resumo `user.password.reset` em `cmp_platform`.
+  A senha temporaria e exibida UMA vez no modal do painel ("Copiar senha") para o titular entregar
+  pessoalmente pelo canal seguro dele; nunca vai para auditoria, trilha local (`log:unblock-events`),
+  log ou e-mail; funciona sem SMTP configurado.
+- **Busca de administrador (`GET /api/platform/security/find-admin?email=`):** so `r.code = 'admin'`
+  de empresas clientes (`cmp_platform` nunca), exato ou parcial com `%`/`_`/`\` escapados no LIKE e
+  parametros sempre bindados, termo 3..200 chars, LIMIT 20, read-only — para quem esqueceu a senha
+  antes de bloquear.
+- **Contador de codigos do proprio painel e recuperacao fora do painel:** `POST
+  /api/panel/security/reset-otp-counter` (autenticado; so e-mail da `PANEL_ALLOWED_EMAILS`; apaga
+  `rl:sent:<email>` e `rl:cooldown:<email>`, nao apaga challenges `otp:`); `POST
+  /api/panel/auth/recover-otp-counter` (publico na allowlist de sessao: valida e-mail+senha da
+  plataforma contra o Facil, exige `isPlatformAdmin` e allowlist, encerra o token temporario com
+  `client.logout`, apaga so `rl:sent`/`rl:cooldown`, rate limit proprio `rl:recover-ip:<ip>` 10/15
+  min, sem criar sessao e sem pular o OTP; na tela de login: link discreto "Estou bloqueado para
+  pedir codigo" + botao destacado quando `OTP_RATE_LIMITED`).
+- **Trilha local:** KV `log:unblock-events` (ate 50 eventos `{id, at, action, target, by, ok}`,
+  mais recentes primeiro, TTL 180 dias), sem senha/codigo/token; `GET /api/panel/security/unblock-log`
+  devolve os 20 ultimos e `allowedEmails` (sem segredo).
+- **Validacao:** Facil `npm run check` 44 arquivos / 303 testes verdes (nova suite 42 com 9 casos);
+  `tests/42` prova auditoria preservada, re-bloqueio apos 10 falhas novas, 403 de nao-admin nas duas
+  ferramentas, temporaria entrando com `mustChangePassword: true`, sessoes revogadas e senha ausente
+  de `audit_log`. Painel `npm run check` 2 arquivos / 21 testes (12 antigos + 9 novos em
+  `tests/security.spec.ts`, incluindo anti-bypass da recuperacao com contadores intactos em 401/403 e
+  trilha sem a senha temporaria). Prova E2E local com os 2 Workers reais em
+  `D:\backups\verificacao-bloqueios-e2e.json` (ok=true, 22 asserts, 0 erro de console): destruir 10
+  falhas de admin e de nao-admin, listar os 2, zerar tempo do nao-admin 403 real cross-worker e
+  continua 429, zerar tempo do admin 200 e login volta 200, reset de senha pela UI retorna
+  `Fl-...` que entra 200 exigindo troca com senha antiga 401, busca de admin, contador OTP allowlist
+  200 / fora 403, recuperacao externa com senha errada 401 (contadores intactos) e correta 200
+  (contadores apagados, 0 Set-Cookie); screenshots lidos
+  (`D:\backups\painel-1.1.0-seguranca-bloqueados.png`, `painel-1.1.0-modal-senha-temporaria.png`,
+  `painel-1.1.0-login-recuperacao.png`).
+- **Publicacao:** Facil 0.32.0 (commit `493cf61`, tag `v0.32.0`, tree
+  `430a59538d4b11f5d3ff717a51b312d2f656d8339159d869db057ea0161ba6a0`, Worker
+  `4b5877c4-ca73-47b6-9b28-3cfc844f9147`, 4 rotas novas 401 anonimo em producao, D1 pre=pos sem
+  migration) e Painel 1.1.0 (commit local `e586353`, Worker
+  `63d84d5c-abc4-402c-b388-d21371a4f3fd`, health `"panelVersion":"1.1.0"`, 6 rotas autenticadas 401
+  anonimo, sonda `recover-otp-counter` senha errada 401 sem criar `rl:sent`/`rl:cooldown`, chunk com
+  os textos novos). Ordem respeitada: Facil primeiro, Painel depois. Zero migrations (39), zero SQL
+  de escrita manual em producao, secrets do painel intocados.
+- **NAO VALIDADO (depende do titular logado em producao com a senha dele):** uso real logado da
+  pagina "Acessos e bloqueios" em producao, recebimento real do e-mail OTP apos clicar em Continuar e
+  a recuperacao com a senha correta em producao.

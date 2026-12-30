@@ -2,6 +2,31 @@
 
 Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
+## VALIDAÇÃO DO TITULAR — desbloqueios e resets auditados (Facil 0.32.0 + Painel 1.1.0, 30/12/2026)
+
+Publicado em produção (D-97): Painel `https://facil-painel.cf-pilot-disposable.workers.dev` versão
+1.1.0 e Facil 0.32.0. Ficam dependendo do titular logado com a senha nova da conta de plataforma:
+
+- [ ] Abrir o painel em produção (senha nova + código OTP pelo e-mail) e entrar em **Acessos e
+      bloqueios** (`/seguranca`): conferir a lista "Usuários com tempo de bloqueio correndo agora"
+      (empresa, e-mail, nome, perfil com selo Administrador ou código, falhas nos 15 min, última
+      tentativa), com "Zerar tempo"/"Redefinir senha" habilitados só nas linhas de administrador.
+- [ ] Quando um cliente pedir desbloqueio: clicar em **Zerar tempo** na linha do admin bloqueado
+      (confirmar) e conferir a mensagem verde + a linha sair da lista; o login do admin volta a
+      funcionar sem apagar auditoria (a Auditoria da plataforma mostra `login.throttle.reset`).
+- [ ] Para admin que esqueceu a senha: **Redefinir senha** (na lista ou em "Buscar administrador por
+      e-mail"); copiar a senha temporária `Fl-...` do modal (aparece uma única vez), entregar pelo
+      canal seguro e confirmar que o admin entra com ela e é obrigado a trocar no 1º acesso. A senha
+      antiga e as sessões antigas param de valer.
+- [ ] Conferir que o contêiner "Contador de códigos do Painel" zera o contador de OTP do próprio
+      painel para o e-mail titular allowlistado (útil quando o botão Continuar responder "Aguarde Xs").
+- [ ] Testar a recuperação fora do painel na tela de login ("Estou bloqueado para pedir código" →
+      "Reiniciar meu contador de códigos" com senha da plataforma) se algum dia o contador de OTP
+      do próprio painel bloquear o titular.
+- [ ] Confirmar que um administrador de cliente NÃO tem nenhuma rota/tela de desbloqueio dentro do
+      Facil (protocolo de segurança do sistema: só a conta de plataforma libera tempo/password de
+      admin; usuários comuns continuam sendo redefinidos pelo admin do próprio cliente em Usuários).
+
 ## SAAS MULTI-TENANT (26/12/2026) — F1-F4/F6 executadas; F7 EXECUTADA (30/12/2026); fila pós-F7 abaixo
 
 Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
