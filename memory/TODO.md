@@ -9,12 +9,10 @@ versão **1.2.1** (login por autenticador TOTP; e-mail só na recuperação; red
 regra D-99 — **o painel é para PC, nunca validado/desenvolvido para celular**) e Facil 0.32.0. Ficam
 dependendo do titular logado com a senha dele, **no PC**:
 
-- [ ] **1ª entrada no painel em produção (pelo PC):** digitar e-mail + senha da conta de plataforma →
-      tela "Ative seu autenticador" ("Com o painel aberto no seu computador...") → escanear o
-      **QR Code** com o Google Authenticator do celular (se a leitura não funcionar, "Copiar chave"
-      e digitar no app em "+" → "Inserir chave de configuração") → digitar o código de 6
-      números → "Ativar e entrar no painel". A partir daqui o login é senha + código de 6 dígitos
-      do app (sem e-mail no login normal).
+- [x] **1ª entrada no painel em produção (pelo PC) — VALIDADO pelo titular em 30/12/2026:** "loguei
+      no meu PC e fiz autenticação de forma super tranquila, funcionou perfeitamente". Senha →
+      tela "Ative seu autenticador" (redação desktop-first D-99) → QR escaneado no Google
+      Authenticator → código 6 dígitos → entrou. `totp:config` criado em produção.
 - [ ] Testar um segundo login (Sair → e-mail + senha → tela "Confirme com seu autenticador" →
       código do app). Se reusar um código já usado deve aparecer "Este código já foi usado.
       Aguarde o próximo código do autenticador."
