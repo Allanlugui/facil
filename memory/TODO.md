@@ -13,9 +13,8 @@ dependendo do titular logado com a senha dele, **no PC**:
       no meu PC e fiz autenticação de forma super tranquila, funcionou perfeitamente". Senha →
       tela "Ative seu autenticador" (redação desktop-first D-99) → QR escaneado no Google
       Authenticator → código 6 dígitos → entrou. `totp:config` criado em produção.
-- [ ] Testar um segundo login (Sair → e-mail + senha → tela "Confirme com seu autenticador" →
-      código do app). Se reusar um código já usado deve aparecer "Este código já foi usado.
-      Aguarde o próximo código do autenticador."
+- [x] Testar um segundo login (Sair → e-mail + senha → tela "Confirme com seu autenticador" →
+      código do app) — **VALIDADO pelo titular em 30/12/2026**: "funcionou perfeitamente".
 - [ ] Opcional: **Trocar autenticador** pelo cartão "Autenticador do painel" na Visão geral (pede a
       senha de novo, mostra QR novo e só substitui o atual depois de confirmar o código do novo).
 - [ ] Opcional: testar a **recuperação por e-mail** (na tela do código: "Perdi o acesso ao
