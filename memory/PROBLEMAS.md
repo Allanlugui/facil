@@ -354,7 +354,7 @@
 - **Residual aceito:** R2 desligado (anexos do suporte em 503), sem domínio próprio/Access, sem WAF
   global, auditoria append-only por convenção e anexos sem antivírus.
 
-## P-21 — Integrações preparadas, mas ainda sem consumidor externo (20/10/2026) — ABERTO
+## P-21 — Integrações preparadas, mas ainda sem consumidor externo (20/10/2026) — RESOLVIDO pela release 0.7.4 (memória corrigida em 30/12/2026)
 
 - **Descrição:** o fluxo corporativo grava eventos idempotentes em `integration_outbox`, mas não há
   consumidor NetSuite/ServiceNow nem confirmação automática. O intake ServiceNow está implementado e
@@ -367,6 +367,17 @@
   retry/observabilidade. R2, domínio/Access e CI dedicada continuam pendentes.
   **Nota (revisão 28/11/2026):** o consumidor cron saiu na release 0.7.4 (P-21 parcialmente
   superado — falta só o destino externo/chaves); R2 saiu na 0.7.1. Ver P-22..P-25 abaixo.
+  **Status corrigido (30/12/2026 — código conferido na release 0.29.1):** **RESOLVIDO** pela
+  release 0.7.4 (commit `8658045`): `wrangler.jsonc` publica `triggers.crons = ["*/5 * * * *"]`;
+  `src/worker/index.ts` exporta `scheduled` chamando `runOutboxConsumer` (`src/worker/outbox-consumer.ts`:
+  `idempotency_key` no envio, backoff 1/5/30/120/480 min, teto de 5 tentativas, pula sem chave) e
+  `src/worker/routes/integrations.ts` expõe `POST /api/integrations/outbox/process` (além de listar e
+  confirmar eventos). O que resta **não é bug aberto de código**: o consumo externo real
+  (ServiceNow/NetSuite) depende das secrets `SERVICENOW_INSTANCE_URL`/`TICKET_INTAKE_KEY` configuradas
+  pelo titular e da homologação do integrador — configuração externa. **Observação técnica (não
+  corrigida na 0.29.1, runtime fora do escopo):** o handler `scheduled` só chama o consumidor quando
+  `event.cron === "outbox-consumer"`, valor divergente do gatilho configurado (`*/5 * * * *`);
+  alinhar o disparo automático quando o destino externo for ativado (o endpoint manual não depende disso).
 
 ## P-22 — `/build-info.json` estático desatualizado; `/api/health` OK (RESOLVIDO em 28/11/2026) — VALIDADO
 

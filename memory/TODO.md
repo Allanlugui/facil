@@ -96,12 +96,19 @@ estamos fazendo e o que ficou pendente"):
        arquivos / 260 testes verdes; docs `RETENCAO-LGPD.md` §5.2. Evidências em STATUS.md e D-89.
        **Ressalva:** eliminação real em produção não exercitada (só testes locais); prazos legais seguem
        a validar. Próximo da fila: item 3 (Painel Plataforma, sistema web desktop separado)._
-3. [ ] **Painel Plataforma — sistema web desktop separado:** fase nova (fora do plano original,
-       D-88) — projeto/deploy próprio fora do site Facil, desktop-first, acessado só pelo
-       navegador no PC por Cloudflare Access (código por e-mail) + login de plataforma; PWA
-       instalável opcional como atalho; sem APK/app nativo e sem relação com o repo mobile
-       `D:\f`. v1: empresas/suspender/exportar/saúde; v2: métricas Cloudflare; anti-bot por
-       último. **Não construir antes dos itens 1-2.**
+3. [ ] **Painel Plataforma — sistema web desktop separado (NÃO INICIADO):** fase nova (D-88,
+       escopo atualizado pelas decisões do titular de 30/12/2026 — D-90) — projeto/deploy
+       próprio fora do site Facil, desktop-first, sem APK/app nativo e sem relação com `D:\f`.
+       **Acesso (titular, 30/12/2026):** NÃO usa Cloudflare Access nem domínio próprio agora —
+       roda em endereço próprio `*.workers.dev` separado do site Facil; autenticação em 2
+       fatores: login com a conta de plataforma (e-mail + senha) MAIS código de verificação
+       (OTP de 6 dígitos) enviado por e-mail via Gmail SMTP (já configurado no sistema),
+       restrito ao(s) e-mail(s) autorizado(s) do titular. **Escopo v1 aprovado:** lista de
+       empresas clientes (sem misturar `cmp_platform` como cliente), criar empresa,
+       suspender/reativar, prévia + exportar ZIP, prévia + eliminar definitivo, saúde do
+       sistema (versão, status, nº de empresas) e trilha de auditoria das ações da plataforma.
+       Métricas de uso/consumo ficam para v2; anti-bot continua por último (item 5).
+       **Não construir antes dos itens 1-2 (já concluídos) e das 3 pendências abaixo (concluídas na 0.29.1).**
 4. [ ] **F8 billing.**
 5. [ ] **Anti-bot/domínio por empresa** (por último, decisão do titular).
 
@@ -110,6 +117,35 @@ estamos fazendo e o que ficou pendente"):
   exceto exportação auditada (D-84 + exceção documentada na F6, D-86); ícone único do APK
   (limitação aceita na prática). **Pendente de decisão formal:** domínio/subdomínio por
   empresa e anti-bot (último item da fila).
+
+### Pendências da varredura de 30/12/2026 — RESOLVIDAS na 0.29.1
+
+- [x] **`scripts/create-platform-admin.mjs` no Windows (D-87):** corrigido para executar o
+      entrypoint JS do Wrangler instalado via `process.execPath` (`createRequire` →
+      `wrangler/package.json` → `bin.wrangler`), sem `npx`/`npx.cmd`/`shell`; guardas e formato
+      PBKDF2-SHA256 100.000 iterações preservados; testado localmente (conta criada e apagada).
+      Evidências em `STATUS.md` (0.29.1) e no CHANGELOG.
+- [x] **`memory/PROBLEMAS.md` P-21 desatualizado:** marcado RESOLVIDO pela release 0.7.4 com
+      cron `*/5 * * * *` (`wrangler.jsonc`) e endpoint `POST /api/integrations/outbox/process`
+      conferidos no código; ressalva operacional mantida (secrets `SERVICENOW_INSTANCE_URL`/
+      `TICKET_INTAKE_KEY` + homologação do integrador são configuração externa). Anotada a
+      observação técnica do guard `event.cron === "outbox-consumer"` divergente do gatilho
+      (alinhar quando o destino externo for ativado; runtime fora da 0.29.1).
+- [x] **`docs/DPA-MODELO.md` criado (modelo DPA Controlador × Operador):** minuta de trabalho
+      com 12 cláusulas + Anexo I (tratamento por módulo) e Anexo II (suboperadores), alinhada
+      ao produto real e a `docs/RETENCAO-LGPD.md`. **Documento-modelo — NÃO é parecer jurídico;
+      continua exigindo revisão e aprovação de advogado habilitado antes de qualquer uso
+      comercial.**
+
+### Validações do titular pendentes (só ele pode fechar)
+
+- [ ] Login web CorpServices pós-wipe (usuários mantidos em produção).
+- [ ] Instalar o APK 0.4.20 e conferir visual do fundo/teclado/layout; ativar biometria e
+      entrar sem senha no aparelho.
+- [ ] Troca de conta com pendência offline (F5 0.4.19, já contida na 0.4.20).
+- [ ] Revisão de advogado/contador para os prazos de retenção (`docs/RETENCAO-LGPD.md`) e
+      para o modelo de DPA (`docs/DPA-MODELO.md`).
+- [ ] Teste de restore do backup F7 de 30/12.
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 

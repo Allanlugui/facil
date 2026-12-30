@@ -1827,3 +1827,26 @@
   eliminação real em produção não foi exercitada (restrição de segurança — coberta só
   pela suíte em D1 isolado); restore de backup não repetido; prazos legais seguem a
   validar com advogado/contador.
+
+## D-90 — Painel Plataforma: decisões do titular de 30/12/2026 (acesso, 2FA e escopo v1) - APROVADO, NÃO INICIADO
+
+- **Contexto:** complementa D-88 (painel é sistema web desktop separado, fora do site
+  Facil) e substitui o desenho de acesso por Cloudflare Access/domínio próprio. As 3
+  pendências técnicas da varredura de 30/12/2026 (script `create-platform-admin` no
+  Windows, P-21, modelo DPA) foram fechadas antes de iniciar o painel (0.29.1).
+- **(1) Hospedagem/acesso:** **sem domínio próprio e sem Cloudflare Access por enquanto**
+  — o painel roda em endereço próprio `*.workers.dev`, separado do site Facil.
+- **(2) Autenticação em 2 fatores:** login com a conta de plataforma (e-mail + senha)
+  **mais** código de verificação (OTP de 6 dígitos) enviado por e-mail via Gmail SMTP (já
+  configurado no sistema), restrito a allowlist do(s) e-mail(s) autorizado(s) do titular.
+  Requisitos de segurança registrados para a implementação: OTP armazenado só como hash,
+  expiração de 5–10 min, máximo de 5 tentativas, rate limit por IP e por e-mail, cookie de
+  sessão `HttpOnly`/`Secure`/`SameSite=Strict` de curta duração e `deny-by-default` em
+  todas as rotas do painel.
+- **(3) Escopo v1 aprovado pelo titular:** lista de empresas clientes (sem misturar
+  `cmp_platform` como cliente), criar empresa, suspender/reativar, prévia + exportar ZIP,
+  prévia + eliminar definitivo, saúde do sistema (versão, status, nº de empresas) e
+  trilha de auditoria das ações da plataforma. Métricas de uso/consumo ficam para v2;
+  anti-bot segue por último (item 5 da fila).
+- **(4) Ordem mantida:** as 3 pendências técnicas foram fechadas antes de iniciar o
+  painel. O painel **não** foi construído nesta sessão — é a próxima etapa.
