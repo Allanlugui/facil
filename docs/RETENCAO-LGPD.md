@@ -1,6 +1,7 @@
 # Retenção, exportação e eliminação de dados (LGPD) — Facil
 
-> Documento operacional e de planejamento da release **0.28.0 (Fase F6)**.
+> Documento operacional e de planejamento das releases **0.28.0 (Fase F6)** e
+> **0.29.0 (eliminação definitiva implementada)**.
 > **Não é parecer jurídico.** Os prazos abaixo são **propostas a validar com
 > advogado/contador** antes do lançamento comercial. A referência legal foi
 > consultada na cópia local do acervo JURBR (Lei nº 13.709/2018, snapshot de
@@ -61,14 +62,18 @@ active ──► suspended ──► janela de exportação ──► eliminaç�
    O acesso volta; as sessões antigas continuam invalidadas.
 3. **Janela de exportação** — a empresa cliente baixa tudo pelo super-admin da
    plataforma (ver §4 e §5). Exportação é somente-leitura.
-4. **Eliminação** — **ainda não implementada** (Fase F7, fora da 0.28.0).
-   Pré-requisitos já definidos no plano:
-   - exportação recém-gerada pelo cliente;
-   - prévia de impacto com contagens por tabela;
-   - confirmação explícita (digitar o slug);
+4. **Eliminação — IMPLEMENTADA na 0.29.0** (§5.2): `DELETE
+   /api/platform/companies/:id`, sempre depois de `suspended` e de uma prévia
+   de impacto (`GET /api/platform/companies/:id/deletion-preview`).
+   - exclusão **somente por ação explícita do super-admin**, nunca automática;
+   - prévia de impacto com contagens por tabela (43 tabelas com `company_id`
+     + 16 filhas + `sessions`) e objetos R2;
+   - confirmação explícita: slug da empresa + frase `ELIMINAR` + total de
+     linhas da prévia reconferido no servidor;
    - `DELETE` sempre filtrado por `company_id` (43 tabelas + 16 filhas, na
-     ordem das chaves estrangeiras; anexos D1 e objetos R2 `t/{company_id}/`);
-   - auditoria do ato.
+     ordem das chaves estrangeiras; `sessions`; anexos D1 e objetos R2
+     `t/{company_id}/` + chaves de anexos legadas da própria empresa);
+   - auditoria do ato (`company.delete`) na empresa de plataforma.
 5. **Backups** — a eliminação lógica não reescreve cópias históricas: o dado
    purgado sai dos backups por **expiração da rotação** (prazo a definir). O
    restore foi testado em 26/12/2026 (`memory/PLANO-SAAS.md` §8.4).
@@ -132,17 +137,52 @@ empresa cliente. A exportação é a **única exceção**:
 
 - Exportação solicitada pelo próprio cliente (hoje apenas o super-admin
   dispara a rota) — backoffice.
-- Eliminação definitiva (`wipe`) e rotação automática de backups — F7.
+- Rotação automática de backups (a eliminação lógica não reescreve cópias
+  históricas; elas expiram pela rotação, prazo a definir).
 - Retenção automática por prazo (job que expira dados vencidos) — não existe.
 - Revisão jurídica independente dos prazos e do conteúdo deste documento.
+
+### 5.2 Eliminação definitiva de uma empresa (0.29.0)
+
+Segunda exceção documentada à D-84, restrita a `requirePlatformAdmin` e
+somente destrutiva por ato explícito do super-admin (nunca automática):
+
+- **`GET /api/platform/companies/:id/deletion-preview`** (somente-leitura):
+  devolve `company`, `tableCounts` (43 tabelas com `company_id` + 16 filhas +
+  `sessions`), `totalRows`, `attachmentCount`, `r2ObjectCount` (objetos de
+  `t/{company_id}/` + `r2_key` de anexos da empresa, sem duplicar; não baixa
+  binários) e `generatedAt`. Empresa inexistente 404; `cmp_platform` 400.
+- **`DELETE /api/platform/companies/:id`** com corpo
+  `{ confirmSlug, expectedTotalRows, confirmPhrase: "ELIMINAR" }`. Guardas em
+  ordem, sem apagar nada antes de todas passarem: empresa existe (404) e não é
+  `cmp_platform` (400); `companies.status = 'suspended'` (409 — o rito
+  `active -> suspended -> exportação -> eliminação` é obrigatório);
+  `confirmSlug` = slug da empresa e frase exata `ELIMINAR` (400); total de
+  linhas recalculado no servidor igual a `expectedTotalRows` (409 com
+  `currentTotalRows`, nada apagado).
+- Execução: chaves R2 coletadas antes (prefixo `t/{company_id}/` + `r2_key` de
+  anexos R2 da própria empresa); D1 apagado num único batch atômico com as
+  **mesmas listas da exportação** (`COMPANY_TABLES`/`CHILD_TABLES` de
+  `company-export.ts`): 16 filhas -> `sessions` -> 43 tabelas com `company_id`
+  em ordem segura de FKs -> `companies`; depois o R2 é apagado em lotes
+  (falha de R2 não desfaz o D1 já comitado e é contada em `r2Failed`);
+  auditoria `company.delete` gravada na empresa de plataforma (`cmp_platform`)
+  com `before` (slug, nome, `totalRows`, `tableCounts`) e `after` (`deleted`,
+  `r2Deleted`, `r2Failed`). Resposta 200:
+  `{ deleted: true, company, deletedRows, r2Deleted, r2Failed }`.
+- Prova automatizada: `tests/34-company-deletion.spec.ts` (empresa provisionada
+  com chamado/OS/comentário/produto/movimento/anexos D1+R2/branding/DPO,
+  contagens da prévia conferidas contra o banco, tabelas e R2 zerados, empresa
+  padrão intacta, auditoria, re-provisão do mesmo slug).
 
 ## 6. Referências
 
 - `memory/PLANO-SAAS.md` §7 (papéis, princípios, itens de conformidade) e §8
   (retenção, eliminação, proteção contra perda).
-- `src/worker/company-export.ts`, `src/worker/zip.ts`,
-  `src/worker/routes/platform.ts`, `src/worker/routes/auth.ts`,
-  `src/worker/auth.ts`.
-- `tests/33-company-lifecycle.spec.ts`, `tests/30-tenant-isolation.spec.ts`,
+- `src/worker/company-export.ts`, `src/worker/company-delete.ts`,
+  `src/worker/zip.ts`, `src/worker/routes/platform.ts`,
+  `src/worker/routes/auth.ts`, `src/worker/auth.ts`.
+- `tests/34-company-deletion.spec.ts`, `tests/33-company-lifecycle.spec.ts`,
+  `tests/30-tenant-isolation.spec.ts`,
   `tests/31-platform-provisioning.spec.ts`.
 - `docs/RIPD-MODELO.md` (modelo de relatório de impacto).

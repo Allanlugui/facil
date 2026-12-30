@@ -12,9 +12,16 @@ import { z } from "zod";
 import type { AppEnv } from "../types";
 import { currentUser, requirePlatformAdmin } from "../auth";
 import { clientInfo, recordAudit } from "../audit";
+import {
+  collectCompanyR2Keys,
+  computeDeletionCounts,
+  deleteCompanyRows,
+  deleteR2Keys,
+  previewCompanyDeletion,
+} from "../company-delete";
 import { exportCompanyArchive } from "../company-export";
 import { oneRow } from "../db";
-import { badRequest, notFound, parseBody } from "../errors";
+import { badRequest, conflict, notFound, parseBody } from "../errors";
 import { listCompanies, provisionCompany } from "../provisioning";
 import { PLATFORM_COMPANY_ID } from "../tenant";
 import { nowIso } from "../util";
@@ -48,6 +55,19 @@ const createCompanyBody = z.object({
 const companyStatusBody = z.object({
   status: z.enum(["active", "suspended"]),
 });
+
+/**
+ * Confirmação da eliminação (release 0.29.0). A frase e o slug são
+ * reconferidos manualmente na rota (400) e as contagens são revalidadas
+ * contra o banco (409) antes de qualquer exclusão.
+ */
+const deleteCompanyBody = z.object({
+  confirmSlug: z.string().min(1).max(40),
+  expectedTotalRows: z.number().int().min(0),
+  confirmPhrase: z.string().min(1).max(20),
+});
+
+const DELETE_CONFIRM_PHRASE = "ELIMINAR";
 
 interface CompanyRow {
   id: string;
@@ -239,6 +259,110 @@ router.get("/companies/:id/export", async (c) => {
       "content-disposition": `attachment; filename="${result.fileName}"`,
       "cache-control": "private, no-store",
     },
+  });
+});
+
+/**
+ * Prévia de impacto da eliminação de uma empresa (somente-leitura, 0.29.0).
+ *
+ * Devolve as contagens por tabela das 43 tabelas com `company_id` + 16
+ * filhas + `sessions`, o total de linhas e quantos objetos R2 seriam apagados
+ * (`t/{company_id}/` + chaves de anexos da empresa). Não baixa binários, não
+ * apaga nada e não grava segredo algum na resposta.
+ */
+router.get("/companies/:id/deletion-preview", async (c) => {
+  const companyId = c.req.param("id");
+  const company = await findCompany(c.env.DB, companyId);
+  if (!company) throw notFound("Empresa não encontrada.");
+  if (company.id === PLATFORM_COMPANY_ID) {
+    throw badRequest("A empresa de plataforma não pode ser eliminada.");
+  }
+
+  const bucket = (c.env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS ?? null;
+  const preview = await previewCompanyDeletion(c.env.DB, bucket, company, nowIso());
+  return c.json(preview);
+});
+
+/**
+ * Eliminação definitiva de uma empresa cliente (0.29.0) — única operação
+ * destrutiva em massa do sistema, restrita à conta de plataforma.
+ *
+ * Guardas, nesta ordem (nada é apagado antes de TODAS passarem):
+ *  a) empresa existe (404) e não é `cmp_platform` (400);
+ *  b) empresa `suspended` (409) — o rito é active -> suspended -> exportação
+ *     -> eliminação; empresa ativa nunca é eliminada direto;
+ *  c) `confirmSlug` = slug da empresa e `confirmPhrase` = "ELIMINAR" (400);
+ *  d) total de linhas recalculado no servidor = `expectedTotalRows` (409 com
+ *     `currentTotalRows`) — protege contra mudança entre a prévia e o ato.
+ *
+ * Execução: coleta as chaves R2 antes (prefixo `t/{id}/` + `r2_key` dos
+ * anexos da empresa), apaga tudo no D1 num único batch atômico (filhas ->
+ * sessions -> tabelas do tenant em ordem segura de FKs -> companies), depois
+ * apaga as chaves R2 (falha de R2 não desfaz o D1: conta em `r2Failed`) e
+ * audita `company.delete` na empresa de plataforma (sobrevive à eliminação).
+ */
+router.delete("/companies/:id", async (c) => {
+  const actor = currentUser(c);
+  const companyId = c.req.param("id");
+  const company = await findCompany(c.env.DB, companyId);
+  if (!company) throw notFound("Empresa não encontrada.");
+  if (company.id === PLATFORM_COMPANY_ID) {
+    throw badRequest("A empresa de plataforma não pode ser eliminada.");
+  }
+  if (company.status !== "suspended") {
+    throw conflict("Suspenda a empresa e exporte os dados antes de eliminar.", {
+      status: company.status,
+    });
+  }
+
+  const body = await parseBody(c, deleteCompanyBody);
+  if (body.confirmSlug.trim().toLowerCase() !== company.slug) {
+    throw badRequest("Confirmação inválida: digite o slug exato da empresa.");
+  }
+  if (body.confirmPhrase !== DELETE_CONFIRM_PHRASE) {
+    throw badRequest(`Confirmação inválida: digite ${DELETE_CONFIRM_PHRASE} para eliminar.`);
+  }
+
+  const bucket = (c.env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS ?? null;
+  const counts = await computeDeletionCounts(c.env.DB, company.id);
+  if (counts.totalRows !== body.expectedTotalRows) {
+    throw conflict(
+      "As contagens mudaram desde a prévia. Gere uma nova prévia e confirme novamente.",
+      { expectedTotalRows: body.expectedTotalRows, currentTotalRows: counts.totalRows },
+    );
+  }
+
+  // Chaves coletadas ANTES do batch: depois do DELETE no D1 os metadados que
+  // apontam para chaves legadas (fora de `t/{id}/`) não existem mais.
+  const r2Keys = await collectCompanyR2Keys(c.env.DB, bucket, company.id);
+  await deleteCompanyRows(c.env.DB, company.id);
+  const r2 = await deleteR2Keys(bucket, r2Keys);
+
+  const info = clientInfo(c);
+  await recordAudit(c.env.DB, {
+    companyId: info.companyId,
+    actor: { id: actor.id, name: actor.name },
+    module: "platform",
+    action: "company.delete",
+    entityType: "company",
+    entityId: company.id,
+    before: {
+      slug: company.slug,
+      trade_name: company.trade_name,
+      totalRows: counts.totalRows,
+      tableCounts: counts.tableCounts,
+    },
+    after: { deleted: true, r2Deleted: r2.deleted, r2Failed: r2.failed },
+    ip: info.ip,
+    userAgent: info.userAgent,
+  });
+
+  return c.json({
+    deleted: true,
+    company: { id: company.id, slug: company.slug, name: company.trade_name },
+    deletedRows: counts.totalRows,
+    r2Deleted: r2.deleted,
+    r2Failed: r2.failed,
   });
 });
 

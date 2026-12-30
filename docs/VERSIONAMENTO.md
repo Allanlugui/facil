@@ -356,3 +356,10 @@ A quinquagésima primeira entrega foi publicada na versão **0.28.0**, em 30/12/
 - ZIP extraído para `src/worker/zip.ts` (reuso pela Central de Documentos e pela exportação). Favicon sai da personalização por empresa (sempre o do produto; chave antiga `brand.favicon` ignorada, sem migration).
 - Docs `RETENCAO-LGPD.md` e `RIPD-MODELO.md` (prazos a validar com advogado/contador; snapshot JURBR 2026-10-21 sem vigência certificada). Eliminação definitiva fica na F7.
 - Suíte `33-company-lifecycle.spec.ts` + ajustes em `30` e `32`; **35 arquivos / 254 testes verdes**. Sem migration. Funcionalidade nova: subiu o **minor**.
+
+A quinquagésima segunda entrega foi publicada na versão **0.29.0**, em 30/12/2026:
+**Eliminação definitiva de empresa cliente — ciclo LGPD completo (minor)**.
+- `GET /api/platform/companies/:id/deletion-preview` (somente-leitura): contagens das 43 tabelas com `company_id` + 16 filhas + `sessions`, `totalRows`, `attachmentCount`, `r2ObjectCount` (prefixo `t/{company_id}/` + `r2_key` de anexos da empresa, sem duplicar) e `generatedAt`; `cmp_platform` 400, inexistente 404.
+- `DELETE /api/platform/companies/:id` só em empresa `suspended` (409 se ativa), com `confirmSlug` + `confirmPhrase: "ELIMINAR"` (400) e `expectedTotalRows` revalidado no servidor (409 com `currentTotalRows`, nada apagado); D1 num batch atômico reusando `COMPANY_TABLES`/`CHILD_TABLES` da exportação (filhas -> `sessions` -> tenant em ordem segura de FKs -> `companies`); R2 apagado depois (prefixo do tenant + `r2_key` legadas da empresa, lotes de 1000, `r2Failed` não desfaz o D1); auditoria `company.delete` em `cmp_platform`; resposta `{ deleted, company, deletedRows, r2Deleted, r2Failed }`.
+- Exclusão somente por ação explícita do super-admin, nunca automática; `docs/RETENCAO-LGPD.md` §5.2 documenta a rotina.
+- Nova suíte `tests/34-company-deletion.spec.ts` (6 cenários, FKs reais); **36 arquivos / 260 testes verdes**. Sem migration. Funcionalidade nova: subiu o **minor**.

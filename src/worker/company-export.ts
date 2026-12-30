@@ -14,8 +14,12 @@
 import { SETTINGS_CATALOG } from "./routes/settings";
 import { buildZip, type ZipEntry } from "./zip";
 
-/** Tabelas com `company_id` (ordem alfabética; fonte: schema 0037/0038). */
-const COMPANY_TABLES = [
+/**
+ * Tabelas com `company_id` (ordem alfabética; fonte: schema 0037/0038).
+ * Exportadas para a eliminação (`company-delete.ts`) usar exatamente a mesma
+ * lista: exportação e eliminação nunca podem divergir.
+ */
+export const COMPANY_TABLES = [
   "asset_categories",
   "assets",
   "attachments",
@@ -66,7 +70,7 @@ const COMPANY_TABLES = [
  * predicado SQL com um único parâmetro (o `company_id`), sempre via subconsulta
  * escopada — nunca JOIN solto que possa cruzar empresas.
  */
-const CHILD_TABLES: ReadonlyArray<{ table: string; filter: string }> = [
+export const CHILD_TABLES: ReadonlyArray<{ table: string; filter: string }> = [
   { table: "asset_movements", filter: "asset_id IN (SELECT id FROM assets WHERE company_id = ?)" },
   {
     table: "consumption_items",
@@ -170,7 +174,8 @@ function jsonBytes(value: unknown): Uint8Array {
   return new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`);
 }
 
-async function listAllR2Keys(bucket: R2Bucket, prefix: string): Promise<string[]> {
+/** Lista todas as chaves do prefixo no bucket (paginado), sem baixar conteúdo. */
+export async function listAllR2Keys(bucket: R2Bucket, prefix: string): Promise<string[]> {
   const keys: string[] = [];
   let cursor: string | undefined;
   for (;;) {
