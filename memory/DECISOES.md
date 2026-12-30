@@ -1850,3 +1850,59 @@
   anti-bot segue por último (item 5 da fila).
 - **(4) Ordem mantida:** as 3 pendências técnicas foram fechadas antes de iniciar o
   painel. O painel **não** foi construído nesta sessão — é a próxima etapa.
+
+## D-91 — Execução do Painel Plataforma v1 e Release 0.30.0 (30/12/2026) - EXECUTADO
+
+- **(a) `GET /api/platform/audit` (0.30.0, `src/worker/routes/platform.ts`):** rota
+  restrita a `cmp_platform` para o painel externo não expor auditoria de clientes:
+  `WHERE company_id = 'cmp_platform'` fixo no servidor, `companyId`/`company_id` na query
+  → 400, allowlist `limit` (1..100, padrão 50), `offset`, `action` e `entityId`; resposta
+  `{ items, total, limit, offset }` com campos reais de `audit_log`. `check:api` passou a
+  77 caminhos × 199 rotas (rota server-only, consumida pelo painel).
+- **(b) BFF no Worker do próprio painel:** projeto separado
+  `D:\DEV\Opencode\FacilPainel` (Worker `facil-painel`, `*.workers.dev` próprio, KV
+  `PANEL_KV`, `FACIL_BASE_URL` para o Facil). O token Bearer da conta de plataforma é
+  obtido no login (`mobile: true`) e guardado **apenas** no KV do servidor (challenge
+  `otp:<id>` e sessão `sess:<sha256(token)>`) — nunca no navegador/localStorage. Sessão do
+  painel em cookie `facil_panel_session` opaco, `HttpOnly`/`Secure`/`SameSite=Strict`, TTL
+  2h; logout apaga a sessão no KV e chama logout do Facil (best-effort, timeout 5s).
+  Mutações autenticadas exigem `X-Requested-With: XMLHttpRequest` e Origin same-origin;
+  GET (ex.: export ZIP) só exige a sessão.
+- **(c) OTP de 6 dígitos por Gmail SMTP restrito a `allanestq@gmail.com` (allowlist em
+  `vars.PANEL_ALLOWED_EMAILS`):** CSPRNG, hash SHA-256 de `${challengeId}:${code}:pepper`
+  (`PANEL_OTP_PEPPER` secret), TTL 10 min no KV + checagem de `expiresAt`, máximo 5
+  tentativas (5ª apaga o challenge), comparação em tempo constante, uso único, cooldown de
+  60s e teto de 3 envios/15 min por e-mail, rate limit de 20 tentativas/15 min por IP
+  (só `CF-Connecting-IP`) sobre as rotas de auth, código nunca exibido na resposta (só no
+  e-mail). Sem `PANEL_SMTP_PASS`/`PANEL_SMTP_USER` → 503 `PANEL_MAIL_NOT_CONFIGURED` antes
+  de gerar challenge. Login com `mustChangePassword` guarda token temporário em
+  `prepw:<pendingId>` (TTL 10 min), exige troca de senha na tela do painel e reloga com a
+  nova senha antes do OTP (política real do Facil: mínimo 10 caracteres, diferente da
+  atual, sem conter o e-mail).
+- **(d) Sem domínio próprio e sem Cloudflare Access:** painel em `*.workers.dev` próprio
+  (`https://facil-painel.cf-pilot-disposable.workers.dev`), desktop-first, headers CSP
+  restritiva/HSTS/nosniff/DENY/no-referrer/`X-Robots-Tag: noindex`/`no-store` em API.
+- **(e) Separação estrutural de `cmp_platform`:** o BFF filtra `platformCompanyId` das
+  listas (`clients` vs `platformCompany`), o overview conta apenas clientes, o BFF recusa
+  `DELETE` de `cmp_platform` com 400 antes de chamar o Facil, e a UI não oferece
+  suspender/eliminar para a operação interna.
+- **(f) Correção do cron do outbox (0.30.0):** `src/worker/index.ts` `scheduled` filtrava
+  `event.cron === "outbox-consumer"`, mas o gatilho configurado em `wrangler.jsonc` é
+  `*/5 * * * *` — o cron nunca chamava `runOutboxConsumer`; agora qualquer disparo
+  `scheduled` processa o outbox (consumidor pula sem chaves). Também corrigido o `.run()`
+  ausente nas três atualizações de status do `integration_outbox` em `outbox-consumer.ts`
+  (o status não persistia). Teste `tests/35-platform-audit-and-cron.spec.ts` chama o
+  handler `scheduled` real com `event.cron = "*/5 * * * *"`.
+- **Testes e publicação:** Facil 0.30.0 — `npm run check` 37 arquivos / 264 testes verdes,
+  sign 267 arquivos tree
+  `0636f94cc7860713c4908d53109806af8f878ddb854f0f00d5b5b0b780d8fbb4`, Worker
+  `58c839c0-8d57-49cf-844c-4e4ff317c16e`, commit `6355c97`, tag `v0.30.0` no remoto; D1
+  remoto inalterado (companies 2, users 3, platform_admins 1, migrations 38). Painel —
+  `npm run check` (typecheck + lint + 10 testes) verde, build Vite ok, Worker
+  `b4c8b82a-8243-492b-abc5-b7337a301584`, KV `33d693d3244a4907aa62d0910b7579e4`,
+  `PANEL_OTP_PEPPER` configurado, commit local `63923c9` (sem remote).
+- **Pendente do titular / não validado:** configurar `PANEL_SMTP_PASS` (senha de app do
+  Gmail) com `npx wrangler secret put PANEL_SMTP_PASS` em `D:\DEV\Opencode\FacilPainel` e
+  fazer o 1º login/OTP real (troca da senha temporária da conta de plataforma); até lá o
+  login responde `503 PANEL_MAIL_NOT_CONFIGURED`. Envio real de OTP e login completo em
+  produção não exercitados. `PANEL_SMTP_PASS` deliberadamente NÃO configurado nesta sessão.

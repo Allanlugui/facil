@@ -96,19 +96,32 @@ estamos fazendo e o que ficou pendente"):
        arquivos / 260 testes verdes; docs `RETENCAO-LGPD.md` §5.2. Evidências em STATUS.md e D-89.
        **Ressalva:** eliminação real em produção não exercitada (só testes locais); prazos legais seguem
        a validar. Próximo da fila: item 3 (Painel Plataforma, sistema web desktop separado)._
-3. [ ] **Painel Plataforma — sistema web desktop separado (NÃO INICIADO):** fase nova (D-88,
-       escopo atualizado pelas decisões do titular de 30/12/2026 — D-90) — projeto/deploy
-       próprio fora do site Facil, desktop-first, sem APK/app nativo e sem relação com `D:\f`.
-       **Acesso (titular, 30/12/2026):** NÃO usa Cloudflare Access nem domínio próprio agora —
-       roda em endereço próprio `*.workers.dev` separado do site Facil; autenticação em 2
-       fatores: login com a conta de plataforma (e-mail + senha) MAIS código de verificação
-       (OTP de 6 dígitos) enviado por e-mail via Gmail SMTP (já configurado no sistema),
-       restrito ao(s) e-mail(s) autorizado(s) do titular. **Escopo v1 aprovado:** lista de
-       empresas clientes (sem misturar `cmp_platform` como cliente), criar empresa,
+3. [x] **Painel Plataforma — sistema web desktop separado:** fase nova (D-88, decisões do
+       titular de 30/12/2026 — D-90) — projeto/deploy próprio fora do site Facil,
+       desktop-first, sem APK/app nativo e sem relação com `D:\f`. **Acesso:** sem Cloudflare
+       Access e sem domínio próprio — endereço próprio `*.workers.dev` separado do site
+       Facil; 2 fatores: login com a conta de plataforma (e-mail + senha) MAIS OTP de 6
+       dígitos enviado por e-mail via Gmail SMTP, restrito à allowlist do titular. **Escopo
+       v1:** lista de empresas clientes (sem misturar `cmp_platform`), criar empresa,
        suspender/reativar, prévia + exportar ZIP, prévia + eliminar definitivo, saúde do
-       sistema (versão, status, nº de empresas) e trilha de auditoria das ações da plataforma.
-       Métricas de uso/consumo ficam para v2; anti-bot continua por último (item 5).
-       **Não construir antes dos itens 1-2 (já concluídos) e das 3 pendências abaixo (concluídas na 0.29.1).**
+       sistema e trilha de auditoria das ações da plataforma. Métricas v2 e anti-bot ficam
+       para depois. _v1 CONSTRUÍDO, TESTADO E PUBLICADO em 30/12/2026 (release web 0.30.0 +
+       Painel v1): projeto `D:\DEV\Opencode\FacilPainel` (Worker `facil-painel`,
+       `https://facil-painel.cf-pilot-disposable.workers.dev`, KV `PANEL_KV`
+       `33d693d3244a4907aa62d0910b7579e4`, BFF com Bearer só no servidor KV, cookie
+       `HttpOnly/Secure/SameSite=Strict` 2h, OTP com pepper/hash/TTL 10 min/5 tentativas/uso
+       único/rate limit, troca de senha obrigatória no painel, `cmp_platform` separada,
+       deny-by-default, 10 testes verdes, commit local `63923c9` sem remote). Facil 0.30.0
+       entregou `GET /api/platform/audit` (só `cmp_platform`, recusa `companyId`) e o fix do
+       cron `*/5 * * * *` do outbox. Evidências em `STATUS.md` e D-91._
+4. [ ] **Ativação real do acesso ao Painel pelo titular (PENDENTE — só ele pode fazer):**
+       falta configurar `PANEL_SMTP_PASS` em `D:\DEV\Opencode\FacilPainel` (`npx wrangler
+       secret put PANEL_SMTP_PASS`, senha de app do Gmail) e fazer o 1º login/OTP real
+       (troca da senha temporária da conta de plataforma + receber o código). Até lá o login
+       do painel responde `503 PANEL_MAIL_NOT_CONFIGURED` e o envio real de OTP não foi
+       validado.
+5. [ ] **F8 billing.**
+6. [ ] **Anti-bot/domínio por empresa** (por último, decisão do titular).
 4. [ ] **F8 billing.**
 5. [ ] **Anti-bot/domínio por empresa** (por último, decisão do titular).
 
@@ -146,6 +159,8 @@ estamos fazendo e o que ficou pendente"):
 - [ ] Revisão de advogado/contador para os prazos de retenção (`docs/RETENCAO-LGPD.md`) e
       para o modelo de DPA (`docs/DPA-MODELO.md`).
 - [ ] Teste de restore do backup F7 de 30/12.
+- [ ] Ativar o e-mail do Painel Plataforma: `PANEL_SMTP_PASS` em `D:\DEV\Opencode\FacilPainel`
+      (`npx wrangler secret put PANEL_SMTP_PASS`) + 1º login/OTP real na conta de plataforma.
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 
