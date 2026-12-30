@@ -84,9 +84,18 @@ estamos fazendo e o que ficou pendente"):
 
 1. [x] **F5 restante** (acima): escopo por empresa+usuário de cache/fila do app + commit da
        árvore mobile. _Concluída em 30/12/2026 (APK 0.4.19)._
-2. [ ] **Eliminar empresa:** endpoint de plataforma com prévia de impacto + confirmação +
+2. [x] **Eliminar empresa:** endpoint de plataforma com prévia de impacto + confirmação +
        auditoria (fecha o ciclo `suspended → export → eliminação` da seção 8.2 do plano; hoje
        só existem suspender/exportar em `routes/platform.ts`).
+       _Concluída em 30/12/2026 (release 0.29.0, sem migration): `GET /api/platform/companies/:id/deletion-preview`
+       (contagens 43 tabelas + 16 filhas + sessions, totalRows, attachmentCount, r2ObjectCount sem baixar
+       binários) e `DELETE /api/platform/companies/:id` (só empresa suspended; confirmSlug + frase ELIMINAR +
+       expectedTotalRows revalidado; batch atômico D1 reusando COMPANY_TABLES/CHILD_TABLES da exportação em
+       ordem segura de FKs; R2 apagado depois por `t/{id}/` + r2_key de anexos da empresa; auditoria
+       `company.delete` em cmp_platform). Suíte `34-company-deletion.spec.ts` (6 cenários); check 36
+       arquivos / 260 testes verdes; docs `RETENCAO-LGPD.md` §5.2. Evidências em STATUS.md e D-89.
+       **Ressalva:** eliminação real em produção não exercitada (só testes locais); prazos legais seguem
+       a validar. Próximo da fila: item 3 (Painel Plataforma, sistema web desktop separado)._
 3. [ ] **Painel Plataforma — sistema web desktop separado:** fase nova (fora do plano original,
        D-88) — projeto/deploy próprio fora do site Facil, desktop-first, acessado só pelo
        navegador no PC por Cloudflare Access (código por e-mail) + login de plataforma; PWA

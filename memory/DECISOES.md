@@ -1771,3 +1771,59 @@
   empresa+usuário + commit da árvore mobile) e (2) eliminação de empresa (endpoint de
   plataforma com prévia de impacto + confirmação + auditoria). Registrar em `TODO.md` como
   fase nova; não construir nesta sessão.
+
+## D-89 — Eliminação definitiva de empresa cliente (0.29.0, 30/12/2026) - EXECUTADO
+
+- **Contexto:** item 2 da fila pós-F7; fecha o ciclo LGPD `active → suspended →
+  exportação → eliminação` (PLANO-SAAS §8.2/§8.4; `docs/RETENCAO-LGPD.md` §5.2). Sem
+  migration (schema 0038/38 migrations mantidas) e sem tocar em dados de produção.
+- **Portão de segurança (o que foi decidido):** eliminação **somente por ação explícita
+  do super-admin** (`requirePlatformAdmin`), nunca automática e nunca por job/expiração.
+  Duas rotas: `GET /api/platform/companies/:id/deletion-preview` (somente-leitura) e
+  `DELETE /api/platform/companies/:id`. Guardas em ordem, sem apagar nada antes de todas
+  passarem: empresa existe (404) e não é `cmp_platform` (400); `companies.status =
+  'suspended'` (409 — exige suspender antes; empresa ativa nunca é eliminada direto);
+  `confirmSlug` = slug da empresa e `confirmPhrase` = `ELIMINAR` (400); `expectedTotalRows`
+  recalculado no servidor e igual ao enviado (409 com `currentTotalRows` — protege contra
+  mudança entre prévia e ato, inclusive corrida). A prévia devolve `tableCounts` (43
+  tabelas com `company_id` + 16 filhas + `sessions`), `totalRows`, `attachmentCount`,
+  `r2ObjectCount` (prefixo `t/{id}/` + `r2_key` de anexos da empresa, sem duplicar) e
+  `generatedAt`, sem baixar binários.
+- **Fonte única das tabelas:** `company-export.ts` passou a exportar `COMPANY_TABLES`,
+  `CHILD_TABLES` e `listAllR2Keys`; a eliminação usa as MESMAS listas (exportação e
+  eliminação não podem divergir). `src/worker/company-delete.ts` guarda a ordem de
+  exclusão e uma checagem em carga (`assertDeletionPlan`) que exige cobertura exata das
+  listas e 1 bind por filtro de filha.
+- **Ordem de exclusão no D1 (um único `db.batch` atômico):** 16 filhas primeiro
+  (`inventory_counts` antes de `inventory_items`; `purchase_receipt_items` antes de
+  `purchase_order_items`/`purchase_quote_items`/`purchase_request_items`) → `sessions` via
+  `users` → 43 tabelas com `company_id` das folhas para as raízes (`attachments`/`audit_log`/
+  outboxes antes de `users`; `assets` antes de categorias/locais/departamentos/fornecedores;
+  compras `receipts → awards → orders → quotes → requests`; `movements`/`stock`/
+  `consumption_records`/`inventories` antes de `products`/`locations`/`users`; `work_orders`
+  e `ticket_intake_events` antes de `tickets`; `settings` antes de `users`; `users` antes
+  de `roles`/`departments`; `products` antes de `uoms`/`suppliers`/`product_categories`;
+  `locations` antes de `units`/`location_types`) → `companies`. Nenhuma FK desativada.
+  Validado em `tests/34-company-deletion.spec.ts` com empresa provisionada e dados reais
+  (chamado, OS, comentário, anexo D1, anexo R2 legado, branding R2, produto, movimento de
+  estoque, DPO) — tudo apagado com `foreign_keys` ativo.
+- **R2 depois do D1, nunca antes:** chaves coletadas antes do batch (prefixo `t/{id}/` +
+  `r2_key` de anexos R2 da empresa, inclusive chaves legadas fora do prefixo — nunca
+  chaves de outra empresa); exclusão em lotes de 1000 com fallback por chave. Falha de R2
+  não desfaz a eliminação já comitada e é contada em `r2Failed`, no JSON e na auditoria.
+- **Auditoria sobrevive à eliminação:** `company.delete` gravado em `cmp_platform`
+  (`info.companyId`), com `before` (slug, `trade_name`, `totalRows`, `tableCounts`) e
+  `after` (`deleted`, `r2Deleted`, `r2Failed`); o `audit_log` da empresa eliminada é dado
+  dela e sai na eliminação. Resposta 200: `{ deleted, company, deletedRows, r2Deleted,
+  r2Failed }`.
+- **Testes e publicação:** `tests/34-company-deletion.spec.ts` (6 cenários); `npm run
+  check` 36 arquivos / 260 testes verdes (check:api 77×198); `npm run sign` 265 arquivos
+  tree `ff157075c6078e1376e67a9aa71f6a524dcdbeaa103ee57d976037f3145bc6a3`; deploy Worker
+  `327544f4-b84a-4588-9216-920975a59113`; produção `/build-info.json` 0.29.0 e
+  `/api/health` 0.29.0 com o tree assinado; anônimo `deletion-preview` e `DELETE` 401;
+  D1 remoto inalterado (companies 2, users 3, platform_admins 1, migrations 38); commit
+  `c38ffb6`, tag `v0.29.0` no remoto.
+- **Fora de escopo / não validado:** Painel Plataforma (item 3), F8 billing, anti-bot;
+  eliminação real em produção não foi exercitada (restrição de segurança — coberta só
+  pela suíte em D1 isolado); restore de backup não repetido; prazos legais seguem a
+  validar com advogado/contador.
