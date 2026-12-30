@@ -20,11 +20,13 @@ import {
   previewCompanyDeletion,
 } from "../company-delete";
 import { exportCompanyArchive } from "../company-export";
+import { auditStatement } from "../audit";
 import { allRows, countRows, oneRow } from "../db";
-import { badRequest, conflict, notFound, parseBody } from "../errors";
+import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
 import { listCompanies, provisionCompany } from "../provisioning";
-import { PLATFORM_COMPANY_ID } from "../tenant";
-import { nowIso } from "../util";
+import { DEFAULT_COMPANY_ID, PLATFORM_COMPANY_ID } from "../tenant";
+import { hashPassword, nowIso, randomToken } from "../util";
+import { LOGIN_MAX_FAILURES, LOGIN_WINDOW_MINUTES } from "./auth";
 
 const router = new Hono<AppEnv>();
 router.use("*", requirePlatformAdmin);
@@ -54,6 +56,12 @@ const createCompanyBody = z.object({
 
 const companyStatusBody = z.object({
   status: z.enum(["active", "suspended"]),
+});
+
+/** Desbloqueio auditado de login (release 0.32.0): só e-mail + motivo. */
+const resetLoginThrottleBody = z.object({
+  email: z.string().trim().toLowerCase().email("E-mail inválido."),
+  reason: z.string().trim().max(200).optional(),
 });
 
 /**
@@ -456,6 +464,336 @@ router.delete("/companies/:id", async (c) => {
     deletedRows: counts.totalRows,
     r2Deleted: r2.deleted,
     r2Failed: r2.failed,
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Segurança — desbloqueios e resets auditados (release 0.32.0)               */
+/* -------------------------------------------------------------------------- */
+
+/** Perfil de usuário alvo (com empresa e código do perfil) para as guardas. */
+interface SecurityTargetUser {
+  id: string;
+  company_id: string | null;
+  is_active: number;
+  role_code: string | null;
+}
+
+async function findSecurityTarget(
+  db: D1Database,
+  email: string,
+): Promise<SecurityTargetUser | null> {
+  return oneRow<SecurityTargetUser>(
+    db,
+    `SELECT u.id, u.company_id, u.is_active, r.code AS role_code
+       FROM users u LEFT JOIN roles r ON r.id = u.role_id
+      WHERE u.email = ?`,
+    [email],
+  );
+}
+
+/**
+ * Reinicia a janela de contagem de falhas de login de um usuário (10 falhas
+ * em 15 min no login do Facil). Restrito a administradores de empresa cliente
+ * (`roles.code = 'admin'`): o protocolo de segurança só libera o tempo do
+ * administrador, o cliente direto. Não apaga nenhuma linha de auditoria: grava
+ * `login_throttle_reset` na empresa do usuário (o login passa a contar
+ * `login_failed` apenas a partir desse instante) e um resumo em `cmp_platform`
+ * (`login.throttle.reset`) para a Auditoria do painel.
+ */
+router.post("/security/reset-login-throttle", async (c) => {
+  const actor = currentUser(c);
+  const body = await parseBody(c, resetLoginThrottleBody);
+  const email = body.email.trim().toLowerCase();
+  const reason = body.reason ? body.reason.trim() : null;
+
+  const targetUser = await findSecurityTarget(c.env.DB, email);
+  if (!targetUser) {
+    throw notFound("E-mail de usuário não encontrado.");
+  }
+  if (targetUser.role_code !== "admin") {
+    throw forbidden("O zeramento de tempo de bloqueio é restrito a usuários administradores da empresa.");
+  }
+  const targetCompanyId = targetUser.company_id ?? DEFAULT_COMPANY_ID;
+
+  const info = clientInfo(c);
+  const ts = nowIso();
+  const actorInfo = { id: actor.id, name: actor.name };
+
+  await c.env.DB.batch([
+    auditStatement(c.env.DB, {
+      companyId: targetCompanyId,
+      actor: actorInfo,
+      module: "auth",
+      action: "login_throttle_reset",
+      entityType: "email",
+      entityId: email,
+      after: { reason, resetAt: ts },
+      reason,
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+    auditStatement(c.env.DB, {
+      companyId: PLATFORM_COMPANY_ID,
+      actor: actorInfo,
+      module: "platform",
+      action: "login.throttle.reset",
+      entityType: "user",
+      entityId: targetUser.id,
+      after: { email, targetCompanyId, reason },
+      reason,
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+  ]);
+
+  return c.json({ ok: true, email, resetAt: ts });
+});
+
+/**
+ * Lista os usuários de empresas clientes com o tempo de bloqueio correndo
+ * agora (contagem de `login_failed` na janela de 15 min ≥ 10, respeitando o
+ * último `login_throttle_reset` de cada e-mail). Somente leitura: agrega em
+ * memória os eventos de auth dos últimos 15 minutos (mais recentes primeiro)
+ * e completa os dados do usuário/empresa/perfil.
+ */
+router.get("/security/blocked-logins", async (c) => {
+  const generatedAt = nowIso();
+  const windowStart = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000).toISOString();
+
+  const events = await allRows<{
+    company_id: string;
+    entity_id: string | null;
+    action: string;
+    created_at: string;
+  }>(
+    c.env.DB,
+    `SELECT company_id, entity_id, action, created_at FROM audit_log
+      WHERE module = 'auth' AND action IN ('login_failed', 'login_throttle_reset')
+        AND entity_id IS NOT NULL AND created_at > ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT 5000`,
+    [windowStart],
+  );
+
+  // Agrega por empresa + e-mail processando do mais recente para o mais antigo:
+  // o primeiro `login_throttle_reset` encontrado encerra a contagem do grupo.
+  interface Group {
+    companyId: string;
+    email: string;
+    failCount: number;
+    lastAttemptAt: string | null;
+    counting: boolean;
+  }
+  const groups = new Map<string, Group>();
+  for (const event of events) {
+    const email = String(event.entity_id);
+    const key = `${event.company_id}|${email}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        companyId: event.company_id,
+        email,
+        failCount: 0,
+        lastAttemptAt: null,
+        counting: true,
+      };
+      groups.set(key, group);
+    }
+    if (!group.counting) continue;
+    if (event.action === "login_throttle_reset") {
+      group.counting = false;
+      continue;
+    }
+    if (group.lastAttemptAt === null) group.lastAttemptAt = event.created_at;
+    group.failCount += 1;
+  }
+
+  const blocked = [...groups.values()].filter(
+    (group) => group.failCount >= LOGIN_MAX_FAILURES && group.companyId !== PLATFORM_COMPANY_ID,
+  );
+
+  const emails = [...new Set(blocked.map((group) => group.email))];
+  interface UserInfoRow {
+    id: string;
+    name: string;
+    email: string;
+    is_active: number;
+    company_id: string;
+    role_code: string | null;
+    company_name: string | null;
+    company_slug: string | null;
+  }
+  const users = new Map<string, UserInfoRow>();
+  // Lotes de 100 e-mails: limite de variáveis do D1/SQLite é 999.
+  for (let index = 0; index < emails.length; index += 100) {
+    const batch = emails.slice(index, index + 100);
+    const placeholders = batch.map(() => "?").join(",");
+    const rows = await allRows<UserInfoRow>(
+      c.env.DB,
+      `SELECT u.id, u.name, u.email, u.is_active, u.company_id, r.code AS role_code,
+              c.trade_name AS company_name, c.slug AS company_slug
+         FROM users u
+         LEFT JOIN roles r ON r.id = u.role_id
+         LEFT JOIN companies c ON c.id = u.company_id
+        WHERE u.email IN (${placeholders})`,
+      batch,
+    );
+    for (const row of rows) {
+      if (row.company_id === PLATFORM_COMPANY_ID) continue;
+      users.set(`${row.company_id}|${row.email}`, row);
+    }
+  }
+
+  const items = blocked
+    .flatMap((group) => {
+      const user = users.get(`${group.companyId}|${group.email}`);
+      if (!user) return [];
+      return [
+        {
+          userId: user.id,
+          email: user.email,
+          name: user.name,
+          companyId: user.company_id,
+          companyName: user.company_name ?? user.company_id,
+          companySlug: user.company_slug ?? "",
+          roleCode: user.role_code ?? null,
+          isAdmin: user.role_code === "admin",
+          failCount: group.failCount,
+          lastAttemptAt: group.lastAttemptAt,
+        },
+      ];
+    })
+    .sort((a, b) => (b.lastAttemptAt ?? "").localeCompare(a.lastAttemptAt ?? ""))
+    .slice(0, 200);
+
+  return c.json({ items, windowMinutes: LOGIN_WINDOW_MINUTES, generatedAt });
+});
+
+/**
+ * Redefine a senha de um usuário administrador de empresa cliente pela conta
+ * de plataforma (usuários comuns o próprio administrador do cliente redefine
+ * dentro do Facil). Mesma técnica de `POST /api/users/:id/reset-password`:
+ * senha temporária `Fl-...`, `must_change_password = 1`, sessões revogadas,
+ * mais o marco `login_throttle_reset` (para a senha temporária funcionar na
+ * hora mesmo se o admin estiver bloqueado) — tudo num único batch auditado.
+ * A senha temporária é devolvida UMA vez na resposta e nunca vai para auditoria.
+ */
+router.post("/security/reset-user-password", async (c) => {
+  const actor = currentUser(c);
+  const body = await parseBody(c, resetLoginThrottleBody);
+  const email = body.email.trim().toLowerCase();
+  const reason = body.reason?.trim() || "Redefinição administrativa de senha pela plataforma.";
+
+  const targetUser = await findSecurityTarget(c.env.DB, email);
+  if (!targetUser) {
+    throw notFound("Usuário não encontrado.");
+  }
+  if (targetUser.role_code !== "admin") {
+    throw forbidden(
+      "A redefinição de senha pela plataforma é restrita a administradores. Usuários comuns são redefinidos pelo próprio administrador da empresa.",
+    );
+  }
+  const targetCompanyId = targetUser.company_id ?? DEFAULT_COMPANY_ID;
+
+  const temporary = `Fl-${randomToken(9)}`;
+  const { hash, salt, iterations } = await hashPassword(temporary);
+  const ts = nowIso();
+  const info = clientInfo(c);
+  const actorInfo = { id: actor.id, name: actor.name };
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?,
+              must_change_password = 1, updated_at = ? WHERE id = ? AND company_id = ?`,
+    ).bind(hash, salt, iterations, ts, targetUser.id, targetCompanyId),
+    c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(targetUser.id),
+    auditStatement(c.env.DB, {
+      companyId: targetCompanyId,
+      actor: actorInfo,
+      module: "auth",
+      action: "login_throttle_reset",
+      entityType: "email",
+      entityId: email,
+      after: { reason, resetAt: ts, via: "reset_user_password" },
+      reason,
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+    auditStatement(c.env.DB, {
+      companyId: targetCompanyId,
+      actor: actorInfo,
+      module: "users",
+      action: "user.reset_password",
+      entityType: "user",
+      entityId: targetUser.id,
+      reason,
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+    auditStatement(c.env.DB, {
+      companyId: PLATFORM_COMPANY_ID,
+      actor: actorInfo,
+      module: "platform",
+      action: "user.password.reset",
+      entityType: "user",
+      entityId: targetUser.id,
+      after: { email, companyId: targetCompanyId },
+      reason,
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+  ]);
+
+  return c.json({ ok: true, email, temporaryPassword: temporary, throttleReset: true });
+});
+
+/**
+ * Busca administradores de empresas clientes por e-mail (para o titular
+ * redefinir a senha de quem esqueceu antes mesmo de bloquear). Read-only,
+ * exige ao menos 3 caracteres; `%`/`_` do termo são escapados no LIKE.
+ */
+router.get("/security/find-admin", async (c) => {
+  const term = (new URL(c.req.url).searchParams.get("email") ?? "").trim().toLowerCase();
+  if (term.length < 3) {
+    throw badRequest("Informe ao menos 3 caracteres do e-mail.");
+  }
+  if (term.length > 200) {
+    throw badRequest("Termo de busca muito longo.");
+  }
+  const escaped = term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+  const rows = await allRows<{
+    id: string;
+    email: string;
+    name: string;
+    is_active: number;
+    role_code: string | null;
+    company_name: string | null;
+    company_slug: string | null;
+  }>(
+    c.env.DB,
+    `SELECT u.id, u.email, u.name, u.is_active, r.code AS role_code,
+            c.trade_name AS company_name, c.slug AS company_slug
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+       JOIN companies c ON c.id = u.company_id
+      WHERE r.code = 'admin' AND c.id <> ?
+        AND (LOWER(u.email) = ? OR LOWER(u.email) LIKE '%' || ? || '%' ESCAPE '\\')
+      ORDER BY u.email
+      LIMIT 20`,
+    [PLATFORM_COMPANY_ID, term, escaped],
+  );
+
+  return c.json({
+    items: rows.map((row) => ({
+      id: row.id,
+      email: row.email,
+      name: row.name,
+      isActive: row.is_active === 1,
+      companyName: row.company_name ?? "",
+      companySlug: row.company_slug ?? "",
+      roleCode: row.role_code,
+    })),
   });
 });
 

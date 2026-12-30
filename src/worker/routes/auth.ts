@@ -31,8 +31,8 @@ import { DEFAULT_PBKDF2_ITERATIONS, hashPassword, nowIso, uuid, verifyPassword }
 const router = new Hono<AppEnv>();
 
 const PASSWORD_MIN = 10;
-const LOGIN_WINDOW_MINUTES = 15;
-const LOGIN_MAX_FAILURES = 10;
+export const LOGIN_WINDOW_MINUTES = 15;
+export const LOGIN_MAX_FAILURES = 10;
 
 const passwordSchema = z
   .string()
@@ -379,13 +379,37 @@ router.post("/login", async (c) => {
   }
 
   const windowStart = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000).toISOString();
-  const failures = await c.env.DB.prepare(
-    `SELECT COUNT(*) AS total FROM audit_log
-      WHERE company_id = ? AND module = 'auth' AND action = 'login_failed'
-        AND entity_id = ? AND created_at > ?`,
-  )
-    .bind(companyId, body.email, windowStart)
-    .first<{ total: number }>();
+  // Desbloqueio auditado (release 0.32.0): o evento `login_throttle_reset`
+  // gravado pela plataforma move o marco inicial da contagem para o instante
+  // do reset. Nenhuma linha de auditoria é apagada — as falhas antigas ficam
+  // no histórico, só deixam de contar para a janela atual.
+  const [lastReset, failuresInWindow] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT MAX(created_at) AS last_reset FROM audit_log
+        WHERE company_id = ? AND module = 'auth' AND action = 'login_throttle_reset'
+          AND entity_id = ? AND created_at > ?`,
+    )
+      .bind(companyId, body.email, windowStart)
+      .first<{ last_reset: string | null }>(),
+    c.env.DB.prepare(
+      `SELECT COUNT(*) AS total FROM audit_log
+        WHERE company_id = ? AND module = 'auth' AND action = 'login_failed'
+          AND entity_id = ? AND created_at > ?`,
+    )
+      .bind(companyId, body.email, windowStart)
+      .first<{ total: number }>(),
+  ]);
+  const resetAt = lastReset?.last_reset ?? null;
+  const failures =
+    resetAt && resetAt > windowStart
+      ? await c.env.DB.prepare(
+          `SELECT COUNT(*) AS total FROM audit_log
+            WHERE company_id = ? AND module = 'auth' AND action = 'login_failed'
+              AND entity_id = ? AND created_at > ?`,
+        )
+          .bind(companyId, body.email, resetAt)
+          .first<{ total: number }>()
+      : failuresInWindow;
 
   if ((failures?.total ?? 0) >= LOGIN_MAX_FAILURES) {
     await recordAudit(c.env.DB, {

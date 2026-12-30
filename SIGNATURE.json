@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.31.7",
+    "version": "0.32.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-30T18:34:22-03:00",
-    "treeHash": "85f75d96e7f63602acff1b2f060f9de72e7947782dcfa2a895ab1579fcb7e86e",
-    "fileCount": 282
+    "signedAt": "2026-12-30T19:23:24-03:00",
+    "treeHash": "430a59538d4b11f5d3ff717a51b312d2f656d8339159d869db057ea0161ba6a0",
+    "fileCount": 283
   },
-  "signature": "mBpK1xEtTkVbK/LHm10voAV1DI78JEvyTL+GMu0mwQLTFVlB6tBGDr8OQUC30LQgCgbx/c4tRCpC2DpnNnIuDw==",
+  "signature": "r+p8GFfRg/9wSeDd55iXcmk5oa0TrrlxdfPiXiDgTN6pnKdjw7YbNPA3wuaoGwlPtxjMTlwNmMbVvx+oTZz8Dw==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "803ddf867f7ac6d549e03f531a542acdf5b075e97a03de66bfd96e2fbb141c67",
-      "bytes": 112337
+      "sha256": "eefa5545d3a038a5754caaf5c52987ce5f5214ddfc2694c131aec1ac578d079a",
+      "bytes": 118243
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "a87e43a7f57a5562616b8746659c7747b3f660df4e94984c574ced52fe4c5f07",
-      "bytes": 31034
+      "sha256": "7e68072b6a841856b6eb3a54a9694435d02d1bcbab6bf71662473dd315dad2f0",
+      "bytes": 32116
     },
     {
       "path": "branding/README.md",
@@ -154,8 +154,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "7a8fd05d69fc57a26d39bc72ab878e346e57e43f83294181bd1a139f8c59818b",
-      "bytes": 44556
+      "sha256": "f7f4a28c9b01f12fbf299d369d9ff302551fcd696b386befccde317aeb1c8d28",
+      "bytes": 48158
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -374,12 +374,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "67101d4e3afb83607b535fb88b2208804f83ec9279ff0b3573ad856709307a3c",
+      "sha256": "6a1ae61b3135ba3814930bb3097307e9dc5cca37e428edac683940e96ef95c0c",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "16dc0ed4b5c3d1440a59e4d35a3efba666e07f8e6a37442b490f7a601937c744",
+      "sha256": "f0105a44438863ca836e6cf146b9c65a5ab3096b36affd489c36756f20145ae4",
       "bytes": 1927
     },
     {
@@ -979,8 +979,8 @@
     },
     {
       "path": "src/worker/routes/auth.ts",
-      "sha256": "b603ba9a643712050043f765a95fc83d3c03d04c0d80a1c9370bcba45c9d1e4c",
-      "bytes": 21114
+      "sha256": "628ef662c2921faeb73b9afcc2ec13712983e3db76d57eceae1694c5dc4c8867",
+      "bytes": 22242
     },
     {
       "path": "src/worker/routes/branding.ts",
@@ -1064,8 +1064,8 @@
     },
     {
       "path": "src/worker/routes/platform.ts",
-      "sha256": "822fa7a978154f7e3f05c496d1c40eea72f5060567c7590e44769ba91cf68597",
-      "bytes": 16088
+      "sha256": "08375590c87fcccca8bfb5e4b1cc283a7de10a8762e133e83ae4879acbdc6274",
+      "bytes": 27854
     },
     {
       "path": "src/worker/routes/purchases.ts",
@@ -1381,6 +1381,11 @@
       "path": "tests/41-branding-whitelabel-isolation.spec.ts",
       "sha256": "8d070838aceebcadd1481e9f638295519d6f9d1bd504b124549fe4d097a2a003",
       "bytes": 15690
+    },
+    {
+      "path": "tests/42-login-throttle-reset.spec.ts",
+      "sha256": "5e518f9ec94edb26064203753cc8dcb5f69a37f1cc7c1b2c64e37e24bb47ff63",
+      "bytes": 24999
     },
     {
       "path": "tests/helpers.ts",
