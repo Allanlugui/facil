@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.29.0",
+    "version": "0.29.1",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-30T10:14:40-03:00",
-    "treeHash": "ff157075c6078e1376e67a9aa71f6a524dcdbeaa103ee57d976037f3145bc6a3",
-    "fileCount": 265
+    "signedAt": "2026-12-30T10:56:19-03:00",
+    "treeHash": "e4b73444090f66f1eb6e1beb510e98bbfcd72e80304e16cb6a2f1714addc5c2e",
+    "fileCount": 266
   },
-  "signature": "YT04VAoafTfFLZWMEDuONo3pnhlXhCSqr+WAQZi+PsldDxdR3bNEq9uZvF/GXwavS5DvN3FQeRoiNkZNxkQCAw==",
+  "signature": "TSgjpcs3LtnbYBSyImoYrsAgisuaYINCFQoFgUKBeJm90cUnqNoSvcKa1ioeVPrepjzIyVD9pMGDX3H0MG6EBA==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "2e1983d3769700043541f586401d7aac1d771bc45c11789b07d7a1c75cb7a70d",
-      "bytes": 76478
+      "sha256": "fcf68c2fa3cd82684359c457eee7dfb4aa5f364f18ffbf4b794c0ac3f7605aae",
+      "bytes": 79702
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "af1dc5555fc45f5e54c99f7d0c56f9e18f4e78db84d193fd24d7a81babafba96",
-      "bytes": 26414
+      "sha256": "7ba24b83fad7bcfd94f91e5523ed345594e1322e0e80c2c8d20ae75d054e3632",
+      "bytes": 26664
     },
     {
       "path": "branding/README.md",
@@ -118,6 +118,11 @@
       "bytes": 23178
     },
     {
+      "path": "docs/DPA-MODELO.md",
+      "sha256": "e907ccc32e831caed700de1b6ed79db9188f5f00f56af9d1fb62a742216cd099",
+      "bytes": 19627
+    },
+    {
       "path": "docs/IDENTIDADE-FACIL.md",
       "sha256": "bb79be33bf72c2b6a1d1241dc49a6f805d314dd2148f2302d9f95d062ec3b31d",
       "bytes": 5072
@@ -149,8 +154,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "04d5768f6dea536fd0393e8239734b9ff050940c0544e43a14f3a79c2fc55e38",
-      "bytes": 30823
+      "sha256": "0e8b7788431315e041ffd07ed47617b27b6bd47036536a0a762ee48f9bad45ee",
+      "bytes": 32150
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -364,12 +369,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "a58175216e9cd68a06a569ad13e7eb05053b4d09c9a83bb24d414ea61c4f9378",
+      "sha256": "ae76ebae789274d109aa1361f2699fe12747aacca9d02ffb964a69056aededc1",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "96f0f01412188450e97b82666b494d18a1304815253a03d537b6bdac91fa1bae",
+      "sha256": "499943073ec50cb66c74db3ec19d1bc0c17328061d4206d3e55c6785f55d3247",
       "bytes": 1927
     },
     {
@@ -379,8 +384,8 @@
     },
     {
       "path": "scripts/create-platform-admin.mjs",
-      "sha256": "fb77cfce5e86a00e31b33c72c08d3da709b55decafdc975aae53cb94fd020d83",
-      "bytes": 5981
+      "sha256": "74e0c067c326ccd8fed9cc9468d95f275f5363a76f4be3abad90d766bb29ea75",
+      "bytes": 7202
     },
     {
       "path": "scripts/inject-sw-precache.mjs",

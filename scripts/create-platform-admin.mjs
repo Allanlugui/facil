@@ -17,6 +17,7 @@
 import { execFileSync } from "node:child_process";
 import { pbkdf2Sync, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -61,8 +62,37 @@ if (password.length < MIN_PASSWORD_LENGTH) {
   process.exit(1);
 }
 
-const npx = process.platform === "win32" ? "npx.cmd" : "npx";
+const projectRoot = path.resolve(import.meta.dirname, "..");
 const target = remote ? "--remote" : "--local";
+
+/**
+ * Entrypoint JS do Wrangler instalado (`bin` de `wrangler/package.json`).
+ *
+ * Chamamos `node <bin/wrangler.js>` direto, nunca `npx`/`npx.cmd`: no Windows
+ * `npx` é um `.cmd` e o Node moderno recusa spawn de `.cmd` sem `shell: true`
+ * (EINVAL) — o script quebrava no Windows por isso (D-87). Resolver o pacote
+ * instalado evita também baixar o CLI do registry a cada execução.
+ */
+function resolveWranglerEntry() {
+  const require = createRequire(import.meta.url);
+  let packageJsonPath;
+  try {
+    packageJsonPath = require.resolve("wrangler/package.json");
+  } catch {
+    packageJsonPath = path.join(projectRoot, "node_modules", "wrangler", "package.json");
+  }
+  const pkg = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
+  const bin = pkg.bin;
+  const entry =
+    typeof bin === "string" ? bin : bin && typeof bin.wrangler === "string" ? bin.wrangler : "bin/wrangler.js";
+  const entryPath = path.resolve(path.dirname(packageJsonPath), entry);
+  if (!fs.existsSync(entryPath)) {
+    throw new Error(`Entrypoint do Wrangler não encontrado em ${entryPath}. Rode "npm install" antes.`);
+  }
+  return entryPath;
+}
+
+const WRANGLER_ENTRY = resolveWranglerEntry();
 
 /** Wrangler imprime JSON em UTF-16LE com BOM no Windows; decodifica os dois casos. */
 function decodeOutput(buffer) {
@@ -75,8 +105,8 @@ function decodeOutput(buffer) {
 
 function runWrangler(wranglerArgs) {
   try {
-    const out = execFileSync(npx, ["wrangler", ...wranglerArgs], {
-      cwd: path.resolve(import.meta.dirname, ".."),
+    const out = execFileSync(process.execPath, [WRANGLER_ENTRY, ...wranglerArgs], {
+      cwd: projectRoot,
       stdio: ["ignore", "pipe", "pipe"],
     });
     return decodeOutput(out);
