@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { PERMISSIONS } from "@shared/permissions";
 import type { Paginated } from "@shared/types";
@@ -188,6 +196,128 @@ export function AppShell() {
     return false;
   });
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const asideRef = useRef<HTMLElement | null>(null);
+  // Menu aberto (0.31.5): largura automática = maior entre o item mais largo
+  // do menu e o cabeçalho com a logo atual (altura 52px) + seta de recolher.
+  // Placeholder até o useLayoutEffect medir antes da primeira pintura.
+  const [expandedWidth, setExpandedWidth] = useState<{ total: number; logo: number }>({
+    total: 208,
+    logo: 148,
+  });
+
+  const measureExpanded = useCallback(() => {
+    const aside = asideRef.current;
+    if (!aside || sidebarCollapsed) return;
+    const head = aside.querySelector<HTMLElement>(".facil-sidebar-head");
+    const navEl = aside.querySelector<HTMLElement>("nav");
+    if (!head || !navEl) return;
+
+    // 1) Itens do menu: clona no offscreen cada link inteiro com o rótulo
+    //    visível em nowrap e mede a largura natural (fonte, ícone, gap,
+    //    paddings reais). O maior link dita a largura mínima do menu.
+    let widestLink = 0;
+    const links = Array.from(
+      aside.querySelectorAll<HTMLElement>(".facil-sidebar-nav-item .nav-link"),
+    );
+    if (links.length > 0) {
+      const probe = document.createElement("div");
+      probe.style.cssText =
+        "position:fixed;left:-99999px;top:0;visibility:hidden;width:max-content;pointer-events:none;";
+      document.body.appendChild(probe);
+      try {
+        for (const link of links) {
+          const clone = link.cloneNode(true) as HTMLElement;
+          clone.style.width = "max-content";
+          clone.style.maxWidth = "none";
+          clone.style.minWidth = "0";
+          clone.style.pointerEvents = "none";
+          const label = clone.querySelector<HTMLElement>(".nav-label");
+          if (label) {
+            label.style.maxWidth = "none";
+            label.style.width = "auto";
+            label.style.whiteSpace = "nowrap";
+            label.style.overflow = "visible";
+            label.style.opacity = "1";
+            label.style.transform = "none";
+            label.style.transition = "none";
+          }
+          probe.appendChild(clone);
+          widestLink = Math.max(widestLink, Math.ceil(clone.getBoundingClientRect().width));
+          clone.remove();
+        }
+      } finally {
+        probe.remove();
+      }
+    }
+    const navStyle = getComputedStyle(navEl);
+    const navPadX =
+      (parseFloat(navStyle.paddingLeft) || 0) + (parseFloat(navStyle.paddingRight) || 0);
+    // 2px de folga: evita arredondamento de sub-pixel cortar o rótulo.
+    const navNeeded = widestLink > 0 ? widestLink + navPadX + 2 : 150;
+
+    // 2) Cabeçalho: respiro + logo na altura fixa de 52px (proporção natural
+    //    da imagem real) + gap + botão de recolher (largura medida).
+    const headStyle = getComputedStyle(head);
+    const headPadX =
+      (parseFloat(headStyle.paddingLeft) || 0) + (parseFloat(headStyle.paddingRight) || 0);
+    const headGap = parseFloat(headStyle.gap) || 0;
+    const toggle = aside.querySelector<HTMLElement>(".facil-sidebar-toggle");
+    const toggleW = toggle ? toggle.getBoundingClientRect().width || 28 : 28;
+    const img = aside.querySelector<HTMLImageElement>(".brand-logo-full");
+    const LOGO_H = 52;
+    let aspect = 2.9;
+    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      aspect = img.naturalWidth / img.naturalHeight;
+    } else if (img) {
+      const box = img.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) aspect = box.width / box.height;
+    }
+    const logoW = Math.max(1, Math.round(LOGO_H * aspect));
+    const headNeeded = headPadX + logoW + headGap + toggleW;
+
+    // O maior dos dois manda (sem espaço morto à direita nem logo esmagada).
+    const nextTotal = Math.ceil(Math.max(navNeeded, headNeeded));
+    const nextLogo = Math.ceil(logoW);
+    setExpandedWidth((prev) =>
+      prev.total === nextTotal && prev.logo === nextLogo
+        ? prev
+        : { total: nextTotal, logo: nextLogo },
+    );
+  }, [sidebarCollapsed]);
+
+  // Recalcula antes de pintar quando muda o menu, a rota, a empresa/logo ou
+  // o estado recolhido/aberto (sem flash de largura errada).
+  useLayoutEffect(() => {
+    measureExpanded();
+  }, [
+    measureExpanded,
+    sidebarCollapsed,
+    location.pathname,
+    app.branding?.logoLight,
+    app.branding?.logoDark,
+    app.companyName,
+    user?.id,
+    user?.roleCode,
+  ]);
+
+  // Recalcula quando a imagem da logo termina de carregar (naturalWidth) e
+  // quando o conteúdo do <nav> muda de tamanho (fontes/menu).
+  useEffect(() => {
+    const aside = asideRef.current;
+    if (!aside) return;
+    const onLoad = () => measureExpanded();
+    aside.addEventListener("load", onLoad, true);
+    const navEl = aside.querySelector<HTMLElement>("nav");
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined" && navEl) {
+      observer = new ResizeObserver(() => measureExpanded());
+      observer.observe(navEl);
+    }
+    return () => {
+      aside.removeEventListener("load", onLoad, true);
+      observer?.disconnect();
+    };
+  }, [measureExpanded]);
 
   const closeSidebar = useCallback(() => setSidebarOpen(false), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
@@ -276,7 +406,8 @@ export function AppShell() {
     navigate("/login", { replace: true });
   };
 
-  // Largura controlada só pelo CSS (.facil-sidebar.collapsed/expanded = 56/256px).
+  // Fechado = 56px (CSS). Aberto = largura automática do conteúdo calculada
+  // em `measureExpanded` e injetada em `--sidebar-expanded-w`/`--sidebar-logo-w`.
   const sidebarClasses = `hidden shrink-0 flex-col border-r border-slate-200 bg-surface lg:flex facil-sidebar ${sidebarCollapsed ? "collapsed" : "expanded"}`;
   // Ordem global da cascata: Configurações continua a numeração do menu
   // principal — por isso entra por último nos dois sentidos.
@@ -285,7 +416,16 @@ export function AppShell() {
   return (
     <div className="flex h-full overflow-hidden bg-slate-50">
       {/* Menu lateral fixo a partir de lg — colapsável */}
-      <aside className={sidebarClasses}>
+      <aside
+        ref={asideRef}
+        className={sidebarClasses}
+        style={
+          {
+            "--sidebar-expanded-w": `${expandedWidth.total}px`,
+            "--sidebar-logo-w": `${expandedWidth.logo}px`,
+          } as CSSProperties
+        }
+      >
         <div className="facil-sidebar-head">
           <Brand collapsed={sidebarCollapsed} />
           {!sidebarCollapsed ? (

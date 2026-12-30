@@ -3,6 +3,17 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.31.5] - 2026-12-30
+
+**Ajuste visual: menu lateral aberto com largura automática ajustada ao conteúdo real (publicada em 30/12/2026)**
+
+- **Pedido do titular:** "o menu lateral aberto está muito largo" — o menu aberto passa a se ajustar ao conteúdo e à logo presente, **ocupando somente o necessário** (sem largura fixa).
+- **Regra da largura (`src/client/app/layout.tsx` → `AppShell` → `measureExpanded`):** a largura do menu aberto é `max(navNeeded, headNeeded)` — `navNeeded` = largura natural do maior item visível do menu (ícone + gap + rótulo sem truncar + paddings reais, medido clonando cada link num container offscreen com o rótulo em `nowrap`) + padding horizontal do `<nav>` + 2px de folga; `headNeeded` = paddings/gap reais do cabeçalho + largura da logo na altura fixa de 52px (`round(52 × proporção natural da imagem atual)`) + largura real do botão de recolher. Quem precisar de mais espaço dita a largura: itens do menu ou cabeçalho com a logo cadastrada. Valores injetados no `<aside>` como variáveis CSS `--sidebar-expanded-w` e `--sidebar-logo-w`; recálculo em `useLayoutEffect` (antes de pintar, sem flash) com `ResizeObserver` no `<nav>` e listener de `load` na imagem da logo.
+- **CSS (`src/client/styles.css`):** `.facil-sidebar.expanded { width: var(--sidebar-expanded-w, 208px); }` (fallback só para a 1ª pintura); `.facil-sidebar.expanded .brand-swap { width: var(--sidebar-logo-w, 148px); height: 52px; }`; o drawer mobile manteve a própria regra (`.facil-drawer-in .brand-swap { width: 196px; height: 67px; }`). A logo aberta usa `object-fit: contain` com `object-position: left center`, na proporção natural (sem esticar nem cortar). Transição de `width` em px preservada nos dois sentidos.
+- **Intactos:** menu fechado continua **56px** com a orelha externa `.facil-sidebar-ear` (saliente 24px, seta →); seta `←` no cabeçalho aberto; drawer mobile; nenhum outro módulo, banco ou migration.
+- **Provas Playwright locais (D1+R2 isolados, porta 8794, `D:\backups\verificacao-menu-auto-0.31.5\`):** 29 asserções verdes, 0 erro de console — **Caso A** (logo padrão 641×320, itens mandam): menu **203px** em 1440×900 e 1280×800 (o maior link "Ordens de serviço" = 177px + 24px de padding + 2px), `headNeeded` 164, zero rótulo truncado, logo 104×52 sem sobrepor a seta; **Caso B** (logo larga do cliente 1200×200): menu cresce para **372px** (`headNeeded` 372 = 60 + 312) e a logo aparece inteira 312×52; **Caso C** (logo quadrada 200×200): menu volta a **203px**, logo 52×52 e folga de 0px sobre o necessário (`asideWidth - navNeeded` = 0, limite 8); fechar em A e em C vai a **56px** com orelha saliente (24px) e reabrir volta à largura calculada. Screenshots lidos: `auto-menu-casoA.png`, `auto-menu-casoB-logo-larga.png`, `auto-menu-casoC-logo-compacta.png` (+ `auto-menu-fechado-56.png`); números completos em `medidas-auto.json` e `asserts-ui.json`.
+- Sem migration, sem alteração de dados/permissões; ajuste visual: sobe o **patch**.
+
 ## [0.31.4] - 2026-12-30
 
 **Ajuste pontual na aba Estrutura › Tipos de local: ordenação automática em ordem alfabética pelo nome (publicada em 30/12/2026)**

@@ -526,8 +526,12 @@ body {
   width: 56px;
 }
 
+/* Aberto (desktop, 0.31.5): largura automática medida no conteúdo real pelo
+   AppShell (`layout.tsx` → `measureExpanded`) e injetada em
+   `--sidebar-expanded-w`; o fallback só cobre a 1ª pintura antes do
+   useLayoutEffect. O fechado continua 56px. */
 .facil-sidebar.expanded {
-  width: 256px;
+  width: var(--sidebar-expanded-w, 208px);
   transition-delay: 0ms;
 }
 
@@ -725,9 +729,9 @@ body {
   justify-content: center;
 }
 
-/* Slot da marca: aberto, mede 196×67 (quase toda a largura útil do menu);
-   recolhido, vira o quadrado de 32px do símbolo. A largura e a altura andam
-   juntas na mesma curva para o logo encolher sem distorcer. */
+/* Slot da marca: aberto, acompanha a proporção natural da logo na altura fixa
+   de 52px (`--sidebar-logo-w`); recolhido, vira o quadrado de 32px do símbolo
+   (36×32 no recolhido). Largura e altura andam juntas na mesma curva. */
 .brand-swap {
   position: relative;
   display: flex;
@@ -741,8 +745,15 @@ body {
   transition-delay: 0ms;
 }
 
-/* Menu aberto: 12px + 196px + 8px + 28px (toggle) + 12px = 256px. */
-.facil-sidebar.expanded .brand-swap,
+/* Menu aberto (desktop): altura fixa 52px e largura natural da logo calculada
+   pelo AppShell (`--sidebar-logo-w`); o cabeçalho soma respiro + logo + gap +
+   seta e o menu aberto fica com o maior valor entre itens e cabeçalho. */
+.facil-sidebar.expanded .brand-swap {
+  width: var(--sidebar-logo-w, 148px);
+  height: 52px;
+}
+
+/* Drawer mobile: inalterado (196×67). */
 .facil-drawer-in .brand-swap {
   width: 196px;
   height: 67px;
