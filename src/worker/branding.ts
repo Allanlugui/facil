@@ -38,7 +38,13 @@ export const BRANDING_SLOTS: Record<BrandingSlotId, BrandingSlotConfig> = {
   },
   "logo-mark": {
     settingKey: "brand.logo_mark",
-    description: "Logo do menu fechado (chave do arquivo no R2)",
+    description: "Logo do menu fechado para tema claro (chave do arquivo no R2)",
+    maxBytes: 1024 * 1024,
+    formats: ["png", "jpg", "webp"],
+  },
+  "logo-mark-dark": {
+    settingKey: "brand.logo_mark_dark",
+    description: "Logo do menu recolhido para tema escuro (chave do arquivo no R2)",
     maxBytes: 1024 * 1024,
     formats: ["png", "jpg", "webp"],
   },
@@ -63,6 +69,7 @@ export const BRANDING_SETTING_KEYS = [
   "brand.logo_light",
   "brand.logo_dark",
   "brand.logo_mark",
+  "brand.logo_mark_dark",
   "brand.login_background",
   "brand.home_cover",
 ] as const;
@@ -79,8 +86,10 @@ export function brandingMime(format: BrandingImageFormat): string {
 }
 
 /** Nome de arquivo aceito na rota pública de mídia (hash versionado). */
+// `logo-mark-dark` vem antes de `logo-mark` (mais longo primeiro) para casar
+// sem ambiguidade os dois nomes versionados.
 export const BRANDING_FILE_PATTERN =
-  /^(?:logo-light|logo-dark|logo-mark|login-background|home-cover)-[a-f0-9]{8,64}\.(png|jpg|webp)$/;
+  /^(?:logo-light|logo-dark|logo-mark-dark|logo-mark|login-background|home-cover)-[a-f0-9]{8,64}\.(png|jpg|webp)$/;
 
 /** Detecta o formato pela assinatura binária; nunca confia em nome/MIME. */
 export function sniffImageFormat(bytes: Uint8Array): BrandingImageFormat | null {
@@ -176,6 +185,7 @@ export function buildBranding(
     logoLight: asset("brand.logo_light", BRANDING_DEFAULTS.logoLight),
     logoDark: asset("brand.logo_dark", BRANDING_DEFAULTS.logoDark),
     logoMark: asset("brand.logo_mark", BRANDING_DEFAULTS.logoMark),
+    logoMarkDark: asset("brand.logo_mark_dark", BRANDING_DEFAULTS.logoMarkDark),
     loginBackground: asset("brand.login_background", BRANDING_DEFAULTS.loginBackground),
     homeCover,
     homeCoverMobile:

@@ -1,20 +1,22 @@
 /**
  * Identidade visual por empresa (Fase F4, release 0.26.0).
  *
- * Servidor e cliente compartilham os cinco slots e os valores padrão. Sem
+ * Servidor e cliente compartilham os seis slots e os valores padrão. Sem
  * upload, os campos resolvem exatamente para os arquivos estáticos de
  * `/branding/*` (marca do produto Facil), preservando o visual existente sem
  * redesenho. O favicon é sempre o do produto (release 0.28.0): não há upload
  * por empresa.
  *
- * 0.31.6: `logo-mark` é a logo do menu fechado (slot próprio, separado das
- * logos do menu aberto) exibida dentro do menu lateral recolhido.
+ * 0.31.6/0.31.7: quatro campos de logomarca independentes, agrupados no
+ * início — `logo-light`/`logo-dark` (menu aberto, tema claro/escuro) e
+ * `logo-mark`/`logo-mark-dark` (menu fechado, tema claro/escuro).
  */
 
 export const BRANDING_SLOT_IDS = [
   "logo-light",
   "logo-dark",
   "logo-mark",
+  "logo-mark-dark",
   "login-background",
   "home-cover",
 ] as const;
@@ -26,6 +28,7 @@ export const BRANDING_DEFAULTS = {
   logoLight: "/branding/logo.webp",
   logoDark: "/branding/logo-dark.webp",
   logoMark: "/branding/logo-mark.webp",
+  logoMarkDark: "/branding/logo-mark-dark.webp",
   loginBackground: "/branding/login-bg.webp",
   homeCover: "/branding/cover.webp",
   homeCoverMobile: "/branding/cover-mobile.webp",
@@ -37,6 +40,7 @@ export interface BrandingInfo {
   logoLight: string;
   logoDark: string;
   logoMark: string;
+  logoMarkDark: string;
   loginBackground: string;
   homeCover: string;
   homeCoverMobile: string;

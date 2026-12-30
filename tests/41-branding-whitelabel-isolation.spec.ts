@@ -136,24 +136,32 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
   it("personalizacao independente: A e B tem logoMark/logoLight proprios, em linhas e R2 separados", async () => {
     const markA = await upload(adminA.api, "logo-mark", PNG_A, "a-mark.png");
     assert(markA.status === 201, `A logo-mark: ${markA.status} ${JSON.stringify(markA.body)}`);
+    const markDarkA = await upload(adminA.api, "logo-mark-dark", PNG_C2, "a-mark-dark.png");
+    assert(markDarkA.status === 201, `A logo-mark-dark: ${markDarkA.status} ${JSON.stringify(markDarkA.body)}`);
     const lightA = await upload(adminA.api, "logo-light", PNG_B, "a-light.png");
     assert(lightA.status === 201, `A logo-light: ${lightA.status} ${JSON.stringify(lightA.body)}`);
     const markB = await upload(adminB.api, "logo-mark", PNG_B, "b-mark.png");
     assert(markB.status === 201, `B logo-mark: ${markB.status} ${JSON.stringify(markB.body)}`);
 
     expect(markA.body.key).toMatch(new RegExp(`^t/cmp_wl_a/branding/logo-mark-[a-f0-9]{16}\\.png$`));
+    expect(markDarkA.body.key).toMatch(
+      new RegExp(`^t/cmp_wl_a/branding/logo-mark-dark-[a-f0-9]{16}\\.png$`),
+    );
     expect(lightA.body.key).toMatch(new RegExp(`^t/cmp_wl_a/branding/logo-light-[a-f0-9]{16}\\.png$`));
     expect(markB.body.key).toMatch(new RegExp(`^t/cmp_wl_b/branding/logo-mark-[a-f0-9]{16}\\.png$`));
+    expect(markDarkA.body.key).not.toBe(markA.body.key);
 
     const settingsA = await adminA.api.get<{ branding: BrandingInfo }>("/api/settings");
     const settingsB = await adminB.api.get<{ branding: BrandingInfo }>("/api/settings");
     const meA = await adminA.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
     expect(settingsA.body.branding.logoMark).toBe(markA.body.url);
+    expect(settingsA.body.branding.logoMarkDark).toBe(markDarkA.body.url);
     expect(settingsA.body.branding.logoLight).toBe(lightA.body.url);
-    expect(meA.body.app.branding.logoMark).toBe(markA.body.url);
+    expect(meA.body.app.branding.logoMarkDark).toBe(markDarkA.body.url);
     expect(settingsB.body.branding.logoMark).toBe(markB.body.url);
     expect(settingsB.body.branding.logoMark).not.toBe(settingsA.body.branding.logoMark);
-    // B não tem logo-light própria: fica no padrão do produto, nunca herda a de A.
+    // B não subiu logo-mark-dark nem logo-light: padrão do produto, nunca herda A.
+    expect(settingsB.body.branding.logoMarkDark).toBe(BRANDING_DEFAULTS.logoMarkDark);
     expect(settingsB.body.branding.logoLight).toBe(BRANDING_DEFAULTS.logoLight);
     expect(JSON.stringify(settingsB.body)).not.toContain("cmp_wl_a");
 
@@ -164,10 +172,15 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
       { company_id: "cmp_wl_a", value: markA.body.key },
       { company_id: "cmp_wl_b", value: markB.body.key },
     ]);
+    const darkRows = await queryAll<{ company_id: string; value: string }>(
+      "SELECT company_id, value FROM settings WHERE key = 'brand.logo_mark_dark' AND company_id IN ('cmp_wl_a','cmp_wl_b') ORDER BY company_id",
+    );
+    expect(darkRows).toEqual([{ company_id: "cmp_wl_a", value: markDarkA.body.key }]);
 
     const objects = await env.ATTACHMENTS.list({ prefix: "t/" });
     const keys = objects.objects.map((object) => object.key);
     expect(keys).toContain(markA.body.key);
+    expect(keys).toContain(markDarkA.body.key);
     expect(keys).toContain(lightA.body.key);
     expect(keys).toContain(markB.body.key);
 
@@ -175,6 +188,9 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
     const fetchA = await new Api().fetchRaw("GET", markA.body.url ?? "");
     expect(fetchA.status).toBe(200);
     expect(new Uint8Array(await fetchA.arrayBuffer())).toEqual(PNG_A);
+    const fetchADark = await new Api().fetchRaw("GET", markDarkA.body.url ?? "");
+    expect(fetchADark.status).toBe(200);
+    expect(new Uint8Array(await fetchADark.arrayBuffer())).toEqual(PNG_C2);
     const fetchB = await new Api().fetchRaw("GET", markB.body.url ?? "");
     expect(fetchB.status).toBe(200);
     expect(new Uint8Array(await fetchB.arrayBuffer())).toEqual(PNG_B);
@@ -188,6 +204,8 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
       expect(branding.logoDark).toBe(BRANDING_DEFAULTS.logoDark);
       expect(branding.logoMark).toBe(BRANDING_DEFAULTS.logoMark);
       expect(branding.logoMark).toBe("/branding/logo-mark.webp");
+      expect(branding.logoMarkDark).toBe(BRANDING_DEFAULTS.logoMarkDark);
+      expect(branding.logoMarkDark).toBe("/branding/logo-mark-dark.webp");
     }
     const raw = JSON.stringify(settingsC.body);
     expect(raw).not.toContain("cmp_wl_a");
@@ -255,10 +273,48 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
     const assetAStill = await new Api().fetchRaw("GET", `/branding-asset/cmp_wl_a/${fileA}`);
     expect(assetAStill.status).toBe(200);
 
+    // Mesma prova para a variante escura do menu fechado (0.31.7).
+    const beforeDarkA = await queryOne<{ value: string }>(
+      "SELECT value FROM settings WHERE company_id = 'cmp_wl_a' AND key = 'brand.logo_mark_dark'",
+    );
+    assert(beforeDarkA?.value, "A deve ter brand.logo_mark_dark antes do teste");
+    const keyDarkA = beforeDarkA.value;
+    const forgedDark = await adminB.api.postRaw<{ key?: string }>(
+      "/api/settings/branding/logo-mark-dark?companyId=cmp_wl_a&company_id=cmp_wl_a",
+      formWith(PNG_C2, "forged-dark.png", { companyId: "cmp_wl_a", company_id: "cmp_wl_a" }),
+    );
+    expect([201, 400]).toContain(forgedDark.status);
+    expect(
+      (await queryOne<{ value: string }>(
+        "SELECT value FROM settings WHERE company_id = 'cmp_wl_a' AND key = 'brand.logo_mark_dark'",
+      ))?.value,
+    ).toBe(keyDarkA);
+    if (forgedDark.status === 201) {
+      expect(forgedDark.body.key).toMatch(
+        new RegExp(`^t/cmp_wl_b/branding/logo-mark-dark-[a-f0-9]{16}\\.png$`),
+      );
+    }
+    const forgedDarkDelete = await adminB.api.delete(
+      "/api/settings/branding/logo-mark-dark?companyId=cmp_wl_a&company_id=cmp_wl_a",
+    );
+    expect([200, 404]).toContain(forgedDarkDelete.status);
+    expect(
+      (await queryOne<{ value: string }>(
+        "SELECT value FROM settings WHERE company_id = 'cmp_wl_a' AND key = 'brand.logo_mark_dark'",
+      ))?.value,
+    ).toBe(keyDarkA);
+    const darkAssetA = await new Api().fetchRaw(
+      "GET",
+      `/branding-asset/cmp_wl_a/${keyDarkA.split("/").pop() ?? ""}`,
+    );
+    expect(darkAssetA.status).toBe(200);
+
     // A continua resolvendo a própria logoMark; C segue no padrão do produto.
     const settingsA = await adminA.api.get<{ branding: BrandingInfo }>("/api/settings");
     expect(settingsA.body.branding.logoMark).toBe(`/branding-asset/cmp_wl_a/${fileA}`);
+    expect(settingsA.body.branding.logoMarkDark).toBe(`/branding-asset/cmp_wl_a/${keyDarkA.split("/").pop() ?? ""}`);
     const settingsC = await adminC.api.get<{ branding: BrandingInfo }>("/api/settings");
     expect(settingsC.body.branding.logoMark).toBe(BRANDING_DEFAULTS.logoMark);
+    expect(settingsC.body.branding.logoMarkDark).toBe(BRANDING_DEFAULTS.logoMarkDark);
   });
 });

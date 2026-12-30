@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.31.6",
+    "version": "0.31.7",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-30T18:00:50-03:00",
-    "treeHash": "6f3ce6a547e95988f07c22a10a6bcfbc0d5fadeb4848052f962890b563d41268",
+    "signedAt": "2026-12-30T18:34:22-03:00",
+    "treeHash": "85f75d96e7f63602acff1b2f060f9de72e7947782dcfa2a895ab1579fcb7e86e",
     "fileCount": 282
   },
-  "signature": "6Bv1HUD8K/Hd1Ws6wBZazrgZsZ73b80e1X2Bp2OVBgIslByJ9UBeRY/A0zv+MPrnOcRoaty0f+m03jbdNDnSAQ==",
+  "signature": "mBpK1xEtTkVbK/LHm10voAV1DI78JEvyTL+GMu0mwQLTFVlB6tBGDr8OQUC30LQgCgbx/c4tRCpC2DpnNnIuDw==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "b49791ca6df36dc3efcea19e434f000ef853535bf59d73e24b2abae40a19cf10",
-      "bytes": 107614
+      "sha256": "803ddf867f7ac6d549e03f531a542acdf5b075e97a03de66bfd96e2fbb141c67",
+      "bytes": 112337
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "a51bb0d524c32be455e232137b6817747106501b8317f2f10e33b96f4b3e4bee",
-      "bytes": 30562
+      "sha256": "a87e43a7f57a5562616b8746659c7747b3f660df4e94984c574ced52fe4c5f07",
+      "bytes": 31034
     },
     {
       "path": "branding/README.md",
@@ -154,8 +154,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "8384febac1e93c459adb10bb54e9234ac00054c6a6d152f37a7826ef1021bb3e",
-      "bytes": 43036
+      "sha256": "7a8fd05d69fc57a26d39bc72ab878e346e57e43f83294181bd1a139f8c59818b",
+      "bytes": 44556
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -374,12 +374,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "d7d396b9bfd396280b4ca615fbf48133f44bad2e3a6c1604bd8cf28d7064573b",
+      "sha256": "67101d4e3afb83607b535fb88b2208804f83ec9279ff0b3573ad856709307a3c",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "fa2c5d725668e721f94333d3abf8b7f22aac86e88b4802a17bc576d84172530e",
+      "sha256": "16dc0ed4b5c3d1440a59e4d35a3efba666e07f8e6a37442b490f7a601937c744",
       "bytes": 1927
     },
     {
@@ -514,8 +514,8 @@
     },
     {
       "path": "src/client/lib/logo-resolver.ts",
-      "sha256": "515d82b354aa7fcf9f7052bc47802eeb69de3a3193a49a104d12574da628e8e8",
-      "bytes": 1904
+      "sha256": "6618d90448f319754cdc467bb219a29229f5ac80be6f592dc96988dc395e4221",
+      "bytes": 2377
     },
     {
       "path": "src/client/lib/lookups.ts",
@@ -679,8 +679,8 @@
     },
     {
       "path": "src/client/pages/settings-branding.tsx",
-      "sha256": "d149658e2eb62af4b85ccb4c21b823ca904bd8d05c4986bc2d3b8eeb4d6ae7e5",
-      "bytes": 14306
+      "sha256": "7f35c55c5887739de1fffc3d1acb84cf1c353842f6804a869b93bd4181a9ec9d",
+      "bytes": 15505
     },
     {
       "path": "src/client/pages/settings.tsx",
@@ -829,8 +829,8 @@
     },
     {
       "path": "src/shared/branding.ts",
-      "sha256": "de39ab18343fd00143138b7386fc2f866a26288237c0f9e41f6846d18940b298",
-      "bytes": 1945
+      "sha256": "f20b6b5adee824c5d41b647292194d4013071c0989ec27c7bafd9cc683e2ae0e",
+      "bytes": 2107
     },
     {
       "path": "src/shared/locations.ts",
@@ -864,8 +864,8 @@
     },
     {
       "path": "src/worker/branding.ts",
-      "sha256": "1b40cb9c096e1658f2d20a275f9a9eda26a23b2366ecd7bf4ec44f273f1eafbd",
-      "bytes": 6413
+      "sha256": "9c0c72b1405c7e7cefff1ae5ad5ba8266b580b8cfbf35a385eaa9a6ea44037cf",
+      "bytes": 6891
     },
     {
       "path": "src/worker/captcha.ts",
@@ -1334,8 +1334,8 @@
     },
     {
       "path": "tests/32-branding.spec.ts",
-      "sha256": "215cdc190d1f57929954f35983747a819db3dab3a238c5d898c613f8641e0dfb",
-      "bytes": 26326
+      "sha256": "93a0d0d544fc5e27cd257df6fc8a2283b9466260300c8c4ec4ff65d852dbf893",
+      "bytes": 29755
     },
     {
       "path": "tests/33-company-lifecycle.spec.ts",
@@ -1369,8 +1369,8 @@
     },
     {
       "path": "tests/39-logo-resolver.spec.ts",
-      "sha256": "d559976bbd06c00ecaba9963272979cbec50725ec7032575a40aa9ff08eda53d",
-      "bytes": 5436
+      "sha256": "d30491858a6980bdfbbcf6e9df3e2d34eef9390e4fad417687e8d19c7f2d8e2a",
+      "bytes": 7603
     },
     {
       "path": "tests/40-location-types-alphabetical.spec.ts",
@@ -1379,8 +1379,8 @@
     },
     {
       "path": "tests/41-branding-whitelabel-isolation.spec.ts",
-      "sha256": "8be18c7c2cebbced48ba44387957061e86ec04813b80fdbd16fff9415922c64b",
-      "bytes": 12608
+      "sha256": "8d070838aceebcadd1481e9f638295519d6f9d1bd504b124549fe4d097a2a003",
+      "bytes": 15690
     },
     {
       "path": "tests/helpers.ts",
