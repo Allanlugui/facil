@@ -263,8 +263,10 @@ export function AppShell() {
     const headGap = parseFloat(headStyle.gap) || 0;
     const toggle = aside.querySelector<HTMLElement>(".facil-sidebar-toggle");
     const toggleW = toggle ? toggle.getBoundingClientRect().width || 28 : 28;
+    // Altura do slot da logo retangular no menu aberto — espelha o
+    // `.facil-sidebar.expanded .brand-swap { height }` em styles.css.
     const img = aside.querySelector<HTMLImageElement>(".brand-logo-full");
-    const LOGO_H = 52;
+    const LOGO_H = 64;
     let aspect = 2.9;
     if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
       aspect = img.naturalWidth / img.naturalHeight;

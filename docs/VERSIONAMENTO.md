@@ -1,4 +1,4 @@
-# Versionamento e releases
+﻿# Versionamento e releases
 
 ## Regra
 
@@ -417,3 +417,11 @@ A sexagésima entrega foi publicada na versão **0.31.5**, em 30/12/2026 (ajuste
 - No desktop o menu aberto deixa de ter largura fixa: `largo = max(maior item do menu sem truncar, cabeçalho com a logo atual na altura 52px + seta de recolher)`, medido em `AppShell` (`src/client/app/layout.tsx` → `measureExpanded`) e injetado em `--sidebar-expanded-w`/`--sidebar-logo-w`; `useLayoutEffect` + `ResizeObserver` + `load` da imagem recalculam antes/ao mudar conteúdo.
 - CSS (`src/client/styles.css`): `.facil-sidebar.expanded { width: var(--sidebar-expanded-w, 208px); }`; `.facil-sidebar.expanded .brand-swap { width: var(--sidebar-logo-w, 148px); height: 52px; }`; drawer mobile mantido (196×67). Logo em `object-fit: contain`/`left center` na proporção natural.
 - Fechado segue 56px com orelha externa; sem migration/dados. Provas Playwright locais (29 asserções): caso A (logo padrão) 203px; caso B (logo larga 1200×200) 372px; caso C (logo quadrada) 203px; fechar 56px e reabrir restaura a largura; zero rótulo truncado. Evidências em `D:\backups\verificacao-menu-auto-0.31.5\`. Ajuste visual: sobe o **patch**.
+
+A sexagésima primeira entrega foi publicada na versão **0.31.6**, em 30/12/2026 (decisão do titular por voz — dois uploads separados de logomarca):
+**Logo do menu aberto e logo do menu fechado — arquivos independentes, qualquer proporção, transição sequencial (minor)**.
+- Novo slot `logo-mark` / `brand.logo_mark` (5 slots; PNG/JPG/WebP até 1 MB, sem `.ico`; `BRANDING_FILE_PATTERN` e `/branding-asset/` servem o arquivo; `brand.logo_mark` fora do `SETTINGS_CATALOG` — 26 chaves intactas; `PublicBrandingInfo` inalterado; sem migration).
+- Identidade Visual: "Logo do menu aberto (tema claro)", "Logo do menu aberto (tema escuro)" e "Logo do menu fechado"; banner "Logos para o menu aberto e para o menu fechado"; nenhuma proporção imposta (16:9 e 1:1 foram só exemplos); status/Remover reais via `branding` resolvido.
+- `resolveEffectiveLogo`: `compact` prioriza `logoMark` personalizado (fallback na logo personalizada do aberto; padrão do produto sem upload); aberto nunca usa `logoMark`; `measureExpanded` segue medindo a logo do aberto (slot 64px).
+- Motion sequencial: fechando — aberta fade-out 150ms e some, fechada entra com delay 480ms; abrindo — fechada sai em 120ms, aberta entra com delay 200ms; `prefers-reduced-motion` respeitado; fechado 56px + orelha.
+- Testes: `32` (5 slots), `39` (prioridade/ausência + white-label), nova `41` (isolamento cross-tenant A/B/C, C só defaults, delete/upload cruzado e parâmetro forjado não tocam A, R2 200); **43 arquivos / 289 testes verdes** + `check:api` OK. Playwright local (porta 8795): 35 asserções verdes, upload real pela UI (`validacao-upload-ui.json`), timeline (`motion-timeline.json`), fallbacks e screenshots lidos (`10`, `11`, `13`, `ui-upload-*`). Funcionalidade nova: sobe o **minor**.

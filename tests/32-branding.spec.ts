@@ -58,6 +58,7 @@ interface SlotFixture {
 const PNG_HEADER_FORMS: SlotFixture[] = [
   { slot: "logo-light", bytes: PNG_BYTES, ext: "png", mime: "image/png" },
   { slot: "logo-dark", bytes: JPG_BYTES, ext: "jpg", mime: "image/jpeg" },
+  { slot: "logo-mark", bytes: PNG_BYTES, ext: "png", mime: "image/png" },
   { slot: "login-background", bytes: WEBP_BYTES, ext: "webp", mime: "image/webp" },
   { slot: "home-cover", bytes: PNG_BYTES, ext: "png", mime: "image/png" },
 ];
@@ -163,6 +164,7 @@ const DEFAULT_BRANDING_FIELDS: BrandingInfo = {
   primaryColor: BRANDING_DEFAULTS.primaryColor,
   logoLight: BRANDING_DEFAULTS.logoLight,
   logoDark: BRANDING_DEFAULTS.logoDark,
+  logoMark: BRANDING_DEFAULTS.logoMark,
   loginBackground: BRANDING_DEFAULTS.loginBackground,
   homeCover: BRANDING_DEFAULTS.homeCover,
   homeCoverMobile: BRANDING_DEFAULTS.homeCoverMobile,
@@ -267,6 +269,10 @@ describe("32: identidade visual por empresa (F4)", () => {
     );
     expect(settings.body.branding.logoDark).toMatch(
       new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-dark-[a-f0-9]{16}\\.jpg$`),
+    );
+    // 0.31.6: slot próprio da logo do menu fechado.
+    expect(settings.body.branding.logoMark).toMatch(
+      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-mark-[a-f0-9]{16}\\.png$`),
     );
     // Favicon não é mais personalizável por empresa (0.28.0): campo ausente.
     expect("favicon" in settings.body.branding).toBe(false);
@@ -524,5 +530,62 @@ describe("32: identidade visual por empresa (F4)", () => {
     // Remover de novo (já vazio) responde 404.
     const again = await admin.api.delete("/api/settings/branding/home-cover");
     expect(again.status).toBe(404);
+  });
+
+  it("logo-mark (logo do menu fechado): grava, resolve, isola por empresa e remove", async () => {
+    const adminA = await setupAdmin();
+    const adminB = await seedCompanyB();
+
+    // ICO não é aceito: é um arquivo de logomarca comum (PNG/JPG/WebP).
+    const ico = await uploadSlot(adminA.api, "logo-mark", ICO_BYTES, "marca.ico", "image/x-icon");
+    expect(ico.status).toBe(400);
+
+    const upload = await uploadSlot(adminA.api, "logo-mark", PNG_BYTES, "fechada.png", "image/png");
+    assert(upload.status === 201, `upload logo-mark: ${upload.status} ${JSON.stringify(upload.body)}`);
+    const key = upload.body.key ?? "";
+    expect(key).toMatch(
+      new RegExp(`^t/${DEFAULT_COMPANY_ID}/branding/logo-mark-[a-f0-9]{16}\\.png$`),
+    );
+    const file = key.split("/").pop() ?? "";
+
+    const setting = await queryOne<{ value: string }>(
+      "SELECT value FROM settings WHERE company_id = ? AND key = 'brand.logo_mark'",
+      [DEFAULT_COMPANY_ID],
+    );
+    expect(setting?.value).toBe(key);
+
+    // Resolve em /api/settings e /api/auth/me; fora do catálogo textual (26 chaves).
+    const settings = await adminA.api.get<{
+      items: Array<{ key: string }>;
+      branding: BrandingInfo;
+    }>("/api/settings");
+    expect(settings.body.branding.logoMark).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(settings.body.items.some((item) => item.key === "brand.logo_mark")).toBe(false);
+    const me = await adminA.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
+    expect(me.body.app.branding.logoMark).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+
+    // A rota pública da mídia serve o arquivo do tenant.
+    const asset = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(asset.status).toBe(200);
+
+    // Outra empresa não vê nem apaga a marca de A.
+    const settingsB = await adminB.api.get<{ branding: BrandingInfo }>("/api/settings");
+    expect(settingsB.body.branding.logoMark).toBe(BRANDING_DEFAULTS.logoMark);
+    expect(JSON.stringify(settingsB.body)).not.toContain(key);
+    const deleteB = await adminB.api.delete("/api/settings/branding/logo-mark");
+    expect(deleteB.status).toBe(404);
+
+    // Remover em A volta ao padrão e apaga o objeto.
+    const removed = await adminA.api.delete("/api/settings/branding/logo-mark");
+    expect(removed.status).toBe(200);
+    expect((await queryOne<{ value: string }>(
+      "SELECT value FROM settings WHERE company_id = ? AND key = 'brand.logo_mark'",
+      [DEFAULT_COMPANY_ID],
+    ))?.value).toBe("");
+    expect(await env.ATTACHMENTS.get(key)).toBeNull();
+    const assetGone = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(assetGone.status).toBe(404);
+    const after = await adminA.api.get<{ branding: BrandingInfo }>("/api/settings");
+    expect(after.body.branding.logoMark).toBe(BRANDING_DEFAULTS.logoMark);
   });
 });

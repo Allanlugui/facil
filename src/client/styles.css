@@ -745,12 +745,13 @@ body {
   transition-delay: 0ms;
 }
 
-/* Menu aberto (desktop): altura fixa 52px e largura natural da logo calculada
-   pelo AppShell (`--sidebar-logo-w`); o cabeçalho soma respiro + logo + gap +
-   seta e o menu aberto fica com o maior valor entre itens e cabeçalho. */
+/* Menu aberto (desktop): altura fixa 64px e largura natural da logo retangular
+   calculada pelo AppShell (`--sidebar-logo-w`, espelhada em LOGO_H no
+   layout.tsx); o cabeçalho soma respiro + logo + gap + seta e o menu aberto
+   fica com o maior valor entre itens e cabeçalho. */
 .facil-sidebar.expanded .brand-swap {
   width: var(--sidebar-logo-w, 148px);
-  height: 52px;
+  height: 64px;
 }
 
 /* Drawer mobile: inalterado (196×67). */
@@ -775,8 +776,9 @@ body {
   transform-origin: left center;
 }
 
-/* Logo completa: 100% do slot, sem cortar (o slot tem a mesma proporção da
-   arte — 702×240). Entra depois que a barra abriu (350ms), como os labels. */
+/* Logo retangular (menu aberto): 100% do slot na proporção natural da imagem
+   (contain, nunca distorce nem corta). Entra depois que a barra abriu
+   (200ms de atraso, 250ms de fade), como os labels. */
 .brand-logo-full {
   width: 100%;
   height: 100%;
@@ -785,19 +787,19 @@ body {
   max-width: none;
   opacity: 1;
   transform: translateY(-50%) translateX(0) scale(1);
-  transition: opacity 220ms ease 350ms, transform 350ms var(--ease-out-soft) 350ms;
+  transition: opacity 250ms ease 200ms, transform 350ms var(--ease-out-soft) 200ms;
 }
 
-/* Recolhendo: some junto com os labels (150ms), antes da barra fechar. */
+/* Recolhendo: a logo retangular sai primeiro (fade-out em 150ms, sem atraso),
+   antes de a barra fechar — nunca fica visível comprimida no lugar da quadrada. */
 .brand-link.is-collapsed .brand-logo-full {
   opacity: 0;
   transform: translateY(-50%) translateX(-6px) scale(0.9);
   transition: opacity 150ms ease 0ms, transform 150ms ease 0ms;
 }
 
-/* Marca reduzida (logo do cliente personalizada ou símbolo do produto):
-   ocupa o slot inteiro sem cortar (object-fit: contain); sai rápido ao
-   expandir e entra na barra já fechada (500ms), na cascata dos ícones. */
+/* Logo quadrada (1:1) / símbolo do produto no menu recolhido: ocupa o slot
+   inteiro sem cortar (contain). Ao abrir, some rápido (120ms, sem atraso). */
 .brand-logo-mark {
   height: 100%;
   width: 100%;
@@ -808,10 +810,12 @@ body {
   transition: opacity 120ms ease 0ms, transform 120ms ease 0ms;
 }
 
+/* Fechado: a quadrada só entra DEPOIS que a retangular sumiu e a barra já está
+   praticamente fechada (480ms de atraso, 200ms de fade). */
 .brand-link.is-collapsed .brand-logo-mark {
   opacity: 1;
   transform: translateY(-50%) scale(1);
-  transition: opacity 200ms ease 500ms, transform 200ms var(--ease-out-soft) 500ms;
+  transition: opacity 200ms ease 480ms, transform 200ms var(--ease-out-soft) 480ms;
 }
 
 /* ===== Tooltip do modo recolhido (nome do item no hover) ===== */

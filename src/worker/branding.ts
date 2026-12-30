@@ -36,6 +36,12 @@ export const BRANDING_SLOTS: Record<BrandingSlotId, BrandingSlotConfig> = {
     maxBytes: 1024 * 1024,
     formats: ["png", "jpg", "webp"],
   },
+  "logo-mark": {
+    settingKey: "brand.logo_mark",
+    description: "Logo do menu fechado (chave do arquivo no R2)",
+    maxBytes: 1024 * 1024,
+    formats: ["png", "jpg", "webp"],
+  },
   "login-background": {
     settingKey: "brand.login_background",
     description: "Imagem de fundo da tela de login (chave do arquivo no R2)",
@@ -56,6 +62,7 @@ export const BRANDING_SETTING_KEYS = [
   "brand.primary_color",
   "brand.logo_light",
   "brand.logo_dark",
+  "brand.logo_mark",
   "brand.login_background",
   "brand.home_cover",
 ] as const;
@@ -73,7 +80,7 @@ export function brandingMime(format: BrandingImageFormat): string {
 
 /** Nome de arquivo aceito na rota pública de mídia (hash versionado). */
 export const BRANDING_FILE_PATTERN =
-  /^(?:logo-light|logo-dark|login-background|home-cover)-[a-f0-9]{8,64}\.(png|jpg|webp)$/;
+  /^(?:logo-light|logo-dark|logo-mark|login-background|home-cover)-[a-f0-9]{8,64}\.(png|jpg|webp)$/;
 
 /** Detecta o formato pela assinatura binária; nunca confia em nome/MIME. */
 export function sniffImageFormat(bytes: Uint8Array): BrandingImageFormat | null {
@@ -168,6 +175,7 @@ export function buildBranding(
     primaryColor,
     logoLight: asset("brand.logo_light", BRANDING_DEFAULTS.logoLight),
     logoDark: asset("brand.logo_dark", BRANDING_DEFAULTS.logoDark),
+    logoMark: asset("brand.logo_mark", BRANDING_DEFAULTS.logoMark),
     loginBackground: asset("brand.login_background", BRANDING_DEFAULTS.loginBackground),
     homeCover,
     homeCoverMobile:

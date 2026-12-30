@@ -46,14 +46,14 @@ export function Logo({
 }
 
 /**
- * Marca reduzida para o menu lateral recolhido.
+ * Marca do menu lateral recolhido (0.31.6).
  *
- * Quando a empresa personalizou logo (claro e/ou escuro), mostra a própria
- * logo do cliente (inteira, com `object-contain`) — nunca o símbolo do
- * produto no lugar da marca do cliente. Sem personalização, usa o símbolo
- * oficial do produto Facil (`logo-mark*.webp`). Se só um dos dois slots foi
- * personalizado, ele serve de fallback nas duas superfícies para o recolhido
- * nunca cair no símbolo do Facil.
+ * Prioridade: slot dedicado `logoMark` ("Logo do menu fechado") quando
+ * cadastrado; sem ele, cai na logo personalizada do menu aberto (para quem
+ * ainda não enviou a do fechado nunca ver o símbolo do produto); empresa sem
+ * nenhum upload recebe o símbolo padrão do produto Facil (`logo-mark*.webp`).
+ * A logo do menu aberto (`Logo`) nunca usa `logoMark` — são arquivos distintos,
+ * cada um com a proporção livre da marca.
  */
 export function LogoMark({
   dark = false,

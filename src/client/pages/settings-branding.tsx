@@ -15,11 +15,16 @@ import { Alert, Button, Card, ErrorBlock, Field, Input, LoadingBlock, useToast }
 /**
  * Configurações › Geral › Identidade Visual (Fase F4, release 0.26.0).
  *
- * Edita o nome de exibição, a cor principal e as quatro imagens da marca da
+ * Edita o nome de exibição, a cor principal e as cinco imagens da marca da
  * empresa (o favicon é sempre o do produto Facil). Cada imagem é enviada ao
  * Worker (validação por assinatura no servidor) e o objeto fica no R2 do
  * próprio tenant; sem personalização, os slots usam exatamente os arquivos
  * padrão de `/branding/*`.
+ *
+ * 0.31.6: além das logos do menu aberto (`logo-light` / `logo-dark`), há o
+ * slot próprio `logo-mark` — "Logo do menu fechado" —, arquivo diferente
+ * (PNG/JPG/WebP, qualquer proporção, nunca .ico) exibido quando o menu
+ * lateral está fechado.
  */
 
 interface BrandingSettingItem {
@@ -36,6 +41,7 @@ interface BrandingSettingsResponse {
 type SlotSettingKey =
   | "brand.logo_light"
   | "brand.logo_dark"
+  | "brand.logo_mark"
   | "brand.login_background"
   | "brand.home_cover";
 
@@ -46,27 +52,35 @@ interface SlotMeta {
   settingKey: SlotSettingKey;
   previewUrl: keyof Pick<
     BrandingInfo,
-    "logoLight" | "logoDark" | "loginBackground" | "homeCover"
+    "logoLight" | "logoDark" | "logoMark" | "loginBackground" | "homeCover"
   >;
   previewClass: string;
 }
 
 const SLOT_META: Record<BrandingSlotId, SlotMeta> = {
   "logo-light": {
-    label: "Logo (tema claro)",
-    hint: "PNG, JPG ou WebP, até 1 MB. Para fundos claros (recomendado desenho escuro). Cadastre junto com a logo do tema escuro.",
+    label: "Logo do menu aberto (tema claro)",
+    hint: "Logomarca exibida quando o menu lateral está aberto em fundos claros (PNG, JPG ou WebP, até 1 MB, qualquer proporção).",
     accept: "image/png,image/jpeg,image/webp",
     settingKey: "brand.logo_light",
     previewUrl: "logoLight",
     previewClass: "h-16 w-auto max-w-[220px] object-contain rounded border border-slate-200 bg-white p-2",
   },
   "logo-dark": {
-    label: "Logo (tema escuro)",
-    hint: "PNG, JPG ou WebP, até 1 MB. Para fundos escuros/tema Noturno (recomendado desenho claro). Cadastre junto com a logo do tema claro.",
+    label: "Logo do menu aberto (tema escuro)",
+    hint: "Logomarca exibida quando o menu lateral está aberto em fundos escuros e tema Noturno (PNG, JPG ou WebP, até 1 MB, qualquer proporção).",
     accept: "image/png,image/jpeg,image/webp",
     settingKey: "brand.logo_dark",
     previewUrl: "logoDark",
     previewClass: "h-16 w-auto max-w-[220px] object-contain rounded border border-slate-700 bg-slate-900 p-2",
+  },
+  "logo-mark": {
+    label: "Logo do menu fechado",
+    hint: "Versão da logomarca exibida quando o menu lateral está fechado. PNG, JPG ou WebP, até 1 MB, na proporção da sua marca — exibida inteira, sem cortar nem distorcer.",
+    accept: "image/png,image/jpeg,image/webp",
+    settingKey: "brand.logo_mark",
+    previewUrl: "logoMark",
+    previewClass: "h-16 w-16 object-contain rounded border border-slate-200 bg-white p-2",
   },
   "login-background": {
     label: "Fundo da tela de login",
@@ -211,12 +225,11 @@ export function BrandingSection() {
           </p>
         </div>
 
-        <Alert tone="blue" title="Cadastre os dois tipos de logo: tema claro e tema escuro.">
-          Logo (tema claro) aparece em fundos claros (use uma arte mais escura). Logo (tema escuro)
-          aparece em fundos escuros e no tema Noturno (use uma arte clara/branca). Assim sua marca
-          aparece inteira e legível nos dois temas sem sumir por contraste. Enquanto só um dos dois
-          estiver cadastrado, o sistema usa essa logo da sua empresa nos dois temas para você não
-          perder sua marca.
+        <Alert tone="blue" title="Logos para o menu aberto e para o menu fechado">
+          Envie separadamente a versão da logomarca para o menu aberto (nos campos tema claro e tema
+          escuro) e a versão para o menu fechado. São arquivos de imagem comuns (PNG, JPG ou WebP),
+          cada um com a proporção da sua marca. O menu aberto mostra a primeira; ao fechar, ela sai na
+          transição e a versão do menu fechado aparece inteira quando o menu já está fechado.
         </Alert>
 
         {lightSaved !== darkSaved ? (
