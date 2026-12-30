@@ -174,9 +174,12 @@ router.get("/location-types", requirePermission(PERMISSIONS.STRUCTURE_VIEW), asy
   const companyId = tenantId(c);
   const items = await allRows<Record<string, unknown>>(
     c.env.DB,
+    // 0.31.4: Tipos de local são ordenados automaticamente pelo nome (ativos
+    // primeiro) — `sort_order` deixou de controlar a ordem nesta aba. A coluna
+    // continua sendo gravada/retornada por compatibilidade.
     `SELECT id, name, code, description, sort_order, is_active FROM location_types
       WHERE company_id = ? AND deleted_at IS NULL
-      ORDER BY is_active DESC, sort_order, name`,
+      ORDER BY is_active DESC, name`,
     [companyId],
   );
   return c.json({ items: items.map(mapLocationType) });

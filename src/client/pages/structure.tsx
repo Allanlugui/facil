@@ -4,6 +4,7 @@ import { apiErrorMessage, apiDelete, apiGet, apiPatch, apiPost, fieldErrors } fr
 import { plural } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { useSession } from "../lib/session";
+import { sortLocationTypesPtBr } from "../lib/structure-order";
 import {
   Badge,
   Button,
@@ -42,7 +43,6 @@ interface LocationTypeRow {
   name: string;
   code: string;
   description: string | null;
-  sortOrder: number;
   isActive: boolean;
 }
 
@@ -270,7 +270,6 @@ function TypesTab() {
       ),
     },
     { key: "description", header: "Descrição", hideOnMobile: true, cell: (row) => row.description ?? "—" },
-    { key: "order", header: "Ordem", hideOnMobile: true, cell: (row) => row.sortOrder },
     {
       key: "status",
       header: "Status",
@@ -300,7 +299,7 @@ function TypesTab() {
         state.data.items.length === 0 ? (
           <EmptyState title="Nenhum tipo" description="Cadastre os tipos de local usados na estrutura." />
         ) : (
-          <Table<LocationTypeRow> columns={columns} rows={state.data?.items ?? []} keyOf={(row) => row.id} empty={<EmptyState title="Nenhum tipo" description="Cadastre tipos de local." />} />
+          <Table<LocationTypeRow> columns={columns} rows={sortLocationTypesPtBr(state.data?.items ?? [])} keyOf={(row) => row.id} empty={<EmptyState title="Nenhum tipo" description="Cadastre tipos de local." />} />
         )
       ) : null}
       {editing ? (
@@ -331,7 +330,6 @@ function TypeDialog({
   const [name, setName] = useState(type?.name ?? "");
   const [code, setCode] = useState(type?.code ?? "");
   const [description, setDescription] = useState(type?.description ?? "");
-  const [sortOrder, setSortOrder] = useState(type?.sortOrder ?? 100);
   const [isActive, setIsActive] = useState(type?.isActive ?? true);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -345,7 +343,6 @@ function TypeDialog({
           name,
           code,
           description: description || null,
-          sortOrder,
           isActive,
         });
       } else {
@@ -353,7 +350,6 @@ function TypeDialog({
           name,
           code,
           description: description || null,
-          sortOrder,
         });
       }
       onSaved();
@@ -377,9 +373,6 @@ function TypeDialog({
         </Field>
         <Field label="Descrição" error={errors.description}>
           <Input value={description} onChange={(e) => setDescription(e.target.value)} />
-        </Field>
-        <Field label="Ordem" error={errors.sortOrder}>
-          <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} />
         </Field>
         {type ? (
           <Field label="Status">
@@ -435,7 +428,7 @@ function LocationsTab() {
   );
 
   const unitOptions = units.data?.items ?? [];
-  const typeOptions = types.data?.items ?? [];
+  const typeOptions = sortLocationTypesPtBr(types.data?.items ?? []);
   const items = state.data?.items ?? [];
   const showUnit = !unitFilter;
 

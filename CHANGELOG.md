@@ -3,6 +3,17 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.31.4] - 2026-12-30
+
+**Ajuste pontual na aba Estrutura › Tipos de local: ordenação automática em ordem alfabética pelo nome (publicada em 30/12/2026)**
+
+- **Decisão do titular (ajuste pontual, só nesta aba):** os tipos de local passam a ser organizados automaticamente em ordem alfabética pelo nome — sem ordenação manual e sem alterar nenhum outro módulo (categorias de produto, patrimônio, formas de pagamento e categorias de chamados intactos).
+- **Backend (`src/worker/routes/structure.ts`):** `GET /api/structure/location-types` deixou de ordenar por `sort_order` (`ORDER BY is_active DESC, name` — ativos primeiro). O schema de entrada (`locationTypeBody`), o valor gravado no INSERT (`sort_order: body.sortOrder ?? 500`) e o campo `sortOrder` no retorno (`mapLocationType`) foram mantidos por compatibilidade; a coluna continua no banco, apenas não controla mais a ordem. Sem migration.
+- **Frontend (`src/client/pages/structure.tsx`):** removidas a coluna "Ordem" da tabela de tipos e o campo "Ordem" do diálogo de tipo (ficam Nome, Código, Descrição e Status); o payload de criação/edição não envia mais `sortOrder`. A tabela da aba Tipos e o seletor de tipo no cadastro de Local usam `sortLocationTypesPtBr`.
+- **Novo helper puro `src/client/lib/structure-order.ts` (`sortLocationTypesPtBr`):** ordena ativos antes de inativos e, dentro de cada grupo, por `localeCompare` com `"pt-BR"` e `sensitivity: "base"` (português com acentos e caixa — ex.: "Água" antes de "almoxarifado", "Área técnica" antes de "Banheiro"), sem mutar a lista original.
+- **Testes:** nova suíte `tests/40-location-types-alphabetical.spec.ts` (helper pt-BR com acentos/caixa/inativos; API cria tipos com `sortOrder` invertido em relação ao nome — 900 para "Alfa de Teste 9401" e 10 para "Zeta de Teste 9401" — e prova que o GET devolve o Alfa antes do Zeta, ignorando `sort_order`, com cleanup no `afterAll`). Suíte completa: **42 arquivos / 282 testes verdes** + `check:api` OK.
+- Sem migration, sem alteração de dados/permissões; correção pontual de UI/ordenação: sobe o **patch**.
+
 ## [0.31.3] - 2026-12-30
 
 **Pacote de UI aprovado pelo titular — publicada em 30/12/2026 após verificação local completa e aprovação explícita do titular**
