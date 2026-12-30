@@ -64,9 +64,16 @@ UOMs padrão quando aplicável + usuário admin inicial com `must_change_passwor
 Idempotente e auditada.
 
 ### 3.4 Identidade visual por cliente (Configurações > Geral)
+**Duas camadas (decisão do titular, 28/12/2026):** (1) **Identidade do produto Facil** — fixa e
+padrão para todos os clientes: logotipo do Facil, favicon, nome do app e assets estáticos de
+`/branding/*` (`BRANDING_DEFAULTS`); ela **nunca é removida**. (2) **Personalização por empresa**
+— somente nos slots de exibição: logo do menu da empresa (claro/escuro), papel de parede do
+login, capa do cabeçalho do dashboard, nome de exibição, cor primária e tema. Todo o restante
+das configurações permanece como identidade visual do Facil. Ajuste fino: `favicon` sai do upload
+por empresa (fica o do produto) — executar dentro da F6, sem redesenho.
 Nova seção **“Identidade Visual”** dentro de Configurações › Geral (sem redesenho):
-- Campos: nome de exibição, logo claro, logo escuro, favicon/ícone, papel de parede do login,
-  capa das homes, cor primária.
+- Campos personalizáveis por empresa: nome de exibição, logo claro, logo escuro, papel de parede
+  do login, capa das homes, cor primária. (Favicon/ícone = identidade do produto, não editável.)
 - Upload com validação (tipo/tamanho reais, sem SVG com script), arquivo no R2 com prefixo do
   tenant, servido com cache imutável versionado; preview antes de publicar.
 - Web: aplicar via variáveis CSS/tema já existentes (5 temas) + troca da marca nos slots atuais

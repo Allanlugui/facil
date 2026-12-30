@@ -1,8 +1,8 @@
 # Tarefas Pendentes: Facil
 
-Atualizado em 28/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
+Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
-## SAAS MULTI-TENANT (26/12/2026) — F4 EXECUTADA (0.26.0), próxima F5; wipe segue pendente de confirmação (só após F7/gates)
+## SAAS MULTI-TENANT (26/12/2026) — F6 EXECUTADA (0.28.0), próxima F5/F7; wipe segue pendente de confirmação (só após F7/gates)
 
 Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
 
@@ -43,9 +43,20 @@ Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`)
       versionada `/branding-asset/...`; `GET /api/branding/public?slug=` só apresentação com 404
       uniforme; login `?empresa=<slug>`; suíte `32-branding.spec.ts` (8 cenários), 34 arquivos / 251
       testes verdes. Evidências em `STATUS.md` e D-85. Mobile `D:\f` não alterado (só servidor/web)._
-- [ ] **F5 Mobile:** `AppMeta` com branding + cache/fila escopados por empresa+usuário.
-- [ ] **F6 LGPD:** escopar módulos 0024–0030 por tenant, DPA/RIPD/retenção (validar texto legal
+- [x] **F6 LGPD:** escopar módulos 0024–0030 por tenant, DPA/RIPD/retenção (validar texto legal
       em fonte oficial; cópia local JURBR é snapshot de 2026-10-21).
+      _F6 executada (0.28.0, sem migration): módulos LGPD já escopados por `company_id` desde
+      F3 (43 tabelas + 16 filhas cobertas na exportação); `PATCH /api/platform/companies/:id/status`
+      (suspender revoga sessões, bloqueia login 403 auditado e sessões em `resolveUser`; dados
+      intactos; reativar devolve acesso); `GET /api/platform/companies/:id/export` (ZIP com
+      manifest, dados, anexos D1/R2 e objetos `t/{company_id}/`, excluindo sessions/globais/hashes
+      de senha e redigindo segredos; auditoria `company.export`); `buildZip` em `src/worker/zip.ts`;
+      favicon sai da personalização por empresa; `docs/RETENCAO-LGPD.md` e `docs/RIPD-MODELO.md`
+      (prazos a validar com advogado/contador — sem parecer jurídico); suíte
+      `33-company-lifecycle.spec.ts`, 35 arquivos / 254 testes verdes. Evidências em `STATUS.md`
+      e D-86. **Ressalva:** prazos legais não validados por advogado; texto legal não certificado
+      em fonte oficial._
+- [ ] **F5 Mobile:** `AppMeta` com branding + cache/fila escopados por empresa+usuário.
 - [ ] **F7 Corte:** limpeza definitiva do banco (L2/L3 do plano) + smoke com 2 empresas teste
       + matriz de retenção/eliminação por tipo de dado (seção 8 do plano; validar prazos com
       advogado/contador) e ciclo suspended → exportação → eliminação → expiração de backups.

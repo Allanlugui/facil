@@ -1454,6 +1454,50 @@
   (migração replicada em N conjuntos, nomes dinâmicos, milhares de tabelas); a segurança de
   exclusão de uma companhia será garantida por prévia de impacto + exportação prévia +
   confirmação + auditoria, com `DELETE` filtrado por `company_id`.
+- **Marca CorpServices é de tenant, não do produto (titular, 28/12/2026):** a CorpServices é
+  **cliente** do sistema — sua marca (círculo “Corp”, fundo/capa atuais em `branding/`) fica
+  vinculada **somente** à empresa `corpservices` (branding por tenant da F4) e **nunca** aparece
+  para outros clientes. O padrão global de todos os tenants sem branding cadastrado é a nova
+  identidade do produto Facil (arquivos do titular em `D:\identidade-facil`).
+- **Substituição da identidade padrão (titular, 28/12/2026):** os arquivos estáticos processados
+  atuais (`src/client/public/branding/*.webp/png` — marca CorpServices) serão **substituídos**
+  pelos derivados da nova identidade Facil, **mantendo os mesmos nomes** (`logo.webp`,
+  `logo-dark.webp`, `logo-mark*.webp`, `favicon.png`, `apple-touch-icon.png`, `icon-192/512*.png`,
+  `login-bg.webp`, `cover*.webp`) para `BRANDING_DEFAULTS` e o fallback da F4 continuarem servindo
+  a marca nova sem mudança de contrato. Os originais CorpServices em `branding/` **não são
+  apagados**: ficam como fonte do tenant `corpservices`, que só os exibe se cadastrá-los em
+  Configurações › Identidade Visual da própria empresa. Splash do web (`#boot-splash` no
+  `index.html`, hoje com `logo-dark.webp` + spinner laranja) passa a usar a animação SVG nova
+  do titular (a versão antiga em `D:\identidade-facil\facil-logo-animada.svg` será substituída
+  pelo titular antes da aplicação — não usar o arquivo atual).
+- **Logo personalizável da empresa contratante onde o cliente aparece; Facil nos demais lugares
+  (titular, 28/12/2026):** cada empresa do SaaS pode cadastrar a **própria logotipo** em
+  Configurações › Identidade Visual; quando cadastrada, ela substitui a marca nos pontos visíveis
+  do cliente — logotipo do menu lateral (claro/escuro e símbolo recolhido), login e capa do
+  dashboard. A marca **Facil** permanece como identidade do produto nos demais pontos: favicon/
+  ícones PWA, loader/splash, ícone do app mobile, rodapé/versão e créditos. Sem logo cadastrada,
+  vale o padrão global (marca Facil). O campo de favicon por empresa sai da personalização
+  (fica o do produto), conforme a decisão de identidade em duas camadas já registrada.
+- **Identidade visual do produto Facil (titular, 28/12/2026):** criar identidade **própria do
+  produto** (não mais a marca CorpServices como padrão): símbolo geométrico **“F”** construído de
+  trilhos/chaves (leitura facilities/operacional), wordmark “Facil” + descritor discreto
+  “Gestão de Facilities”; paleta **teal petróleo + slate** (`#0f766e` primária do produto, slate
+  800/900 de apoio, superfícies claras) com **laranja apenas como acento raro** (ex.: alerta),
+  nunca como cor da marca — o ponto laranja do logo Corp sai do padrão. Entregáveis:
+  logo completo claro/escuro, símbolo isolado (menu recolhido/PWA/app), favicon + apple-touch +
+  ícones 192/512 maskable, splash simples, capa/fundo padrão do produto e tokens documentados
+  (cores/fontes próximas às já usadas, sem webfont pesada). A marca CorpServices vira apenas o
+  tenant-piloto `corpservices` (seu branding por empresa é delas); os defaults globais passam a
+  ser a marca Facil substituindo os processados em `src/client/public/branding/` e o ícone do app
+  mobile. Desenho em `docs/IDENTIDADE-FACIL.md`; execução como fase própria após aprovação visual.
+- **Identidade visual em duas camadas (titular, 28/12/2026):** o **Facil** passa a ter identidade
+  visual própria e fixa como produto — logotipo do produto, favicon, nome do app e demais assets
+  estáticos (`BRANDING_DEFAULTS` em `src/shared/branding.ts`) servem como padrão para **todos** os
+  clientes e não são removidos. Por empresa (SaaS), o cliente personaliza somente: logotipo que
+  aparece no menu dele, papel de parede da página de login, capa/template do cabeçalho do
+  dashboard, nome de exibição, cor primária e tema. Todo o restante das configurações segue como
+  identidade visual do Facil. Ajuste fino pendente: remover `favicon` do upload por empresa na
+  seção de Identidade Visual (dentro da F6, sem redesenho).
 - **Retenção/eliminação (titular, 26/12/2026):** cancelamento de assinatura **não** apaga dados
   de imediato — ciclo `active → suspended → janela de exportação → eliminação auditada →
   expiração dos backups por rotação datada`, com matriz de retenção por tipo de dado a validar
@@ -1598,3 +1642,60 @@
 - **Escopo mobile:** `D:\f` não foi alterado nesta release — servidor/web apenas; `AppMeta` do app
   segue `{companyName, timezone, theme}` e a marca por empresa no app fica para a **F5**. Wipe/L2–L3
   seguem após F7/gates; `users.email` segue único global; F8 billing fora.
+
+## D-86 - SaaS/F6: ciclo de vida da empresa — suspensão e exportação LGPD (0.28.0, 30/12/2026)
+
+- **Escopo:** rotinas de plataforma do desligamento, sem migration e sem apagar dados:
+  `PATCH /api/platform/companies/:id/status` (`active`/`suspended`) e
+  `GET /api/platform/companies/:id/export` (ZIP somente-leitura), em
+  `src/worker/routes/platform.ts`. A empresa de plataforma (`cmp_platform`) não pode ser
+  suspensa nem exportada (400); empresa inexistente 404; tenant comum 403 auditado
+  (`platform_access_denied`); anônimo 401.
+- **Suspensão:** grava `companies.status='suspended'`, apaga as sessões da empresa
+  (`DELETE FROM sessions` por `company_id`) e audita `company.suspend`/`company.resume`
+  na empresa de plataforma. `src/worker/auth.ts` (`resolveUser`) bloqueia sessão de empresa
+  suspensa (exceto conta de plataforma). `src/worker/routes/auth.ts` (login) checa o status
+  DEPOIS de validar a senha (senha errada segue 401), responde 403 `FORBIDDEN` com mensagem
+  de empresa suspensa e audita `auth/login_company_suspended`. Nenhum dado é apagado ou
+  alterado; reativar devolve o acesso (sessões antigas continuam inválidas).
+- **Exportação:** `src/worker/company-export.ts` (`exportCompanyArchive`) monta ZIP *stored*
+  com `manifest.json` (produto, data, empresa, `tableCounts`, anexos, R2 e exclusões),
+  `data/<tabela>.json` das **43 tabelas com `company_id`** e das **16 tabelas-filhas**
+  (subconsulta pelo pai, nunca JOIN solto), binários de anexos D1/R2 em
+  `attachments/<id>-<nome>` e demais objetos R2 do tenant (`t/{company_id}/`) em
+  `r2/<chave>`. Exclui `sessions`, tabelas globais (`permissions`, `companies`,
+  `d1_migrations`), `attachments.content` e os hashes de senha de `users`; `settings` com
+  chave `secret` do catálogo saem com `value: ""` e `redacted: true`. Cada chamada grava
+  `company.export` (slug, tabelas, anexos, r2, bytes) na empresa de plataforma. Única
+  exceção documentada à regra D-84 (plataforma não lê dados de tenant).
+- **ZIP compartilhado:** `buildZip`/`crc32` extraídos de `document-library.ts` para
+  `src/worker/zip.ts` (mesmo formato; `document-library.ts` só importa o helper).
+- **Favicon:** sai da personalização por empresa (`src/shared/branding.ts`,
+  `src/worker/branding.ts`, `src/worker/routes/branding.ts`, `src/client/lib/brand.tsx`,
+  `src/client/lib/session.tsx`, `src/client/pages/login.tsx`,
+  `src/client/pages/settings-branding.tsx`); o favicon é sempre o do produto Facil.
+  Valor antigo `brand.favicon` em `settings` é ignorado (chave órfã inofensiva, sem
+  migration); ICO não é mais aceito em slot algum.
+- **Documentação:** `docs/RETENCAO-LGPD.md` (matriz de retenção com prazos **a validar com
+  advogado/contador**, ciclo `active -> suspended -> exportação -> eliminação -> rotação de
+  backups`, exclusões da exportação, exceção do export pela plataforma; snapshot JURBR
+  2026-10-21 sem vigência certificada, sem parecer jurídico) e `docs/RIPD-MODELO.md`
+  (estrutura-modelo sem dados). Eliminação definitiva (wipe) fica para a F7.
+- **Testes:** nova suíte `tests/33-company-lifecycle.spec.ts` (suspensão/reativação e
+  exportação/isolamento entre duas empresas, contagens contra o banco, anexos D1/R2,
+  redação de segredo, ausência de hashes de senha, auditoria); `tests/30-tenant-isolation`
+  limpa os módulos LGPD da empresa B; `tests/32-branding` ajustado para favicon fora da
+  personalização. `npm run check`: **35 arquivos / 254 testes verdes**.
+- **Publicação:** `npm run deploy` (sign 263 arquivos, tree `f54a4035608488f7e9269eeccf544a67b8f7721e8fa1f2428998226c9e43175d`,
+  Worker `b2d451c2-33b9-4c38-8198-5b9b5b80064e`); `/build-info.json` 0.28.0; `/api/health` ok;
+  anônimo `/api/tickets` 401 e `/api/platform/companies` 401; D1 remoto somente-leitura:
+  companies 2, users 13, tickets 9, settings 39, audit_log 987, migrations 38 (sem migration
+  nova; nenhum dado apagado); commit `27871e9`, tag `v0.28.0`.
+- **APK 0.4.17:** artefato EAS baixado e auditado (package `com.corpservices.facil`,
+  versionName 0.4.17, versionCode 26, apenas arm64-v8a, assinado v2 com a keystore definitiva
+  `8E:1A...85:BD`) e publicado em `downloads/facil-tecnico.apk` no bucket `facil-attachments`
+  (31.565.227 bytes, SHA-256
+  `FFA5656E86CD82B0AEA9FF590D8CF71CF9B67F4286FBC0DCF227C503D1D3061B`, idêntico ao objeto
+  público conferido por download).
+- **Fora desta release:** F7 (wipe), F5 (mobile branding), F8 (billing), revisão jurídica
+  independente dos prazos, DPA assinado, exportação iniciada pelo próprio cliente.
