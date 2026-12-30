@@ -74,7 +74,6 @@ function patchValueFor(definition: (typeof SETTINGS_CATALOG)[number]): string {
   if (definition.secret) return "valor-secreto-teste";
   if (definition.key === "mail.relay_url") return "https://relay.exemplo.test/exec";
   if (definition.key === "company.timezone") return "America/Fortaleza";
-  if (definition.key === "company.name") return "Empresa Teste PATCH";
   if (definition.key === "company.email") return "empresa@teste.local";
   if (definition.key === "mail.from") return "remetente@teste.local";
   if (definition.key === "captcha.site_key") return "site-key-teste";
@@ -194,9 +193,18 @@ describe("37: configurações em estado limpo (projeção de defaults + operaç�
     const catalogKeys = SETTINGS_CATALOG.map((item) => item.key);
     const itemKeys = response.body.items.map((item) => item.key);
     expect([...itemKeys].sort()).toEqual([...catalogKeys].sort());
-    expect(itemKeys.length).toBe(27);
+    // 0.31.3: catálogo com 26 chaves — `company.name` saiu do catálogo
+    // editável e segue na tabela como dado interno (não aparece no GET).
+    expect(itemKeys.length).toBe(26);
     expect(itemKeys).toEqual([...itemKeys].sort()); // ordem BINARY por chave
     expect(response.body.items.every((item) => item.definition !== null)).toBe(true);
+    expect(itemKeys).not.toContain("company.name");
+    expect(
+      (await queryOne<{ value: string }>(
+        "SELECT value FROM settings WHERE company_id = ? AND key = 'company.name'",
+        [DEFAULT_COMPANY_ID],
+      ))?.value,
+    ).toBe("Empresa Teste");
 
     for (const item of response.body.items) {
       if (storedKeys.has(item.key)) continue;
@@ -335,7 +343,7 @@ describe("37: configurações em estado limpo (projeção de defaults + operaç�
     );
 
     const patchA = await admin.api.patch("/api/settings", {
-      values: { "company.name": "Empresa A Nova", "stock.low_stock_scope": "global" },
+      values: { "company.trade_name": "Empresa A Nova", "stock.low_stock_scope": "global" },
     });
     expect(patchA.status).toBe(200);
 
@@ -349,7 +357,15 @@ describe("37: configurações em estado limpo (projeção de defaults + operaç�
       value: "per_location",
       hasValue: false,
     });
-    expect(byKeyB.get("company.name")).toMatchObject({ value: "Empresa B", hasValue: true });
+    // `company.name` saiu do catálogo (0.31.3), mas o dado interno da B
+    // continua intacto no banco e o PATCH de A não o toca.
+    expect(byKeyB.has("company.name")).toBe(false);
+    expect(byKeyB.get("company.trade_name")).toMatchObject({ value: "", hasValue: false });
+    expect(
+      (await queryOne<{ value: string }>(
+        "SELECT value FROM settings WHERE company_id = 'cmp_b37' AND key = 'company.name'",
+      ))?.value,
+    ).toBe("Empresa B");
     expect(byKeyB.get("ui.theme")).toMatchObject({ value: "classico", hasValue: false });
 
     expect(
@@ -402,8 +418,10 @@ describe("37: configurações em estado limpo (projeção de defaults + operaç�
       items: Array<{ key: string; value: string; hasValue: boolean }>;
     }>("/api/settings");
     expect(settings.status).toBe(200);
-    expect(settings.body.items.length).toBe(27);
+    // 26 chaves do catálogo; `company.name` fica só como dado interno no banco.
+    expect(settings.body.items.length).toBe(26);
     const byKey = new Map(settings.body.items.map((item) => [item.key, item]));
+    expect(byKey.has("company.name")).toBe(false);
     expect(byKey.get("ui.theme")).toMatchObject({ value: "classico", hasValue: false });
     expect(byKey.get("mail.enabled")).toMatchObject({ value: "false", hasValue: false });
     expect(byKey.get("mail.provider")).toMatchObject({ value: "none", hasValue: false });

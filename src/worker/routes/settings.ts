@@ -69,7 +69,9 @@ export const SETTINGS_CATALOG: SettingDefinition[] = [
     type: "string",
     section: "identidade",
   },
-  { key: "company.name", description: "Nome exibido no topo da aplicação", type: "string", section: "geral" },
+  // `company.name` NÃO é configuração editável (removido do catálogo na 0.31.3
+  // por decisão do titular): a coluna continua sendo gravada/lida internamente
+  // (provisionamento, setup, loadAppSettings/branding) sem passar por aqui.
   { key: "company.timezone", description: "Fuso horário de apresentação", type: "string", section: "geral" },
   { key: "company.legal_name", description: "Razão social da empresa/instituição (documentos)", type: "string", section: "geral" },
   { key: "company.trade_name", description: "Nome fantasia (documentos)", type: "string", section: "geral" },

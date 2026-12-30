@@ -64,13 +64,11 @@ function SectionCard({
   icon,
   label,
   description,
-  shortcut = false,
 }: {
   to: string;
   icon: ReactNode;
   label: string;
   description: string;
-  shortcut?: boolean;
 }) {
   return (
     <Link
@@ -79,14 +77,7 @@ function SectionCard({
     >
       <span className="mt-0.5 text-slate-400">{icon}</span>
       <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          <span className="block text-sm font-semibold text-slate-800">{label}</span>
-          {shortcut ? (
-            <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-slate-500">
-              abre tela
-            </span>
-          ) : null}
-        </span>
+        <span className="block text-sm font-semibold text-slate-800">{label}</span>
         <span className="mt-0.5 block text-xs text-slate-500">{description}</span>
       </span>
     </Link>
@@ -153,7 +144,6 @@ export function SettingsOverview() {
                 icon={MODULE_ICON[entry.icon]}
                 label={entry.label}
                 description={entry.description}
-                shortcut
               />
             ))}
           </div>

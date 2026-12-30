@@ -1,7 +1,9 @@
 /**
- * Passo 1 do assistente de primeira configuração (0.31.0): dados da
- * companhia (chaves company.* de Configurações > Geral). Carrega os valores
- * atuais da API e salva pelo mesmo endpoint da aba Geral (PATCH /api/settings).
+ * Passo 1 do assistente de primeira configuração (0.31.0; ajustado na 0.31.3):
+ * dados institucionais da companhia (chaves company.* de Configurações ›
+ * Geral). `company.name` NÃO é editável (segue interno no banco); o passo
+ * carrega os valores atuais da API e salva apenas as chaves do catálogo pelo
+ * mesmo endpoint da aba Geral (PATCH /api/settings).
  */
 import { useEffect, useState, type FormEvent } from "react";
 import { apiErrorMessage, apiGet, apiPatch, fieldErrors } from "../../lib/api";
@@ -28,7 +30,6 @@ const TIMEZONES = [
 ];
 
 const FIELD_KEYS = [
-  "company.name",
   "company.legal_name",
   "company.trade_name",
   "company.cnpj",
@@ -41,7 +42,6 @@ const FIELD_KEYS = [
 type CompanyFields = Record<(typeof FIELD_KEYS)[number], string>;
 
 const EMPTY_FIELDS: CompanyFields = {
-  "company.name": "",
   "company.legal_name": "",
   "company.trade_name": "",
   "company.cnpj": "",
@@ -89,24 +89,19 @@ export function StepCompany({ onNext }: { onNext: () => void }) {
 
   const isDirty =
     loaded !== null && FIELD_KEYS.some((key) => (fields[key] ?? "").trim() !== (loaded[key] ?? "").trim());
-  const hasName = fields["company.name"].trim().length >= 2;
   const timezoneOptions = TIMEZONES.includes(fields["company.timezone"])
     ? TIMEZONES
     : [fields["company.timezone"], ...TIMEZONES];
 
   const persist = async (): Promise<boolean> => {
-    if (!hasName) {
-      setErrors({ "company.name": "Informe o nome exibido da empresa (mínimo 2 caracteres)." });
-      setError("Preencha o nome exibido para continuar.");
-      return false;
-    }
     setSaving(true);
     setError(null);
     setErrors({});
     try {
       const values: Record<string, string> = {};
       for (const key of FIELD_KEYS) values[key] = (fields[key] ?? "").trim();
-      // company.name/timezone não podem ficar vazios; os demais aceitam vazio.
+      // Somente chaves do catálogo: `company.name` fica fora do payload para
+      // não tomar 400 de configuração desconhecida nem sobrescrever o banco.
       await apiPatch("/api/settings", { values });
       setLoaded({ ...fields });
       return true;
@@ -137,7 +132,7 @@ export function StepCompany({ onNext }: { onNext: () => void }) {
       <div>
         <h2 className="text-lg font-semibold text-slate-800">Dados da companhia</h2>
         <p className="mt-1 text-sm text-slate-600">
-          Informações exibidas no sistema e nos documentos. Você pode ajustar tudo depois em
+          Informações institucionais usadas nos documentos. Você pode ajustar estes dados depois em
           Configurações › Geral.
         </p>
       </div>
@@ -155,15 +150,6 @@ export function StepCompany({ onNext }: { onNext: () => void }) {
         <form onSubmit={submit} className="space-y-4" noValidate>
           {error ? <Alert tone="red">{error}</Alert> : null}
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Nome exibido" required htmlFor="campo-company-name" error={errors["company.name"]}>
-              <Input
-                id="campo-company-name"
-                value={value("company.name")}
-                invalid={Boolean(errors["company.name"])}
-                onChange={(event) => set("company.name", event.target.value)}
-                placeholder="Ex.: CorpServices Group"
-              />
-            </Field>
             <Field label="Fuso horário" htmlFor="campo-company-timezone">
               <Select
                 id="campo-company-timezone"
@@ -222,7 +208,7 @@ export function StepCompany({ onNext }: { onNext: () => void }) {
             </Field>
           </div>
           <div className="flex flex-wrap justify-end gap-2 pt-2">
-            {loaded !== null && loaded["company.name"].trim().length >= 2 ? (
+            {loaded !== null ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -232,7 +218,7 @@ export function StepCompany({ onNext }: { onNext: () => void }) {
                 Continuar sem alterar
               </Button>
             ) : null}
-            <Button type="submit" loading={saving} disabled={!hasName}>
+            <Button type="submit" loading={saving}>
               Salvar e continuar
             </Button>
           </div>

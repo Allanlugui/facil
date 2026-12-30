@@ -1,4 +1,5 @@
 import { defaultBranding, type BrandingInfo } from "@shared/branding";
+import { resolveEffectiveLogo } from "./logo-resolver";
 import { useSession } from "./session";
 import { resolveTheme } from "./theme";
 
@@ -30,7 +31,10 @@ export function Logo({
   src?: string;
 }) {
   const branding = useBranding();
-  const resolved = src ?? (dark ? branding.logoDark : branding.logoLight);
+  // `src` explícito (login público por slug) tem prioridade; sem override,
+  // escolhe a logo da empresa para a superfície, com fallback do outro slot
+  // personalizado (nunca troca pela marca padrão se o cliente personalizou).
+  const resolved = src ?? resolveEffectiveLogo(branding, dark, false);
   return (
     <img
       src={resolved}
@@ -42,11 +46,14 @@ export function Logo({
 }
 
 /**
- * Símbolo compacto (só o círculo "Corp"), para o menu lateral recolhido.
+ * Marca reduzida para o menu lateral recolhido.
  *
- * É um arquivo próprio — recorte quadrado da marca, com o mesmo desenho
- * vazado — em vez de recortar o logo horizontal por CSS: assim o símbolo
- * aparece inteiro, centrado, sem depender da largura da barra.
+ * Quando a empresa personalizou logo (claro e/ou escuro), mostra a própria
+ * logo do cliente (inteira, com `object-contain`) — nunca o símbolo do
+ * produto no lugar da marca do cliente. Sem personalização, usa o símbolo
+ * oficial do produto Facil (`logo-mark*.webp`). Se só um dos dois slots foi
+ * personalizado, ele serve de fallback nas duas superfícies para o recolhido
+ * nunca cair no símbolo do Facil.
  */
 export function LogoMark({
   dark = false,
@@ -55,12 +62,15 @@ export function LogoMark({
   dark?: boolean;
   className?: string;
 }) {
+  const branding = useBranding();
+  const src = resolveEffectiveLogo(branding, dark, true);
   return (
     <img
-      src={dark ? "/branding/logo-mark-dark.webp" : "/branding/logo-mark.webp"}
+      src={src}
       alt=""
       aria-hidden="true"
-      className={className}
+      className={`${className} object-contain`}
+      style={{ objectFit: "contain", objectPosition: "center" }}
       draggable={false}
     />
   );

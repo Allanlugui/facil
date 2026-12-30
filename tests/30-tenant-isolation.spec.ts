@@ -515,46 +515,56 @@ describe("30: isolamento multi-tenant (Fase F2)", () => {
   /* ------------------------------------------------------------------------ */
 
   it("settings e /api/auth/me sao isolados por empresa", async () => {
-    const meA = await adminA.api.get<{ app: { companyName: string | null } }>("/api/auth/me");
+    const meA = await adminA.api.get<{ app: { companyName: string | null; timezone: string } }>(
+      "/api/auth/me",
+    );
     expect(meA.status).toBe(200);
     expect(meA.body.app.companyName).toBe("Empresa Teste");
 
-    const meB = await adminB.api.get<{ app: { companyName: string | null } }>("/api/auth/me");
+    const meB = await adminB.api.get<{ app: { companyName: string | null; timezone: string } }>(
+      "/api/auth/me",
+    );
     expect(meB.status).toBe(200);
     expect(meB.body.app.companyName).toBe("Empresa B");
 
-    // Alterar o nome da empresa A nao muda a B.
+    // 0.31.3: company.name nao e mais configuravel pela API; o isolamento
+    // por empresa passa a ser provado com company.timezone (catalogo) e
+    // stock.allow_negative, mantendo company.name interno intacto.
     const patchA = await adminA.api.patch("/api/settings", {
-      values: { "company.name": "Empresa A Renomeada" },
+      values: { "company.timezone": "America/Manaus" },
     });
     expect(patchA.status).toBe(200);
+    const afterA = await adminA.api.get<{ app: { companyName: string | null; timezone: string } }>(
+      "/api/auth/me",
+    );
+    expect(afterA.body.app.timezone).toBe("America/Manaus");
+    expect(afterA.body.app.companyName).toBe("Empresa Teste");
     expect(
-      (await adminA.api.get<{ app: { companyName: string | null } }>("/api/auth/me")).body.app.companyName,
-    ).toBe("Empresa A Renomeada");
-    expect(
-      (await adminB.api.get<{ app: { companyName: string | null } }>("/api/auth/me")).body.app.companyName,
-    ).toBe("Empresa B");
+      (await adminB.api.get<{ app: { timezone: string } }>("/api/auth/me")).body.app.timezone,
+    ).toBe("America/Sao_Paulo");
 
     // Alterar a B nao muda a A.
     const patchB = await adminB.api.patch("/api/settings", {
-      values: { "company.name": "Empresa B Renomeada", "stock.allow_negative": "true" },
+      values: { "company.timezone": "America/Belem", "stock.allow_negative": "true" },
     });
     expect(patchB.status).toBe(200);
     expect(
-      (await adminA.api.get<{ app: { companyName: string | null } }>("/api/auth/me")).body.app.companyName,
-    ).toBe("Empresa A Renomeada");
+      (await adminA.api.get<{ app: { companyName: string | null; timezone: string } }>("/api/auth/me"))
+        .body.app,
+    ).toMatchObject({ companyName: "Empresa Teste", timezone: "America/Manaus" });
     expect(
-      (await adminB.api.get<{ app: { companyName: string | null } }>("/api/auth/me")).body.app.companyName,
-    ).toBe("Empresa B Renomeada");
+      (await adminB.api.get<{ app: { companyName: string | null; timezone: string } }>("/api/auth/me"))
+        .body.app,
+    ).toMatchObject({ companyName: "Empresa B", timezone: "America/Belem" });
 
-    // Duas linhas em settings para company.name, uma por empresa.
+    // Duas linhas em settings para company.name, uma por empresa (intocadas).
     const rows = await queryAll<{ company_id: string; value: string }>(
       "SELECT company_id, value FROM settings WHERE key = 'company.name' AND company_id IN (?, ?) ORDER BY company_id",
       [DEFAULT_COMPANY_ID, COMPANY_B_ID],
     );
     expect(rows).toEqual([
-      { company_id: DEFAULT_COMPANY_ID, value: "Empresa A Renomeada" },
-      { company_id: COMPANY_B_ID, value: "Empresa B Renomeada" },
+      { company_id: DEFAULT_COMPANY_ID, value: "Empresa Teste" },
+      { company_id: COMPANY_B_ID, value: "Empresa B" },
     ]);
 
     // Setting alterada na B nao muda o valor da A (que permanece no padrao).
@@ -565,18 +575,20 @@ describe("30: isolamento multi-tenant (Fase F2)", () => {
     expect(settingsA.body.items.find((item) => item.key === "stock.allow_negative")?.value).toBe(
       "false",
     );
-    expect(settingsA.body.items.find((item) => item.key === "company.name")?.value).toBe(
-      "Empresa A Renomeada",
+    expect(settingsA.body.items.find((item) => item.key === "company.timezone")?.value).toBe(
+      "America/Manaus",
     );
+    expect(settingsA.body.items.find((item) => item.key === "company.name")).toBeUndefined();
 
     const settingsB = await adminB.api.get<{ items: Array<{ key: string; value: string }> }>(
       "/api/settings",
     );
     expect(settingsB.status).toBe(200);
     expect(settingsB.body.items.find((item) => item.key === "stock.allow_negative")?.value).toBe("true");
-    expect(settingsB.body.items.find((item) => item.key === "company.name")?.value).toBe(
-      "Empresa B Renomeada",
+    expect(settingsB.body.items.find((item) => item.key === "company.timezone")?.value).toBe(
+      "America/Belem",
     );
+    expect(settingsB.body.items.find((item) => item.key === "company.name")).toBeUndefined();
   });
 
   /* ------------------------------------------------------------------------ */

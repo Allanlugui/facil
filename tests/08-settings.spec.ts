@@ -31,7 +31,6 @@ describe("configurações: efeito real na operação", () => {
     // Identidade visual (F4): texto/cor vazios voltam ao padrão.
     "brand.display_name": "",
     "brand.primary_color": "",
-    "company.name": "Empresa Teste",
     "company.timezone": "America/Sao_Paulo",
     "stock.allow_negative": "false",
     "stock.low_stock_scope": "per_location",
@@ -75,11 +74,18 @@ describe("configurações: efeito real na operação", () => {
       "/api/settings",
     );
     expect(list.status).toBe(200);
-    // 0.31.2: GET projeta o catálogo inteiro (27 chaves) com defaults para
-    // chaves ainda sem linha no banco, sem gravar nada (projeção de leitura).
-    expect(list.body.items.length).toBe(27);
+    // 0.31.3: GET projeta o catálogo inteiro (26 chaves — `company.name`
+    // saiu do catálogo editável e segue como dado interno da tabela).
+    expect(list.body.items.length).toBe(26);
     expect(list.body.items.every((item) => item.definition !== null)).toBe(true);
     expect(list.body.items.find((i) => i.key === "company.timezone")?.value).toBe("America/Sao_Paulo");
+    expect(list.body.items.some((item) => item.key === "company.name")).toBe(false);
+
+    // `company.name` não é mais configuração aceita no PATCH (segue no banco).
+    const retired = await admin.api.patch("/api/settings", {
+      values: { "company.name": "Outra Empresa" },
+    });
+    expectError(retired, "BAD_REQUEST");
 
     const manager = await createUser(admin, {
       name: "Gerente",
@@ -87,7 +93,7 @@ describe("configurações: efeito real na operação", () => {
       roleId: await findRoleId("facilities_manager"),
     });
     const forbidden = await manager.api.patch("/api/settings", {
-      values: { "company.name": "Outra Empresa" },
+      values: { "company.trade_name": "Outra Empresa" },
     });
     expectError(forbidden, "FORBIDDEN");
 
@@ -211,7 +217,7 @@ describe("configurações: efeito real na operação", () => {
     expect(gmailCleared.status).toBe(200);
 
     const timezoneValid = await admin.api.patch("/api/settings", {
-      values: { "company.timezone": "America/Manaus", "company.name": "Facil Facilities Ltda" },
+      values: { "company.timezone": "America/Manaus", "company.trade_name": "Facil Facilities Ltda" },
     });
     expect(timezoneValid.status).toBe(200);
 
@@ -242,11 +248,13 @@ describe("configurações: efeito real na operação", () => {
     expect(before.body.app.timezone).toBe("America/Sao_Paulo");
 
     await admin.api.patch("/api/settings", {
-      values: { "company.name": "Grupo Aurora", "company.timezone": "America/Belem" },
+      values: { "company.timezone": "America/Belem" },
     });
 
     const after = await admin.api.get<{ app: { companyName: string; timezone: string } }>("/api/auth/me");
-    expect(after.body.app.companyName).toBe("Grupo Aurora");
+    // `company.name` não é mais configurável (0.31.3), mas continua sendo
+    // lido internamente da tabela para a sessão.
+    expect(after.body.app.companyName).toBe("Empresa Teste");
     expect(after.body.app.timezone).toBe("America/Belem");
   });
 

@@ -276,8 +276,8 @@ export function AppShell() {
     navigate("/login", { replace: true });
   };
 
-  const sidebarWidth = sidebarCollapsed ? "w-[72px]" : "w-[256px]";
-  const sidebarClasses = `hidden shrink-0 flex-col border-r border-slate-200 bg-surface lg:flex facil-sidebar ${sidebarCollapsed ? "collapsed" : "expanded"} ${sidebarWidth}`;
+  // Largura controlada só pelo CSS (.facil-sidebar.collapsed/expanded = 56/256px).
+  const sidebarClasses = `hidden shrink-0 flex-col border-r border-slate-200 bg-surface lg:flex facil-sidebar ${sidebarCollapsed ? "collapsed" : "expanded"}`;
   // Ordem global da cascata: Configurações continua a numeração do menu
   // principal — por isso entra por último nos dois sentidos.
   const mainVisibleCount = nav.items.filter((item) => !item.permission || can(item.permission)).length;
@@ -288,16 +288,19 @@ export function AppShell() {
       <aside className={sidebarClasses}>
         <div className="facil-sidebar-head">
           <Brand collapsed={sidebarCollapsed} />
-          <button
-            type="button"
-            onClick={() => setSidebarCollapsed((prev) => !prev)}
-            className="facil-sidebar-toggle rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 flex-shrink-0"
-            aria-label={sidebarCollapsed ? "Expandir menu lateral" : "Colapsar menu lateral"}
-            aria-expanded={!sidebarCollapsed}
-            title={sidebarCollapsed ? "Expandir menu lateral" : "Colapsar menu lateral"}
-          >
-            <ChevronIcon className="size-4" />
-          </button>
+          {!sidebarCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(true)}
+              className="facil-sidebar-toggle rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 flex-shrink-0"
+              aria-label="Colapsar menu lateral"
+              aria-expanded={true}
+              title="Colapsar menu lateral"
+            >
+              {/* Chevron nativo aponta para a direita; aberto, a seta aponta para a esquerda */}
+              <ChevronIcon className="size-4 rotate-180" />
+            </button>
+          ) : null}
         </div>
         <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
           <div className="px-3 pb-1 facil-nav-header">
@@ -313,9 +316,21 @@ export function AppShell() {
           ) : null}
         </nav>
         <footer className="border-t border-slate-100 px-3 py-3 text-xs text-slate-500 facil-sidebar-footer">
-          <div className="footer-company truncate">{app.companyName ?? "Facil"} · {app.timezone}</div>
-          {version ? <div className="footer-version truncate mt-0.5">v{version}</div> : null}
+          {version ? <div className="footer-version truncate">v{version}</div> : null}
         </footer>
+        {sidebarCollapsed ? (
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(false)}
+            className="facil-sidebar-ear"
+            aria-label="Expandir menu lateral"
+            aria-expanded={false}
+            title="Expandir menu lateral"
+          >
+            {/* Chevron nativo aponta para a direita (menu fechado) */}
+            <ChevronIcon className="size-4" />
+          </button>
+        ) : null}
       </aside>
 
       {/* Tooltip do modo recolhido: nome do item ao passar o mouse (só desktop colapsado) */}
@@ -372,13 +387,7 @@ export function AppShell() {
             <MenuIcon />
           </button>
 
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-slate-900">
-              {app.companyName ?? "Facil"}
-            </p>
-          </div>
-
-          <div className="relative" ref={bellRef}>
+          <div className="relative ml-auto" ref={bellRef}>
             <NotificationsBell open={bellOpen} onToggle={() => setBellOpen((value) => !value)} />
           </div>
 

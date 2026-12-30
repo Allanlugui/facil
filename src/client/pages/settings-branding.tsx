@@ -54,7 +54,7 @@ interface SlotMeta {
 const SLOT_META: Record<BrandingSlotId, SlotMeta> = {
   "logo-light": {
     label: "Logo (tema claro)",
-    hint: "PNG, JPG ou WebP, até 1 MB. Substitui a marca exibida em fundos claros.",
+    hint: "PNG, JPG ou WebP, até 1 MB. Para fundos claros (recomendado desenho escuro). Cadastre junto com a logo do tema escuro.",
     accept: "image/png,image/jpeg,image/webp",
     settingKey: "brand.logo_light",
     previewUrl: "logoLight",
@@ -62,7 +62,7 @@ const SLOT_META: Record<BrandingSlotId, SlotMeta> = {
   },
   "logo-dark": {
     label: "Logo (tema escuro)",
-    hint: "PNG, JPG ou WebP, até 1 MB. Substitui a marca exibida em fundos escuros (login e tema Noturno).",
+    hint: "PNG, JPG ou WebP, até 1 MB. Para fundos escuros/tema Noturno (recomendado desenho claro). Cadastre junto com a logo do tema claro.",
     accept: "image/png,image/jpeg,image/webp",
     settingKey: "brand.logo_dark",
     previewUrl: "logoDark",
@@ -99,7 +99,10 @@ export function BrandingSection() {
   const branding = state.data?.branding ?? null;
 
   const itemValue = (key: string) => items.find((item) => item.key === key)?.value ?? "";
-  const itemHasValue = (key: string) => Boolean(items.find((item) => item.key === key)?.hasValue);
+  // O GET /api/settings projeta só o catálogo; as imagens da marca chegam em
+  // `branding` como URLs resolvidas — é personalizada quando difere do padrão.
+  const slotIsCustom = (meta: SlotMeta) =>
+    Boolean(branding && branding[meta.previewUrl] !== BRANDING_DEFAULTS[meta.previewUrl]);
 
   const [displayDraft, setDisplayDraft] = useState<string | null>(null);
   const [colorDraft, setColorDraft] = useState<string | null>(null);
@@ -191,6 +194,9 @@ export function BrandingSection() {
     }
   };
 
+  const lightSaved = slotIsCustom(SLOT_META["logo-light"]);
+  const darkSaved = slotIsCustom(SLOT_META["logo-dark"]);
+
   if (state.loading && !state.data) return <LoadingBlock />;
   if (state.error) return <ErrorBlock message={state.error} onRetry={state.reload} />;
 
@@ -204,6 +210,22 @@ export function BrandingSection() {
             sistema. As imagens são validadas no servidor e servidas pelo próprio sistema.
           </p>
         </div>
+
+        <Alert tone="blue" title="Cadastre os dois tipos de logo: tema claro e tema escuro.">
+          Logo (tema claro) aparece em fundos claros (use uma arte mais escura). Logo (tema escuro)
+          aparece em fundos escuros e no tema Noturno (use uma arte clara/branca). Assim sua marca
+          aparece inteira e legível nos dois temas sem sumir por contraste. Enquanto só um dos dois
+          estiver cadastrado, o sistema usa essa logo da sua empresa nos dois temas para você não
+          perder sua marca.
+        </Alert>
+
+        {lightSaved !== darkSaved ? (
+          <Alert tone="amber">
+            {lightSaved
+              ? "Falta cadastrar a Logo (tema escuro) — recomendado para o tema Noturno."
+              : "Falta cadastrar a Logo (tema claro) — recomendado para fundos claros."}
+          </Alert>
+        ) : null}
 
         {textError ? <Alert tone="red">{textError}</Alert> : null}
 
@@ -259,7 +281,7 @@ export function BrandingSection() {
         <div className="space-y-4 border-t border-slate-100 pt-4">
           {BRANDING_SLOT_IDS.map((slot) => {
             const meta = SLOT_META[slot];
-            const custom = itemHasValue(meta.settingKey);
+            const custom = slotIsCustom(meta);
             const previewSrc = branding?.[meta.previewUrl] ?? "";
             const busy = busySlot === slot;
             return (

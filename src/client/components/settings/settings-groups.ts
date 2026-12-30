@@ -58,12 +58,12 @@ export const SETTINGS_SECTION_GROUPS: readonly SettingsSectionGroup[] = [
     id: "empresa",
     shortLabel: "Empresa",
     label: "Dados e aparência da empresa",
-    subtitle: "Identidade, nome exibido, fuso horário e tema padrão da interface",
+    subtitle: "Identidade, fuso horário e tema padrão da interface",
     sections: [
       {
         id: "geral",
         label: "Geral",
-        description: "Nome exibido no topo, fuso horário e identidade visual",
+        description: "Fuso horário, dados institucionais e identidade visual",
         kind: "fields-with-branding",
         icon: "gear",
       },

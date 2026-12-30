@@ -9,7 +9,6 @@ import { useSession } from "../lib/session";
 import { ThemePicker } from "../lib/theme-picker";
 import { BrandingSection } from "./settings-branding";
 import { SettingsOverview } from "../components/settings/SettingsOverview";
-import { SettingsSectionNav } from "../components/settings/SettingsSectionNav";
 import { findSettingsSection } from "../components/settings/settings-groups";
 import {
   Alert,
@@ -147,28 +146,13 @@ export function SettingsPage() {
       );
     body = (
       <div>
-        <PageHeader
-          title={settingsSection.label}
-          description={settingsSection.description}
-          backTo="/configuracoes"
-          backLabel="Voltar às configurações"
-        />
-        <SettingsSectionNav current={settingsSection.id} />
+        <PageHeader title={settingsSection.label} backTo="/configuracoes" backLabel="Voltar" />
         {content}
       </div>
     );
   }
 
-  return (
-    <div>
-      <PageHeader
-        title="Configurações"
-        description="Regras do sistema, aparência e áreas administrativas em um só lugar."
-      />
-
-      {body}
-    </div>
-  );
+  return <>{body}</>;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -260,7 +244,7 @@ function SettingsSectionEditor({ section }: { section: string }) {
         if (value !== undefined) values[key] = value;
       }
       await apiPatch("/api/settings", { values });
-      const touchedSession = dirtyKeys.some((key) => key === "company.timezone" || key === "company.name");
+      const touchedSession = dirtyKeys.some((key) => key === "company.timezone");
       toast.success(
         touchedSession
           ? "Configurações salvas. Nome e fuso da empresa atualizados na sessão."
