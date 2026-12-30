@@ -1989,3 +1989,39 @@
   0.31.2 foi assinada (tree `3735758eb87a66f0fcef4065e377f6fa5141fac31789c066515e1d47dd013795`),
   publicada (Worker `0c551694-f1d5-4bff-ac0c-ad05b7c2fe77`), commitada (`ff1966c`) e tagueada
   (`v0.31.2`), com contagens D1 pré = pós (banco intocado, sem migration).
+
+## D-94 - Pacote de UI 0.31.3 aprovado em duas etapas pelo titular: Configurações limpa, menu 56px com orelha, logo do cliente no recolhido e recomendação das duas logos (30/12/2026) - PUBLICADA
+
+- **Aprovação em 2 etapas:** primeiro pacote de 5 pontos visuais; depois dois adendos do
+  titular (logo do cliente no menu recolhido; orientação das duas logos com fallback seguro
+  nos dois temas).
+- **Configurações sem cabeçalho externo nem chips:** `<PageHeader title="Configurações"
+  description="Regras do sistema...">` externo removido (raiz de `SettingsPage` devolve só o
+  corpo); `SettingsSectionNav` (barra de chips entre categorias) removido e arquivo apagado;
+  cada seção vira tela própria limpa com título + "Voltar" (sem `description`). Visão geral
+  mantém 3 grupos/15 cartões (8 seções + 7 módulos) sem a etiqueta "abre tela"; textos que
+  prometiam "nome exibido" ajustados.
+- **`company.name` sai da UI e da edição, sem apagar o dado no banco:** removido da topbar,
+  do rodapé lateral, do `SETTINGS_CATALOG` (`GET /api/settings` projeta 26 chaves) e do Passo 1
+  do wizard (campo "Nome exibido"); o valor continua gravado/lido internamente
+  (loadAppSettings/branding/documentos/provisionamento/setup) e no banco.
+- **Menu lateral 56px com orelha externa:** recolhido = 56px com aba saliente à direita
+  (`.facil-sidebar-ear`, 26×46, 24px para fora, seta `→`, `aria-label="Expandir menu
+  lateral"`); aberto (256px) mantém botão no cabeçalho com seta `←` (`rotate-180`); ícones
+  centralizados; rodapé só com a versão.
+- **Logo do cliente no recolhido (e nos dois temas):** `resolveEffectiveLogo(branding, dark,
+  compact)` em `src/client/lib/logo-resolver.ts` — se a empresa personalizou QUALQUER logo, o
+  shell usa a marca do próprio cliente nas duas superfícies (claro e Noturno, aberto e
+  recolhido); o símbolo/marca padrão do produto Facil só aparece quando nada foi
+  personalizado. `LogoMark` usa `object-fit: contain` no slot 36×32.
+- **Orientação das duas logos em Identidade Visual:** banner "Cadastre os dois tipos de logo:
+  tema claro e tema escuro.", hints reforçados, aviso âmbar do slot faltante (informativo) e
+  status real de personalização via `branding` resolvido; campo `brand.display_name`
+  ("Nome de exibição") MANTIDO por decisão expressa do titular.
+- **Publicação (30/12/2026):** `npm run sign` 279 arquivos tree
+  `87a1269927291f81e726e47445df357575c8e0202a3fd6430476c0ad1a17f0a7`; `npm run verify` OK;
+  `npm run build`; `wrangler deploy` Worker `7fa12ec9-d1c1-4705-bc23-f3e34513e0cb`; provas de
+  CSS/JS novos baixados da produção (True), 401 anônimos, contagens D1 pré = pós (banco
+  intocado, sem migration). Commit `8fa244d`, tag `v0.31.3` enviada. Testes: 41 arquivos / 280
+  testes verdes; 101 asserções Playwright locais. **NÃO VALIDADO:** clique real do titular no
+  navegador após Ctrl+F5.

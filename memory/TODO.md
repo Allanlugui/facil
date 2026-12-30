@@ -193,6 +193,8 @@ estamos fazendo e o que ficou pendente"):
 - [ ] Após a publicação da 0.31.2: abrir Configurações na CorpServices (Ctrl+F5) e conferir a
       tela completa (todos os cartões/8 seções/7 atalhos com ícones próprios + campos com
       dados limpos projetados) e o assistente de primeira configuração no 1º login.
+- [ ] Conferir a 0.31.3 no navegador com Ctrl+F5 (Configurações limpa sem chips/cabeçalho,
+      menu 56px + orelha, logos clara/escura em tema claro e Noturno).
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 
