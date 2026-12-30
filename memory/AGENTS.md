@@ -40,6 +40,27 @@ Extrair conhecimento reutilizavel para o cerebro global.
 
 Nao tratar o cerebro global como espelho da memoria local.
 
+## Regra permanente: Painel Plataforma é DESKTOP-ONLY, para PC (2026-12-30, D-99)
+
+Reforço crítico do titular, palavra dele: o Painel de gestão do SaaS
+(`FacilPainel`, https://facil-painel.cf-pilot-disposable.workers.dev) **não vai
+ser acessado por telefone**. Ele testou pelo celular justamente para conferir
+se a regra seria seguida.
+
+- **PROIBIDO** adaptar, otimizar ou moldar o Painel para dispositivo mobile:
+  sem layout mobile, sem menu mobile, sem texto/instrução assumindo acesso por
+  celular, sem "toque em", sem fluxo guiado para telefone.
+- Toda orientação, texto de UI e desenvolvimento futuro assume **uso no PC**.
+- Única exceção inerente: mencionar "celular" apenas como **aplicativo
+  autenticador** (Google Authenticator vive no telefone por natureza do TOTP) —
+  o Painel segue aberto no PC, o QR é lido pelo app do celular. Isso não é
+  acesso ao painel por telefone.
+- Acessos pontuais do titular por celular são teste dele, nunca direção de
+  produto. Se ele acessar por celular e algo não for confortável, **não**
+  "corrigir para mobile": lembrar que a ferramenta é para PC.
+- Se algum texto/tela do Painel já assumir uso por celular, corrigir para
+  redação desktop-first (não é mudança de escopo, é cumprir esta regra).
+
 ## Regra permanente: limpeza é só de DADOS, nunca de UI (2026-12-30)
 
 Correção de escopo do titular (D-93) após a 0.31.0:

@@ -2,15 +2,17 @@
 
 Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
-## VALIDAÇÃO DO TITULAR — Painel Plataforma 1.2.0 (TOTP) + desbloqueios (Facil 0.32.0 + Painel 1.1.0, 30/12/2026)
+## VALIDAÇÃO DO TITULAR — Painel Plataforma 1.2.1 (TOTP) + desbloqueios (Facil 0.32.0 + Painel 1.1.0, 30/12/2026)
 
-Publicado em produção (D-97 e D-98): Painel `https://facil-painel.cf-pilot-disposable.workers.dev`
-versão **1.2.0** (login por autenticador TOTP; e-mail só na recuperação) e Facil 0.32.0. Ficam
-dependendo do titular logado com a senha dele:
+Publicado em produção (D-97, D-98 e D-99): Painel `https://facil-painel.cf-pilot-disposable.workers.dev`
+versão **1.2.1** (login por autenticador TOTP; e-mail só na recuperação; redação desktop-first pela
+regra D-99 — **o painel é para PC, nunca validado/desenvolvido para celular**) e Facil 0.32.0. Ficam
+dependendo do titular logado com a senha dele, **no PC**:
 
-- [ ] **1ª entrada no painel em produção:** digitar e-mail + senha da conta de plataforma →
-      tela "Ative seu autenticador" → escanear o **QR Code** no Google Authenticator (ou, no
-      celular, "Copiar chave" e "+" → "Inserir chave de configuração") → digitar o código de 6
+- [ ] **1ª entrada no painel em produção (pelo PC):** digitar e-mail + senha da conta de plataforma →
+      tela "Ative seu autenticador" ("Com o painel aberto no seu computador...") → escanear o
+      **QR Code** com o Google Authenticator do celular (se a leitura não funcionar, "Copiar chave"
+      e digitar no app em "+" → "Inserir chave de configuração") → digitar o código de 6
       números → "Ativar e entrar no painel". A partir daqui o login é senha + código de 6 dígitos
       do app (sem e-mail no login normal).
 - [ ] Testar um segundo login (Sair → e-mail + senha → tela "Confirme com seu autenticador" →

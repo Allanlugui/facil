@@ -2234,3 +2234,31 @@
 - **NAO VALIDADO (depende do titular em producao):** ativar o autenticador no Google Authenticator
   do celular dele com a senha real (em producao ainda nao existe `totp:config`), fazer login real
   com TOTP, e a entrega real do e-mail de recuperacao na caixa do Gmail.
+
+## D-99 - Regra reforcada: Painel Plataforma e DESKTOP-ONLY, para PC (30/12/2026) - REGRA PERMANENTE
+
+O titular reforcou regra critica apos testar o Painel pelo celular deliberadamente
+para conferir se ela seria seguida, palavra dele: o Painel de gestao do SaaS **nao
+vai ser acessado por telefone**; ele acusou que "ate agora voce nao seguiu a regra,
+voce esta comecando a moldar a plataforma para um dispositivo mobile e essa nao e
+ideia".
+
+- **Sentido da regra:** nenhuma adaptacao, otimizacao, texto ou fluxo do Painel
+  pode assumir uso por telefone. O Painel e ferramenta de PC. Acessos pontuais do
+  titular por celular sao teste dele, nao direcao de produto.
+- **Auditoria honesta feita em resposta (30/12):** nenhuma moldura estrutural para
+  mobile existe no Painel (unico @media do CSS e prefers-reduced-motion;
+  classes sm:/xl: sao grades de janela do Tailwind, nao telefone; sem menu
+  mobile, sem alvo de toque, sem layout colapsado). O que existia de orientado a
+  celular: (a) a redacao da tela de ativacao do autenticador ("Se voce esta no
+  celular, copie a chave...") e (b) as instrucoes passo a passo que o assistente
+  passou no chat para o titular entrar pelo celular (por ele estar sem PC no
+  momento) — impressao de moldagem, nao mudanca de layout.
+- **Correcao imediata (Painel 1.2.1):** redacao da tela de ativacao reescrita
+  desktop-first ("escaneie o QR com o app do celular" com o Painel aberto no PC);
+  a chave copiavel permanece so como alternativa manual se o QR nao escanear.
+- **Excecao inerente registrada:** mencionar "celular" apenas como aplicativo
+  autenticador (TOTP vive num app de telefone por natureza, com o Painel no PC) —
+  nao e acesso ao Painel por telefone.
+- Gravada como regra permanente em memory/AGENTS.md ("Painel Plataforma e
+  DESKTOP-ONLY, para PC").
