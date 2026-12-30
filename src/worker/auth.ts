@@ -73,7 +73,9 @@ export async function resolveUser(db: D1Database, token: string): Promise<AuthUs
          JOIN users u ON u.id = s.user_id
          JOIN roles r ON r.id = u.role_id
          LEFT JOIN departments d ON d.id = u.department_id
-        WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1 AND r.is_active = 1`,
+         LEFT JOIN companies co ON co.id = u.company_id
+        WHERE s.token_hash = ? AND s.expires_at > ? AND u.is_active = 1 AND r.is_active = 1
+          AND (u.is_platform_admin = 1 OR co.status IS NULL OR co.status <> 'suspended')`,
     )
     .bind(tokenHash, now)
     .first<SessionRow>();

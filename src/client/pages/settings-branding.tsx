@@ -15,10 +15,11 @@ import { Alert, Button, Card, ErrorBlock, Field, Input, LoadingBlock, useToast }
 /**
  * Configurações › Geral › Identidade Visual (Fase F4, release 0.26.0).
  *
- * Edita o nome de exibição, a cor principal e as cinco imagens da marca da
- * empresa. Cada imagem é enviada ao Worker (validação por assinatura no
- * servidor) e o objeto fica no R2 do próprio tenant; sem personalização, os
- * slots usam exatamente os arquivos padrão de `/branding/*`.
+ * Edita o nome de exibição, a cor principal e as quatro imagens da marca da
+ * empresa (o favicon é sempre o do produto Facil). Cada imagem é enviada ao
+ * Worker (validação por assinatura no servidor) e o objeto fica no R2 do
+ * próprio tenant; sem personalização, os slots usam exatamente os arquivos
+ * padrão de `/branding/*`.
  */
 
 interface BrandingSettingItem {
@@ -35,7 +36,6 @@ interface BrandingSettingsResponse {
 type SlotSettingKey =
   | "brand.logo_light"
   | "brand.logo_dark"
-  | "brand.favicon"
   | "brand.login_background"
   | "brand.home_cover";
 
@@ -46,7 +46,7 @@ interface SlotMeta {
   settingKey: SlotSettingKey;
   previewUrl: keyof Pick<
     BrandingInfo,
-    "logoLight" | "logoDark" | "favicon" | "loginBackground" | "homeCover"
+    "logoLight" | "logoDark" | "loginBackground" | "homeCover"
   >;
   previewClass: string;
 }
@@ -67,14 +67,6 @@ const SLOT_META: Record<BrandingSlotId, SlotMeta> = {
     settingKey: "brand.logo_dark",
     previewUrl: "logoDark",
     previewClass: "h-16 w-auto max-w-[220px] object-contain rounded border border-slate-700 bg-slate-900 p-2",
-  },
-  favicon: {
-    label: "Favicon / ícone da aba",
-    hint: "PNG ou ICO, até 256 KB. Usado na aba do navegador.",
-    accept: "image/png,image/x-icon,image/vnd.microsoft.icon,.ico",
-    settingKey: "brand.favicon",
-    previewUrl: "favicon",
-    previewClass: "h-10 w-10 object-contain rounded border border-slate-200 bg-white p-1",
   },
   "login-background": {
     label: "Fundo da tela de login",

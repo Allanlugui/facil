@@ -69,7 +69,6 @@ router.get("/public", async (c) => {
     primaryColor: branding.primaryColor,
     logoLight: branding.logoLight,
     logoDark: branding.logoDark,
-    favicon: branding.favicon,
     loginBackground: branding.loginBackground,
     homeCover: branding.homeCover,
     homeCoverMobile: branding.homeCoverMobile,

@@ -52,7 +52,7 @@ const DEFAULT_APP: AppInfo = {
   branding: defaultBranding(),
 };
 
-/** Aplica cor principal e favicon da empresa no documento (F4). */
+/** Aplica a cor principal da empresa no documento (F4); o favicon é o do produto. */
 function applyBrandingDocument(branding: BrandingInfo): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -60,8 +60,6 @@ function applyBrandingDocument(branding: BrandingInfo): void {
     root.style.setProperty("--color-brand-600", branding.primaryColor);
     root.style.setProperty("--color-brand-700", branding.primaryColor);
   }
-  const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-  if (favicon && branding.favicon) favicon.href = branding.favicon;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -165,8 +163,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     applyTheme(resolveTheme(user?.theme, app.theme));
   }, [user?.theme, app.theme]);
 
-  // Marca da empresa: cor principal e favicon acompanham a sessão (ou a marca
-  // pública carregada em /setup-status antes do login).
+  // Marca da empresa: a cor principal acompanha a sessão (ou a marca pública
+  // carregada em /setup-status antes do login); o favicon é sempre o do produto.
   useEffect(() => {
     applyBrandingDocument(app.branding ?? defaultBranding());
   }, [app.branding]);

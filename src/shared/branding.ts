@@ -1,15 +1,16 @@
 /**
  * Identidade visual por empresa (Fase F4, release 0.26.0).
  *
- * Servidor e cliente compartilham os cinco slots e os valores padrão. Sem
+ * Servidor e cliente compartilham os quatro slots e os valores padrão. Sem
  * upload, os campos resolvem exatamente para os arquivos estáticos de
- * `/branding/*` (marca atual), preservando o visual existente sem redesenho.
+ * `/branding/*` (marca do produto Facil), preservando o visual existente sem
+ * redesenho. O favicon é sempre o do produto (release 0.28.0): não há upload
+ * por empresa.
  */
 
 export const BRANDING_SLOT_IDS = [
   "logo-light",
   "logo-dark",
-  "favicon",
   "login-background",
   "home-cover",
 ] as const;
@@ -20,7 +21,6 @@ export const BRANDING_DEFAULTS = {
   primaryColor: "#0f766e",
   logoLight: "/branding/logo.webp",
   logoDark: "/branding/logo-dark.webp",
-  favicon: "/branding/favicon.png",
   loginBackground: "/branding/login-bg.webp",
   homeCover: "/branding/cover.webp",
   homeCoverMobile: "/branding/cover-mobile.webp",
@@ -31,7 +31,6 @@ export interface BrandingInfo {
   primaryColor: string;
   logoLight: string;
   logoDark: string;
-  favicon: string;
   loginBackground: string;
   homeCover: string;
   homeCoverMobile: string;
@@ -44,7 +43,6 @@ export interface PublicBrandingInfo {
   primaryColor: string;
   logoLight: string;
   logoDark: string;
-  favicon: string;
   loginBackground: string;
   homeCover: string;
   homeCoverMobile: string;

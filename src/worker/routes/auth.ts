@@ -440,6 +440,26 @@ router.post("/login", async (c) => {
     throw invalid();
   }
 
+  // Ciclo de desligamento (F6, release 0.28.0): empresa suspensa nao entra.
+  // A checagem fica depois da senha validada para nao revelar existencia de
+  // conta; os dados da empresa permanecem intactos.
+  const company = await c.env.DB.prepare(`SELECT status FROM companies WHERE id = ?`)
+    .bind(companyId)
+    .first<{ status: string }>();
+  if (company?.status === "suspended") {
+    await recordAudit(c.env.DB, {
+      actor: null,
+      module: "auth",
+      action: "login_company_suspended",
+      entityType: "email",
+      entityId: body.email,
+      result: "failure",
+      reason: "Empresa suspensa.",
+      ...info,
+    });
+    throw forbidden("O acesso desta empresa está suspenso. Fale com o administrador da plataforma.");
+  }
+
   const ts = nowIso();
   await c.env.DB.prepare(`UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?`)
     .bind(ts, ts, user.id)

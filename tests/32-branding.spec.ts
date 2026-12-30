@@ -58,7 +58,6 @@ interface SlotFixture {
 const PNG_HEADER_FORMS: SlotFixture[] = [
   { slot: "logo-light", bytes: PNG_BYTES, ext: "png", mime: "image/png" },
   { slot: "logo-dark", bytes: JPG_BYTES, ext: "jpg", mime: "image/jpeg" },
-  { slot: "favicon", bytes: ICO_BYTES, ext: "ico", mime: "image/x-icon" },
   { slot: "login-background", bytes: WEBP_BYTES, ext: "webp", mime: "image/webp" },
   { slot: "home-cover", bytes: PNG_BYTES, ext: "png", mime: "image/png" },
 ];
@@ -164,7 +163,6 @@ const DEFAULT_BRANDING_FIELDS: BrandingInfo = {
   primaryColor: BRANDING_DEFAULTS.primaryColor,
   logoLight: BRANDING_DEFAULTS.logoLight,
   logoDark: BRANDING_DEFAULTS.logoDark,
-  favicon: BRANDING_DEFAULTS.favicon,
   loginBackground: BRANDING_DEFAULTS.loginBackground,
   homeCover: BRANDING_DEFAULTS.homeCover,
   homeCoverMobile: BRANDING_DEFAULTS.homeCoverMobile,
@@ -211,7 +209,6 @@ describe("32: identidade visual por empresa (F4)", () => {
       primaryColor: DEFAULT_BRANDING_FIELDS.primaryColor,
       logoLight: DEFAULT_BRANDING_FIELDS.logoLight,
       logoDark: DEFAULT_BRANDING_FIELDS.logoDark,
-      favicon: DEFAULT_BRANDING_FIELDS.favicon,
       loginBackground: DEFAULT_BRANDING_FIELDS.loginBackground,
       homeCover: DEFAULT_BRANDING_FIELDS.homeCover,
       homeCoverMobile: DEFAULT_BRANDING_FIELDS.homeCoverMobile,
@@ -271,9 +268,8 @@ describe("32: identidade visual por empresa (F4)", () => {
     expect(settings.body.branding.logoDark).toMatch(
       new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-dark-[a-f0-9]{16}\\.jpg$`),
     );
-    expect(settings.body.branding.favicon).toMatch(
-      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/favicon-[a-f0-9]{16}\\.ico$`),
-    );
+    // Favicon não é mais personalizável por empresa (0.28.0): campo ausente.
+    expect("favicon" in settings.body.branding).toBe(false);
     expect(settings.body.branding.loginBackground).toMatch(
       new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/login-background-[a-f0-9]{16}\\.webp$`),
     );
@@ -296,16 +292,20 @@ describe("32: identidade visual por empresa (F4)", () => {
 
     const svg = await uploadSlot(
       admin.api,
-      "favicon",
+      "home-cover",
       '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
-      "favicon.png",
+      "capa.png",
       "image/png",
     );
     expect(svg.status).toBe(400);
 
-    // ICO é aceito em favicon, mas não no logo.
+    // ICO não é aceito em nenhum slot (o favicon é sempre o do produto).
     const icoOnLogo = await uploadSlot(admin.api, "logo-light", ICO_BYTES, "logo.ico", "image/x-icon");
     expect(icoOnLogo.status).toBe(400);
+
+    // O slot favicon saiu da personalização por empresa (release 0.28.0).
+    const faviconSlot = await uploadSlot(admin.api, "favicon", ICO_BYTES, "favicon.ico", "image/x-icon");
+    expect(faviconSlot.status).toBe(404);
 
     const unknownSlot = await uploadSlot(admin.api, "avatar", PNG_BYTES, "a.png", "image/png");
     expect(unknownSlot.status).toBe(404);
@@ -326,20 +326,50 @@ describe("32: identidade visual por empresa (F4)", () => {
 
   it("rejeita imagem acima do limite do slot (413) sem gravar", async () => {
     const admin = await setupAdmin();
-    const oversized = new Uint8Array(300 * 1024);
+    const oversized = new Uint8Array(1024 * 1024 + 1);
     oversized.set(PNG_BYTES, 0);
 
-    const response = await uploadSlot(admin.api, "favicon", oversized, "grande.png", "image/png");
+    const response = await uploadSlot(admin.api, "logo-light", oversized, "grande.png", "image/png");
     expect(response.status).toBe(413);
     expect(response.body.error?.code).toBe("PAYLOAD_TOO_LARGE");
 
     const setting = await queryOne<{ value: string }>(
-      "SELECT value FROM settings WHERE company_id = ? AND key = 'brand.favicon'",
+      "SELECT value FROM settings WHERE company_id = ? AND key = 'brand.logo_light'",
       [DEFAULT_COMPANY_ID],
     );
     expect(setting?.value).toBe("");
     const objects = await env.ATTACHMENTS.list({ prefix: `t/${DEFAULT_COMPANY_ID}/branding/` });
     expect(objects.objects.length).toBe(0);
+  });
+
+  it("valor antigo de brand.favicon é ignorado (favicon é sempre o do produto)", async () => {
+    const admin = await setupAdmin();
+    // Simula uma personalização de favicon gravada antes da 0.28.0.
+    await env.DB.prepare(
+      `UPDATE settings SET value = ? WHERE company_id = ? AND key = 'brand.favicon'`,
+    )
+      .bind(`t/${DEFAULT_COMPANY_ID}/branding/favicon-0123456789abcdef.ico`, DEFAULT_COMPANY_ID)
+      .run();
+
+    const settings = await admin.api.get<{
+      items: Array<{ key: string }>;
+      branding: BrandingInfo;
+    }>("/api/settings");
+    expect(settings.status).toBe(200);
+    expect("favicon" in settings.body.branding).toBe(false);
+    expect(settings.body.items.some((item) => item.key === "brand.favicon")).toBe(false);
+
+    const publicBranding = await new Api().get<PublicBrandingInfo>(
+      "/api/branding/public?slug=corpservices",
+    );
+    expect(publicBranding.status).toBe(200);
+    expect("favicon" in publicBranding.body).toBe(false);
+    // A rota pública não serve mais favicon personalizado (fora do padrão de nome).
+    const asset = await new Api().fetchRaw(
+      "GET",
+      `/branding-asset/${DEFAULT_COMPANY_ID}/favicon-0123456789abcdef.ico`,
+    );
+    expect(asset.status).toBe(404);
   });
 
   it("isola tenants: B não lê, não sobrescreve e não apaga a marca de A (404)", async () => {
@@ -404,7 +434,6 @@ describe("32: identidade visual por empresa (F4)", () => {
     // Allowlist: só campos de apresentação.
     expect(Object.keys(publicB.body).sort()).toEqual([
       "displayName",
-      "favicon",
       "homeCover",
       "homeCoverMobile",
       "loginBackground",

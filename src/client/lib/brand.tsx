@@ -7,7 +7,7 @@ import { resolveTheme } from "./theme";
  *
  * Os arquivos processados padrão ficam em `src/client/public/branding/` e
  * entram no build junto com o aplicativo. Cada empresa pode sobrescrever os
- * slots (logo claro/escuro, favicon, fundo do login e capa da home) em
+ * slots (logo claro/escuro, fundo do login e capa da home) em
  * Configurações › Identidade Visual; sem sobrescrita, a interface usa
  * exatamente os arquivos padrão (Fase F4). Nada aqui depende de CDN: tudo é
  * servido pelo próprio Worker.

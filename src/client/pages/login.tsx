@@ -50,10 +50,6 @@ export function LoginPage() {
 
   useEffect(() => {
     if (!publicBranding) return;
-    if (publicBranding.favicon) {
-      const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-      if (favicon) favicon.href = publicBranding.favicon;
-    }
     if (isHexColor(publicBranding.primaryColor)) {
       const root = document.documentElement;
       root.style.setProperty("--color-brand-600", publicBranding.primaryColor);

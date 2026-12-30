@@ -7,7 +7,7 @@ e adjudicação, relatórios, usuários/permissões e auditoria.
 **Autor:** Allan Luiz Silveira Lima (Allanlugui)  
 **Licença:** proprietária, todos os direitos reservados (ver `LICENSE`).  
 **Assinatura:** cada release é assinada com Ed25519 (ver `docs/ASSINATURA.md`).  
-**Versão atual:** `0.27.0` (identidade visual do produto Facil aplicada: novos assets em `/branding/*` com os mesmos nomes, splash com o símbolo oficial fora de `#root` e `facilBootDone()` no primeiro commit; a 0.26.0 F4 identidade visual por empresa: nome, cor, logos claro/escuro, favicon, fundo do login e capa da home em Configurações › Geral, mídia versionada por tenant no R2 servida pelo Worker e login por `?empresa=<slug>` com endpoint público somente-leitura; a 0.25.0 F3 endurecimento multi-tenant: `company_id` NOT NULL, UNIQUEs por empresa, provisão transacional de novas empresas, super-admin de plataforma sem acesso a dados de tenant e auditoria de joins auxiliares; a 0.24.0 F2 isolamento multi-tenant: rotas e consultas escopadas por `company_id` da sessão, anexos R2 com prefixo por empresa, contadores/settings/triggers por empresa e suíte `30-tenant-isolation`; a 0.23.0 fundação SaaS F1: empresa padrão CorpServices + `company_id` nullable/backfill + `settings` por empresa; a 0.22.0 anexos idempotentes via request_key p/ o app offline-first; a 0.21.0 token mobile Bearer + rota pública do APK; a 0.20.3 botão Voltar em linha própria; a 0.20.2 Central só em Configurações; a 0.20.1 Estoque como módulo único com 4 abas; a 0.20.0 Central: renomear, arquivar, excluir/restaurar e ZIP em lote; a 0.19.0 Central em consulta somente-leitura; a 0.18.0 duplicação inteligente de chamados e OS; a 0.17.1 PDFs operacionais refinados; a 0.17.0 PDF profissional salvo como anexo + identidade institucional; a 0.16.1 cabeçalhos limpos com menu ⋮; a 0.16.0 chamado acompanha a OS e encerra sozinho; a 0.15.6 câmera da execução liberada; a 0.15.5 logo em toda a largura; a 0.15.4 símbolo do menu recolhido; a 0.15.3 skeleton em tudo; a 0.15.0 PWA instalável + offline básico; a 0.14.0 menu no kit; a 0.13.2 config sem abas + `/` no-store; a 0.13.1 shell fora do cache; a 0.13.0 kit corporate; a 0.12.2 remove aba duplicada; a 0.12.1 PWA Fase 1; a 0.12.0 ícones + tooltip; a 0.11.5 símbolo puro; a 0.11.4 coreografia; a 0.11.3 logo; a 0.11.2 brand só-logo; a 0.11.1 fechar espelha abrir; a 0.11.0 volta + sidebar; a 0.10.5 dialogs; a 0.10.4 notificações; a 0.10.3 cascata; a 0.10.2 mobile; a 0.10.1 versão; a 0.10.0 motion; a 0.9.0 LGPD; a 0.8.0 Patrimônio).
+**Versão atual:** `0.28.0` (F6 LGPD tenant-aware: suspensão/reativação de empresa com bloqueio de login e revogação de sessões sem apagar dados, exportação completa de uma empresa em ZIP pela conta de plataforma com auditoria `company.export`, favicon sempre do produto Facil — fora da personalização por empresa — e documentação `docs/RETENCAO-LGPD.md` + `docs/RIPD-MODELO.md`; a 0.27.0 identidade visual do produto Facil aplicada: novos assets em `/branding/*` com os mesmos nomes, splash com o símbolo oficial fora de `#root` e `facilBootDone()` no primeiro commit; a 0.26.0 F4 identidade visual por empresa: nome, cor, logos claro/escuro, fundo do login e capa da home em Configurações › Geral, mídia versionada por tenant no R2 servida pelo Worker e login por `?empresa=<slug>` com endpoint público somente-leitura; a 0.25.0 F3 endurecimento multi-tenant: `company_id` NOT NULL, UNIQUEs por empresa, provisão transacional de novas empresas, super-admin de plataforma sem acesso a dados de tenant e auditoria de joins auxiliares; a 0.24.0 F2 isolamento multi-tenant: rotas e consultas escopadas por `company_id` da sessão, anexos R2 com prefixo por empresa, contadores/settings/triggers por empresa e suíte `30-tenant-isolation`; a 0.23.0 fundação SaaS F1: empresa padrão CorpServices + `company_id` nullable/backfill + `settings` por empresa; a 0.22.0 anexos idempotentes via request_key p/ o app offline-first; a 0.21.0 token mobile Bearer + rota pública do APK; a 0.20.3 botão Voltar em linha própria; a 0.20.2 Central só em Configurações; a 0.20.1 Estoque como módulo único com 4 abas; a 0.20.0 Central: renomear, arquivar, excluir/restaurar e ZIP em lote; a 0.19.0 Central em consulta somente-leitura; a 0.18.0 duplicação inteligente de chamados e OS; a 0.17.1 PDFs operacionais refinados; a 0.17.0 PDF profissional salvo como anexo + identidade institucional; a 0.16.1 cabeçalhos limpos com menu ⋮; a 0.16.0 chamado acompanha a OS e encerra sozinho; a 0.15.6 câmera da execução liberada; a 0.15.5 logo em toda a largura; a 0.15.4 símbolo do menu recolhido; a 0.15.3 skeleton em tudo; a 0.15.0 PWA instalável + offline básico; a 0.14.0 menu no kit; a 0.13.2 config sem abas + `/` no-store; a 0.13.1 shell fora do cache; a 0.13.0 kit corporate; a 0.12.2 remove aba duplicada; a 0.12.1 PWA Fase 1; a 0.12.0 ícones + tooltip; a 0.11.5 símbolo puro; a 0.11.4 coreografia; a 0.11.3 logo; a 0.11.2 brand só-logo; a 0.11.1 fechar espelha abrir; a 0.11.0 volta + sidebar; a 0.10.5 dialogs; a 0.10.4 notificações; a 0.10.3 cascata; a 0.10.2 mobile; a 0.10.1 versão; a 0.10.0 motion; a 0.9.0 LGPD; a 0.8.0 Patrimônio).
 
 > A autoria é registrada apenas pelo nome. CPF e e-mail pessoal do autor não são
 > armazenados nem exibidos pelo sistema, pela documentação ou pelo repositório.
@@ -104,12 +104,13 @@ O Facil opera várias empresas no mesmo D1, com todos os dados escopados por
 ### Identidade visual por empresa (F4, 0.26.0)
 
 Cada empresa personaliza a própria marca em **Configurações › Geral › Identidade
-Visual**: nome de exibição, cor principal e as imagens de logo (tema claro e
-escuro), favicon, fundo da tela de login e capa da home. Sem personalização, o
+Visual**: nome de exibição, cor principal, as imagens de logo (tema claro e
+escuro), fundo da tela de login e capa da home. Sem personalização, o
 sistema mantém exatamente os arquivos estáticos de `src/client/public/branding/`.
+O favicon é sempre o do produto Facil (desde a 0.28.0 não há upload por empresa).
 
-- Imagens são validadas pela assinatura binária no Worker (PNG/JPG/WebP; ICO/PNG
-  no favicon), com teto por slot, e gravadas no R2 em
+- Imagens são validadas pela assinatura binária no Worker (PNG/JPG/WebP),
+  com teto por slot, e gravadas no R2 em
   `t/{company_id}/branding/{slot}-{hash}.{ext}`; o D1 guarda só a chave.
 - A leitura pública usa `/branding-asset/{company_id}/{arquivo}` (cache
   imutável); o login aceita `?empresa=<slug>` e consulta
@@ -136,6 +137,21 @@ produção. Com a sessão de plataforma:
 
 Qualquer tentativa da conta de plataforma em rota de tenant é negada (403) e
 auditada; usuários comuns recebem 403 em `/api/platform`.
+
+### Ciclo de vida da empresa cliente (F6, 0.28.0)
+
+Desligamento sem perda acidental (`docs/RETENCAO-LGPD.md`, `docs/RIPD-MODELO.md`):
+
+- `PATCH /api/platform/companies/:id/status` com `{"status":"suspended"}` suspende
+  a empresa: revoga as sessões ativas, bloqueia o login (403 após validar a
+  senha, auditado em `auth/login_company_suspended`) e **não apaga nenhum dado**;
+  `{"status":"active"}` reativa. A empresa de plataforma não pode ser suspensa.
+- `GET /api/platform/companies/:id/export` devolve um ZIP somente-leitura com o
+  manifest e os dados da empresa (43 tabelas com `company_id` + 16 filhas,
+  anexos D1/R2 e demais objetos `t/{company_id}/`), sem `sessions`, sem hashes
+  de senha e com segredos de `settings` redigidos; cada chamada é auditada
+  (`company.export`). É a única exceção documentada à regra da plataforma não
+  ler dados de tenant. A eliminação definitiva (wipe) fica para a F7.
 
 ## Fluxo corporativo de compras
 

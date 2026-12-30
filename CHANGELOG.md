@@ -3,6 +3,17 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.28.0] - 2026-12-30
+
+**Ciclo de vida da empresa — Fase F6 LGPD tenant-aware (suspensão, exportação, retenção documentada)**
+
+- **Suspensão/reativação da empresa** (`PATCH /api/platform/companies/:id/status`, só conta de plataforma): `suspended` revoga as sessões ativas da empresa, bloqueia o login após validar a senha (403 `FORBIDDEN` + auditoria `auth/login_company_suspended`; senha errada continua 401) e bloqueia sessões já emitidas em `resolveUser` (exceto plataforma); **nenhum dado é apagado**. `active` devolve o acesso. `cmp_platform` não pode ser suspensa (400); auditoria `company.suspend`/`company.resume` na empresa de plataforma.
+- **Exportação completa por empresa** (`GET /api/platform/companies/:id/export`, só conta de plataforma): ZIP somente-leitura (`application/zip`, `private, no-store`) com `manifest.json` (empresa, contagens por tabela, exclusões), `data/<tabela>.json` para as **43 tabelas com `company_id`** e as **16 tabelas-filhas** via subconsulta do pai, binários de anexos D1/R2 em `attachments/<id>-<nome>` e demais objetos R2 do tenant (`t/{company_id}/`) em `r2/<chave>`. Exclui `sessions`, tabelas globais (`permissions`, `companies`, `d1_migrations`), hashes de senha de `users` e **redige** (`value: ""`, `redacted: true`) as chaves `secret` de `settings`. Auditoria `company.export` a cada chamada. Única exceção documentada à regra da plataforma não ler dados de tenant; teste `33-company-lifecycle.spec.ts` prova contagens contra o banco, isolamento bidirecional entre duas empresas, binários, ausência de segredos e auditoria.
+- **ZIP compartilhado**: `buildZip`/`crc32` extraídos de `document-library.ts` para `src/worker/zip.ts` (mesmo formato *stored*), reutilizados pela exportação. `document-library.ts` só importa o helper — comportamento inalterado.
+- **Favicon sempre do produto**: o slot `favicon` saiu da personalização por empresa (`branding.ts` compartilhado, worker, rota pública, cliente e tela de Identidade Visual); o favicon é o estático de `/branding/*`. Valor antigo de `brand.favicon` em `settings` é ignorado (chave órfã inofensiva, sem migration); ICO deixa de ser aceito em qualquer slot.
+- **Documentação**: `docs/RETENCAO-LGPD.md` (matriz de retenção com prazos **a validar com advogado/contador**, ciclo `active → suspended → exportação → eliminação → rotação de backups`, exclusões da exportação, exceção do export pela plataforma, snapshot JURBR 2026-10-21 **sem vigência certificada** e sem parecer jurídico) e `docs/RIPD-MODELO.md` (estrutura-modelo sem dados). Eliminação definitiva (wipe) permanece fora desta release (**F7**).
+- **Testes**: nova suíte `33-company-lifecycle.spec.ts` (2 cenários: suspensão/reativação e exportação/isolamento); ajustes em `30-tenant-isolation` (limpeza dos módulos LGPD da empresa B) e `32-branding` (favicon fora da personalização + chave antiga ignorada). Suíte completa: **35 arquivos / 254 testes verdes** (`npm run check`). Sem migration nova e sem apagar dados. Funcionalidade nova: subiu o **minor**.
+
 ## [0.27.0] - 2026-12-28
 
 **Identidade visual do produto Facil aplicada (web + splash novo)**

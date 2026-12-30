@@ -348,3 +348,11 @@ A quinquagésima entrega foi publicada na versão **0.27.0**, em 28/12/2026:
 - Doze processados da marca Facil substituem os arquivos em `src/client/public/branding/` com os mesmos nomes (`BRANDING_DEFAULTS` inalterado; CorpServices vira tenant-piloto com originais preservados em `branding/`).
 - Splash `#boot-splash` fora de `#root` com o símbolo oficial (`facil-simbolo-loader.png`), sequência marca → "acil" engolido → pulso com glow `#00ADA2` sobre `#0B192C`, `facilBootDone()` após o primeiro commit do React, timeout de 12 s com link e `prefers-reduced-motion` estático (`boot-splash.js` externo pela CSP). App Android recebe a mesma identidade no APK 0.4.17 (repositório próprio).
 - Ajuste de identidade/visual do produto: subiu o **minor**.
+
+A quinquagésima primeira entrega foi publicada na versão **0.28.0**, em 30/12/2026:
+**Ciclo de vida da empresa — Fase F6 LGPD tenant-aware (minor)**.
+- Suspensão/reativação pela conta de plataforma (`PATCH /api/platform/companies/:id/status`): revoga sessões da empresa, bloqueia login (403 auditado `login_company_suspended`, após validar a senha) e sessões existentes (`resolveUser`), sem apagar dados; `cmp_platform` protegida; auditoria `company.suspend`/`company.resume`.
+- Exportação completa em ZIP (`GET /api/platform/companies/:id/export`): 43 tabelas com `company_id` + 16 filhas, anexos D1/R2, objetos R2 do tenant `t/{company_id}/`, `manifest.json` com contagens e exclusões; exclui `sessions`/tabelas globais/hashes de senha e redige segredos de `settings`; auditoria `company.export`; única exceção documentada à regra da plataforma não ler dados de tenant.
+- ZIP extraído para `src/worker/zip.ts` (reuso pela Central de Documentos e pela exportação). Favicon sai da personalização por empresa (sempre o do produto; chave antiga `brand.favicon` ignorada, sem migration).
+- Docs `RETENCAO-LGPD.md` e `RIPD-MODELO.md` (prazos a validar com advogado/contador; snapshot JURBR 2026-10-21 sem vigência certificada). Eliminação definitiva fica na F7.
+- Suíte `33-company-lifecycle.spec.ts` + ajustes em `30` e `32`; **35 arquivos / 254 testes verdes**. Sem migration. Funcionalidade nova: subiu o **minor**.

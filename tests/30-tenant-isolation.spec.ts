@@ -58,6 +58,14 @@ async function cleanupCompanyB(): Promise<void> {
     env.DB.prepare("DELETE FROM asset_categories WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM legal_bases WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM payment_methods WHERE company_id = ?").bind(COMPANY_B_ID),
+    // Modulos LGPD (F6): filhos antes dos pais.
+    env.DB.prepare("DELETE FROM consents WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM data_subject_requests WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM data_subjects WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM data_processing_operations WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM data_protection_officers WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM security_incidents WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM security_measures WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM companies WHERE id = ?").bind(COMPANY_B_ID),
   ]);
 }

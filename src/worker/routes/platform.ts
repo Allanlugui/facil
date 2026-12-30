@@ -12,8 +12,12 @@ import { z } from "zod";
 import type { AppEnv } from "../types";
 import { currentUser, requirePlatformAdmin } from "../auth";
 import { clientInfo, recordAudit } from "../audit";
-import { parseBody } from "../errors";
+import { exportCompanyArchive } from "../company-export";
+import { oneRow } from "../db";
+import { badRequest, notFound, parseBody } from "../errors";
 import { listCompanies, provisionCompany } from "../provisioning";
+import { PLATFORM_COMPANY_ID } from "../tenant";
+import { nowIso } from "../util";
 
 const router = new Hono<AppEnv>();
 router.use("*", requirePlatformAdmin);
@@ -40,6 +44,27 @@ const createCompanyBody = z.object({
     email: emailSchema,
   }),
 });
+
+const companyStatusBody = z.object({
+  status: z.enum(["active", "suspended"]),
+});
+
+interface CompanyRow {
+  id: string;
+  slug: string;
+  legal_name: string;
+  trade_name: string;
+  status: string;
+  plan: string;
+}
+
+async function findCompany(db: D1Database, id: string): Promise<CompanyRow | null> {
+  return oneRow<CompanyRow>(
+    db,
+    `SELECT id, slug, legal_name, trade_name, status, plan FROM companies WHERE id = ?`,
+    [id],
+  );
+}
 
 /* -------------------------------------------------------------------------- */
 /* Rotas                                                                      */
@@ -93,6 +118,128 @@ router.post("/companies", async (c) => {
   }
 
   return c.json(result, 201);
+});
+
+/**
+ * Suspende ou reativa uma empresa cliente (ciclo de desligamento, F6).
+ *
+ * Suspender bloqueia login e sessões existentes (`companies.status =
+ * 'suspended'`) sem tocar em nenhum dado: a empresa continua íntegra para
+ * reativação ou para a exportação/eliminação posteriores. A empresa de
+ * plataforma nunca pode ser suspensa.
+ */
+router.patch("/companies/:id/status", async (c) => {
+  const actor = currentUser(c);
+  const companyId = c.req.param("id");
+  const body = await parseBody(c, companyStatusBody);
+  const company = await findCompany(c.env.DB, companyId);
+  if (!company) throw notFound("Empresa não encontrada.");
+  if (company.id === PLATFORM_COMPANY_ID) {
+    throw badRequest("A empresa de plataforma não pode ser suspensa.");
+  }
+
+  const info = clientInfo(c);
+  const ts = nowIso();
+  if (company.status === body.status) {
+    return c.json({
+      company: { id: company.id, slug: company.slug, name: company.trade_name, status: company.status },
+    });
+  }
+
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(`UPDATE companies SET status = ?, updated_at = ? WHERE id = ?`).bind(
+      body.status,
+      ts,
+      company.id,
+    ),
+  ];
+  if (body.status === "suspended") {
+    // Invalida sessões ativas da empresa; os dados ficam intactos.
+    statements.push(
+      c.env.DB.prepare(
+        `DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id = ?)`,
+      ).bind(company.id),
+    );
+  }
+  await c.env.DB.batch(statements);
+
+  await recordAudit(c.env.DB, {
+    companyId: info.companyId,
+    actor: { id: actor.id, name: actor.name },
+    module: "platform",
+    action: body.status === "suspended" ? "company.suspend" : "company.resume",
+    entityType: "company",
+    entityId: company.id,
+    before: { status: company.status },
+    after: { status: body.status },
+    ip: info.ip,
+    userAgent: info.userAgent,
+  });
+
+  return c.json({
+    company: { id: company.id, slug: company.slug, name: company.trade_name, status: body.status },
+  });
+});
+
+/**
+ * Exportação completa de uma empresa cliente (dados + anexos) em ZIP.
+ *
+ * Exceção documentada à regra de a plataforma não ler dados de tenant: é uma
+ * rotina de desligamento/LGPD, disparada pelo super-admin, somente-leitura,
+ * auditada (`company.export`) e restrita à empresa indicada. Ver
+ * `docs/RETENCAO-LGPD.md`.
+ */
+router.get("/companies/:id/export", async (c) => {
+  const actor = currentUser(c);
+  const companyId = c.req.param("id");
+  const company = await findCompany(c.env.DB, companyId);
+  if (!company) throw notFound("Empresa não encontrada.");
+  if (company.id === PLATFORM_COMPANY_ID) {
+    throw badRequest("A empresa de plataforma não possui dados exportáveis.");
+  }
+
+  const bucket = (c.env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS ?? null;
+  const generatedAt = nowIso();
+  const result = await exportCompanyArchive(
+    c.env.DB,
+    bucket,
+    {
+      id: company.id,
+      slug: company.slug,
+      tradeName: company.trade_name,
+      status: company.status,
+      plan: company.plan,
+    },
+    generatedAt,
+  );
+
+  const info = clientInfo(c);
+  await recordAudit(c.env.DB, {
+    companyId: info.companyId,
+    actor: { id: actor.id, name: actor.name },
+    module: "platform",
+    action: "company.export",
+    entityType: "company",
+    entityId: company.id,
+    after: {
+      slug: company.slug,
+      tables: Object.keys(result.tableCounts).length,
+      attachmentFiles: result.attachmentFiles,
+      r2Objects: result.r2Objects,
+      bytes: result.bytes.byteLength,
+    },
+    ip: info.ip,
+    userAgent: info.userAgent,
+  });
+
+  return new Response(result.bytes, {
+    headers: {
+      "content-type": "application/zip",
+      "content-length": String(result.bytes.byteLength),
+      "content-disposition": `attachment; filename="${result.fileName}"`,
+      "cache-control": "private, no-store",
+    },
+  });
 });
 
 export default router;
