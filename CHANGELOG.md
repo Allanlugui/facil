@@ -3,6 +3,13 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.31.1] - 2026-12-30
+
+**Ajuste fino da capa do dashboard no desktop: logo inteira com respiro, mantendo `object-cover`**
+
+- `HomeCover` (`src/client/pages/dashboard.tsx`): no desktop (`>=768px`) o container passa a usar `md:aspect-[47/10] md:h-auto` (proporção 47:10, recorte central) e o `<picture>` recebe `block h-full w-full`; o `<img>` continua `h-full w-full object-cover` (não exibe a arte inteira, não reduz a logo). No container de 1060px a janela sobe de 200px (clamp no viewport de teste) para 225,53px (+25,5px), mostrando a logo por completo com ~4,7% de respiro acima e abaixo (arte 2000×1125, logo em y 35,73%–64,18%). Mobile (`<768px`, `cover-mobile.webp`) inalterado. Capas personalizadas por empresa também herdam a proporção da janela.
+- Validação Playwright com o CSS gerado do build (regra `.md\:aspect-\[47\/10\]{aspect-ratio:47/10}` dentro de `@media (min-width:48rem)`); screenshot em `D:\backups\facil-ajuste-capa-pos-0.31.1.png`. Sem migration, sem mudança de API. Suíte completa: **38 arquivos / 267 testes verdes**. Ajuste visual: subiu o **patch**.
+
 ## [0.31.0] - 2026-12-30
 
 **Permissões LGPD reconciliadas (migration 0039), perfil Administrador 100% e editável, Configurações enxuta, provisão mínima e assistente de primeira configuração único por empresa**

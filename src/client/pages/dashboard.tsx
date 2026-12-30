@@ -215,14 +215,17 @@ function useDashboardData() {
  * Capa de topo dos painéis iniciais (D-28): faixa visual no topo da home de
  * cada perfil. A variante mobile usa um recorte mais fechado da mesma arte,
  * que preserva a marca e as formas em telas estreitas.
+ * Ajuste fino 0.31.1: no desktop (>=768px) a janela usa a proporção 47:10
+ * (`md:aspect-[47/10] md:h-auto`) para a logo aparecer inteira com respiro
+ * acima e abaixo, mantendo `object-cover` (não exibe a arte inteira).
  */
 function HomeCover() {
   // Marca da empresa (F4): capa personalizada ou a arte padrão; a variante
   // mobile só difere enquanto a capa padrão estiver em uso.
   const branding = useBranding();
   return (
-    <div className="relative h-[clamp(190px,12.5vw,320px)] overflow-hidden rounded-2xl border border-slate-200 bg-slate-900">
-      <picture>
+    <div className="relative h-[clamp(190px,12.5vw,320px)] overflow-hidden rounded-2xl border border-slate-200 bg-slate-900 md:aspect-[47/10] md:h-auto">
+      <picture className="block h-full w-full">
         <source media="(max-width: 767px)" srcSet={branding.homeCoverMobile} />
         <img
           src={branding.homeCover}

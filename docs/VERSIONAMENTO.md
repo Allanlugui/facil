@@ -385,3 +385,8 @@ A quinquagésima quinta entrega foi publicada na versão **0.31.0**, em 30/12/20
 - Provisão mínima (`provisioning.ts`): empresa nasce com `company.*`, 1 perfil `admin` (71 permissões) e 1º admin; sem perfis extras, estrutura ou cadastros de referência.
 - Assistente de primeira configuração: `AppInfo.initialSetupRequired` + `POST /api/settings/complete-initial-setup` (INSERT OR IGNORE, auditoria) + rota `/configuracao-inicial` em 3 passos (dados da companhia; estrutura opcional; perfis opcionais + concluir); redireciona só o admin e só uma vez por empresa (`setup.completed_at`).
 - Nova suíte `36-permissions-and-initial-setup.spec.ts` (3 cenários); ajustes `31`/`34`; **38 arquivos / 267 testes verdes**. Backup pré-0039 em `D:\backups\facil-saas-20261230-pre-0039\`; migration remota antes do deploy; limpeza dirigida da `cmp_corpservices`. Funcionalidade nova: subiu o **minor**.
+
+A quinquagésima sexta entrega foi publicada na versão **0.31.1**, em 30/12/2026:
+**Ajuste fino da janela da capa do dashboard no desktop (patch)**.
+- `HomeCover` (`src/client/pages/dashboard.tsx`): `md:aspect-[47/10] md:h-auto` no container + `<picture class="block h-full w-full">`, mantendo `object-cover`; no desktop a logo ("Facil" + "GESTÃO DE FACILITIES") aparece inteira com respiro acima/abaixo; mobile inalterado.
+- Validação com o CSS do build (`.md\:aspect-\[47\/10\]{aspect-ratio:47/10}` em `@media (min-width:48rem)`) e screenshot Playwright em `D:\backups\facil-ajuste-capa-pos-0.31.1.png`; **38 arquivos / 267 testes verdes**. Sem migration. Ajuste visual: subiu o **patch**.
