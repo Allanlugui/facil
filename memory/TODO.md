@@ -195,6 +195,9 @@ estamos fazendo e o que ficou pendente"):
       dados limpos projetados) e o assistente de primeira configuração no 1º login.
 - [ ] Conferir a 0.31.3 no navegador com Ctrl+F5 (Configurações limpa sem chips/cabeçalho,
       menu 56px + orelha, logos clara/escura em tema claro e Noturno).
+- [ ] Subir a "Logo do menu fechado" na nova caixa de Identidade Visual (0.31.6, Ctrl+F5) —
+      e a do tema escuro — e testar abrir/fechar o menu lateral no navegador; o primário
+      confere o D1/R2 de produção junto com o titular após o envio.
 
 ## PLANO DE MELHORIAS DE INFRAESTRUTURA (23/10/2026) — TODAS AS FASES PUBLICADAS
 

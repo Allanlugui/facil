@@ -2025,3 +2025,37 @@
   intocado, sem migration). Commit `8fa244d`, tag `v0.31.3` enviada. Testes: 41 arquivos / 280
   testes verdes; 101 asserções Playwright locais. **NÃO VALIDADO:** clique real do titular no
   navegador após Ctrl+F5.
+
+## D-95 - Logo do menu aberto e logo do menu fechado: dois uploads separados na Identidade Visual (0.31.6, 30/12/2026) - PUBLICADA
+
+- **Decisão do titular (por voz, em adendos):** a personalizacao white-label e feita pelo proprio
+  cliente e precisa de DOIS arquivos separados de logomarca: (1) a logo do menu ABERTO —
+  campos "Logo do menu aberto (tema claro)" e "Logo do menu aberto (tema escuro)" — e (2) a logo
+  do menu FECHADO — novo campo "Logo do menu fechado" —, exibida dentro do menu recolhido.
+  A mesma logo comprimida no menu fechado foi explicitamente rejeitada ("nao e isso que eu pedi").
+  Os exemplos 16:9 e 1:1 foram apenas ilustrativos: NENHUMA proporcao e imposta; cada arquivo e
+  exibido inteiro (`object-fit: contain`) na proporcao natural da marca. Formato comum de imagem:
+  PNG, JPG ou WebP ate 1 MB — nao e arquivo `.ico` e nada e chamado de "icone" nos rotulos.
+- **Slot novo `logo-mark` (`brand.logo_mark`) sem migration:** `BRANDING_SLOT_IDS` com 5 slots
+  (`logo-light`, `logo-dark`, `logo-mark`, `login-background`, `home-cover`), `BRANDING_DEFAULTS.
+  logoMark` e `BrandingInfo.logoMark` (`PublicBrandingInfo` pre-login intacto); `worker/branding.ts`
+  com `BRANDING_SLOTS["logo-mark"]` (1 MB, png/jpg/webp), `BRANDING_SETTING_KEYS` e
+  `BRANDING_FILE_PATTERN` atualizados e `buildBranding` devolvendo `logoMark`; chave fora do
+  `SETTINGS_CATALOG` (26 chaves do catalogo textual inalteradas).
+- **Transicao sequencial:** aberto mostra a logo do menu aberto (slot 64px, largura automatica
+  `measureExpanded` da 0.31.5); ao fechar, a logo do aberto faz fade-out em 150ms e some, e a do
+  menu fechado entra em fade-in (200ms) com atraso de 480ms, quando o menu ja esta fechado em 56px;
+  ao abrir, a do fechado sai em 120ms e a do aberto entra com atraso de 200ms.
+- **Isolamento white-label:** `resolveEffectiveLogo` no compact prioriza o `logoMark` do proprio
+  tenant (fallback na logo personalizada do aberto; padrao do produto sem upload) e no aberto
+  nunca usa `logoMark`; testes `41-branding-whitelabel-isolation` provam A/B/C isolados (leitura,
+  escrita/delete cruzado e parametro forjado sem afetar outro tenant, R2 200 de A, C so defaults).
+- **Validacao real e publicacao:** upload real pela UI no Playwright local (setInputFiles + clique
+  "Enviar imagem") com `validacao-upload-ui.json` (D1 local com chaves distintas, downloads 200
+  bytes diferentes), `motion-timeline.json`, screenshots 10/11/13 e frames; `npm run check` 43
+  arquivos / 289 testes verdes; sign 282 arquivos tree
+  `6f3ce6a547e95988f07c22a10a6bcfbc0d5fadeb4848052f962890b563d41268`; verify OK; build OK; deploy
+  Worker `afbd6492-673c-4b9e-b34e-aea2251cf17c`; producao 0.31.6 (chunks publicos com "Logo do
+  menu fechado"/"Logo do menu aberto (tema claro)" True e sem "Logo curta (icone)"/"Logo quadrada
+  (1:1)"; POST anonimo logo-mark 401; D1 pre=pos). Commit `757de53`, tag `v0.31.6` enviada.
+  **NAO VALIDADO:** upload real em producao pelo titular na tela e abrir/fechar no navegador.
