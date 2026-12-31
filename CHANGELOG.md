@@ -3,6 +3,16 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.33.2] - 2026-12-31
+
+**Layout do login: formulário flutuando na lateral direita, sem cartão branco — só as caixas de texto têm fundo (patch de UI, publicada em 31/12/2026)**
+
+- **Pedido do titular (31/12/2026):** o formulário de login estava centralizado com um painel branco; removeu-se o cartão e o formulário passou para a lateral direita, flutuando transparente sobre o papel de parede — "o único lugar que vai ter fundo branco (ou preto, se o sistema operacional estiver em tema preto) é na caixa de texto".
+- **`src/client/pages/login.tsx`:** raiz `justify-center` → `justify-end` com `md:pr-[5vw]` (≥768px; abaixo disso a coluna ocupa a largura total com `px-4`, sem painel); coluna `relative w-full max-w-sm` → `facil-login-floating relative w-full shrink-0 md:w-[400px]`; `<form>` perde `rounded-xl border border-slate-200 bg-surface p-5 shadow-xl` e a classe `facil-login-card`, ficando `facil-login-form space-y-4`; bloco logo/nome passa a `items-start` com o nome em `text-white` + `text-shadow`; parágrafos de suporte e copyright alinhados à esquerda (`text-left`), mantendo cores, sombra do copyright e os delays `facil-login-item`/`--reveal-i`; ids `email`/`password`, `autoComplete`, `autoFocus`, submit e toda a lógica D-103 do componente (genérico `/login` × tenant `/acesso/:slug`) **intocados**. Papel de parede, véu `bg-slate-900/55`, logo, campos, botão Entrar, links de suporte/setup, copyright e versão preservados.
+- **`src/client/styles.css`:** `.facil-login-card`/`facil-login-card-in` renomeados para `.facil-login-form`/`facil-login-form-in` com `background: transparent; border: 0; box-shadow: none;` (a animação de entrada continua, sem resíduo de cartão); nova regra com escopo de login `.facil-login-floating label { color: #fff; text-shadow: ... }` (o `Field` global não mudou); `@media (prefers-color-scheme: dark)` com escopo `html:not([data-theme="escuro"]) .facil-login-floating input` usa os tokens do tema (`--color-slate-950` de fundo e `--color-slate-50` de texto) para o sistema operacional em tema preto — sem cor hardcoded nova de fundo.
+- **Exceções funcionais mantidas (controles, não painel):** botão **Entrar** permanece preenchido na cor primária em largura total; `Alert` de erro/startup mantém os fundos tonais próprios; `Input`/`Field` de `src/client/lib/ui.tsx` intocados.
+- **Fora do escopo (intocado):** backend, API, Painel Plataforma 1.3.0, app mobile e `memory/`. Sem migration; sem mudança de autenticação, branding ou rotas.
+
 ## [0.33.1] - 2026-12-31
 
 **D-103 (urgente): link genérico do Facil nunca mostra marca de cliente antes do login; link personalizado `/acesso/<slug>` abre com a identidade do cliente (patch, publicada em 31/12/2026)**
