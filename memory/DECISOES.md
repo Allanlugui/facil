@@ -2437,3 +2437,15 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
 - **Gate de publicacao (licao do incidente do layout 0.33.2):** Fase 2 implementa e entrega
   preview/evidencias para o titular avaliar **antes** de qualquer deploy; nada vai a producao sem
   revisao dele.
+
+- **Adendo 31/12/2026 - pesquisa de cenarios concluida e desenho MVP da Fase 2 fechado:**
+  taxonomia de 25 cenarios em faixas P0-P3 (emergencia/seguranca, bloqueios de acesso, operacao/
+  duvidas/bugs, LGPD/administrativo/melhoria/plano-futuro), cada um com sinais, diagnostico por
+  metadados, acao resolutiva no Painel e template de resposta. Achado central: os cenarios P1 de
+  acesso ja tem ferramenta (zerar tempo, redefinir senha so-admin, reativar empresa, exportar ZIP);
+  faltam as ferramentas do canal (fila/detalhe com nota interna separada, templates por cenario,
+  SLA simples com pausa em aguardando-cliente, acoes rapidas a partir do chamado, tarefa interna,
+  historico por empresa). Limites duros registrados: plataforma nunca le conteudo operacional do
+  cliente, nunca reseta usuario comum, senha temporaria nunca vai pelo chat, sem promessa de prazo
+  de funcionalidade, sem impersonacao. Implementacao delegada em modo PREVIEW LOCAL (sem bump,
+  sem sign, sem commit/push/deploy): publicacao so apos avaliacao do titular.
