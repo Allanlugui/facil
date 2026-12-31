@@ -94,10 +94,9 @@ export function LoginPage() {
   };
 
   return (
-    <div className="relative flex min-h-full items-center justify-end overflow-hidden px-4 py-10 md:pr-[5vw]">
-      {/* Papel de parede do login (D-28): foto da operação + véu escuro. Desde
-          a 0.33.2 o formulário flutua TRANSPARENTE na lateral direita sobre a
-          imagem; só as caixas de texto (e o botão/alerta) têm fundo. */}
+    <div className="relative flex min-h-full items-center justify-center overflow-hidden px-4 py-10">
+      {/* Papel de parede do login (D-28): foto da operação + véu escuro para o
+          cartão branco ler bem em qualquer tela. */}
       <img
         src={wallpaper}
         alt=""
@@ -106,11 +105,14 @@ export function LoginPage() {
       />
       <div className="absolute inset-0 bg-slate-900/55" aria-hidden />
 
-      <div className="facil-login-floating relative w-full shrink-0 md:w-[400px]">
-        <form onSubmit={submit} className="facil-login-form space-y-4">
-          <div className="facil-logo-in flex flex-col items-start gap-1 pb-1">
+      <div className="relative w-full max-w-sm">
+        <form
+          onSubmit={submit}
+          className="facil-login-card space-y-4 rounded-xl border border-slate-200 bg-surface p-5 shadow-xl"
+        >
+          <div className="facil-logo-in flex flex-col items-center gap-1 pb-1">
             <Logo dark={dark} className="h-12 w-auto" src={dark ? logoDark : logoLight} />
-            <p className="text-sm text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]">
+            <p className="text-sm text-slate-600">
               {tenantBranding?.displayName ?? "Facil — Gestão de Facilities"}
             </p>
           </div>
@@ -154,7 +156,7 @@ export function LoginPage() {
           </Button>
         </form>
 
-        <p className="facil-login-item mt-4 text-left text-xs text-white/90" style={{ "--reveal-i": 4 } as CSSProperties}>
+        <p className="facil-login-item mt-4 text-center text-xs text-white/90" style={{ "--reveal-i": 4 } as CSSProperties}>
           Esqueceu a senha?{" "}
           <Link to="/suporte?tipo=senha" className="font-medium text-white hover:underline">
             Clique aqui
@@ -164,7 +166,7 @@ export function LoginPage() {
             Instalação inicial
           </Link>
         </p>
-        <p className="facil-login-item mt-6 text-left text-[11px] text-white/80 [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]" style={{ "--reveal-i": 5 } as CSSProperties}>
+        <p className="facil-login-item mt-6 text-center text-[11px] text-white/80 [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]" style={{ "--reveal-i": 5 } as CSSProperties}>
           © 2026 {displayName ?? "Facil"} · desenvolvimento assinado por Allan Luiz Silveira Lima
           {version ? ` · v${version}` : null}
         </p>

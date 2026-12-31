@@ -407,7 +407,7 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
-@keyframes facil-login-form-in {
+@keyframes facil-login-card-in {
   from { opacity: 0; transform: translateY(18px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
@@ -423,30 +423,7 @@ body {
 }
 
 .facil-page-in { animation: facil-page-in 200ms var(--ease-out-soft) backwards; }
-/* Login sem cartão (0.33.2): o formulário flutua transparente na lateral
-   direita sobre o papel de parede; fundo/borda/sombra só nas caixas de texto
-   (Input), no botão Entrar e nos alertas. */
-.facil-login-form {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  animation: facil-login-form-in 420ms var(--ease-out-soft) backwards;
-}
-/* Rótulos dos campos em branco com sombra para ler sobre a foto (o Input
-   global mantém sua cor de rótulo; aqui é só dentro do login). */
-.facil-login-floating label {
-  color: #ffffff;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
-}
-/* Sistema operacional em tema preto: a caixa de texto do login usa a
-   superfície escura e o texto claro do tema (Clássico segue claro no resto
-   do sistema); o restante do login continua transparente sobre a imagem. */
-@media (prefers-color-scheme: dark) {
-  html:not([data-theme="escuro"]) .facil-login-floating input {
-    background-color: var(--color-slate-950);
-    color: var(--color-slate-50);
-  }
-}
+.facil-login-card { animation: facil-login-card-in 420ms var(--ease-out-soft) backwards; }
 .facil-login-item {
   animation: facil-login-item-in 300ms var(--ease-out-soft) backwards;
   animation-delay: calc(var(--reveal-i, 0) * 70ms);
