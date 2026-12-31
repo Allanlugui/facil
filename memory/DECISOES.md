@@ -2380,3 +2380,14 @@ a identidade do cliente so pode carregar **apos a autenticacao** dele.
   sessao do mesmo tenant ou assinatura valida (anonimo 401, outro tenant 404, cache private);
   auditoria de outras superficies anonimas; mobile auditado (leitura) para nao quebrar logos
   pos-login. Painel 1.3.0 intocado.
+
+- **Adendo 31/12/2026 (decisao do titular sobre o link personalizado):** o titular escolheu a
+  alternativa do **link personalizado por cliente**: o link generico (/, /login) abre SEMPRE
+  na identidade do produto Facil (nunca exibe cliente - fecha o vazamento reportado), e o link
+  proprio de cada empresa (/acesso/<slug>, ex.: /acesso/corpservices) abre o login ja com a
+  identidade visual daquele cliente, mesmo antes de autenticar - quem recebe esse link e a
+  propria empresa; nenhum dado operacional e exposto pre-login em nenhum dos dois caminhos.
+  Ajuste sobre a correcao em andamento: o endpoint publico por slug NAO e aposentado; ele fica
+  restrito a resolver a marca (allowlist de apresentacao) para o login via link personalizado,
+  com URLs de assets assinadas de curta duracao emitidas nessa resposta; assets continuam
+  exigindo sessao do tenant ou assinatura valida (anonimo sem assinatura 401, outro tenant 404).
