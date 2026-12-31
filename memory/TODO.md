@@ -15,6 +15,7 @@ dependendo do titular logado com a senha dele, **no PC**:
       Authenticator → código 6 dígitos → entrou. `totp:config` criado em produção.
 - [x] Testar um segundo login (Sair → e-mail + senha → tela "Confirme com seu autenticador" →
       código do app) — **VALIDADO pelo titular em 30/12/2026**: "funcionou perfeitamente".
+      Reconfirmado em 31/12/2026: "Pronto, fiz login e funcionou super bem".
 - [ ] Opcional: **Trocar autenticador** pelo cartão "Autenticador do painel" na Visão geral (pede a
       senha de novo, mostra QR novo e só substitui o atual depois de confirmar o código do novo).
 - [ ] Opcional: testar a **recuperação por e-mail** (na tela do código: "Perdi o acesso ao
