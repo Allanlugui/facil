@@ -258,7 +258,7 @@ async function seedPlatformAdmin(): Promise<Actor> {
     `INSERT INTO users
        (id, company_id, name, email, password_hash, password_salt, password_iterations,
         role_id, is_active, must_change_password, is_platform_admin, created_at, updated_at)
-     VALUES (?, ?, 'Administrador da Plataforma', ?, ?, ?, ?, 'role_platform_admin', 1, 0, 1, ?, ?)`,
+     VALUES (?, ?, 'Administrador da Plataforma', ?, ?, ?, ?, 'role_platform_owner', 1, 0, 1, ?, ?)`,
   )
     .bind(
       PLATFORM_USER_ID,
@@ -412,6 +412,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
       confirmSlug: "corpservices",
       expectedTotalRows: 0,
       confirmPhrase: "ELIMINAR",
+      reason: "Teste de eliminação",
     };
 
     const anonPreview = await new Api().get(`/api/platform/companies/${DEFAULT_COMPANY_ID}/deletion-preview`);
@@ -450,7 +451,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
   });
 
   it("cmp_platform e empresa inexistente sao recusadas nas duas rotas (400/404)", async () => {
-    const body = { confirmSlug: "platform", expectedTotalRows: 0, confirmPhrase: "ELIMINAR" };
+    const body = { confirmSlug: "platform", expectedTotalRows: 0, confirmPhrase: "ELIMINAR", reason: "Teste de eliminação" };
 
     const platformPreview = await platform.api.get(
       `/api/platform/companies/${PLATFORM_COMPANY_ID}/deletion-preview`,
@@ -499,10 +500,10 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
     expect(beforeCounts.tickets).toBe(1);
 
     const blocked = await platform.api.request("DELETE", `/api/platform/companies/${company.companyId}`, {
-      body: { confirmSlug: slug, expectedTotalRows: totalRows, confirmPhrase: "ELIMINAR" },
+      body: { confirmSlug: slug, expectedTotalRows: totalRows, confirmPhrase: "ELIMINAR", reason: "Teste de eliminação" },
     });
     expect(blocked.status).toBe(409);
-    expect((blocked.body as { error?: { code?: string } }).error?.code).toBe("CONFLICT");
+    expect((blocked.body as { error?: { code?: string } }).error?.code).toBe("COMPANY_ACTIVE_PROTECTED");
 
     expect(await countAllForCompany(company.companyId)).toEqual(beforeCounts);
     const row = await queryOne<{ status: string }>("SELECT status FROM companies WHERE id = ?", [
@@ -521,6 +522,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
     await company.api.post("/api/tickets", { title: "Chamado de guarda" });
     const suspended = await platform.api.patch(`/api/platform/companies/${company.companyId}/status`, {
       status: "suspended",
+      reason: "Teste de suspensão",
     });
     expect(suspended.status).toBe(200);
 
@@ -528,17 +530,17 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
     const totalRows = Object.values(beforeCounts).reduce((sum, value) => sum + value, 0);
 
     const wrongSlug = await platform.api.request("DELETE", `/api/platform/companies/${company.companyId}`, {
-      body: { confirmSlug: "slug-errado", expectedTotalRows: totalRows, confirmPhrase: "ELIMINAR" },
+      body: { confirmSlug: "slug-errado", expectedTotalRows: totalRows, confirmPhrase: "ELIMINAR", reason: "Teste de eliminação" },
     });
     expect(wrongSlug.status).toBe(400);
 
     const wrongPhrase = await platform.api.request("DELETE", `/api/platform/companies/${company.companyId}`, {
-      body: { confirmSlug: slug, expectedTotalRows: totalRows, confirmPhrase: "APAGAR" },
+      body: { confirmSlug: slug, expectedTotalRows: totalRows, confirmPhrase: "APAGAR", reason: "Teste de eliminação" },
     });
     expect(wrongPhrase.status).toBe(400);
 
     const wrongTotal = await platform.api.request("DELETE", `/api/platform/companies/${company.companyId}`, {
-      body: { confirmSlug: slug, expectedTotalRows: totalRows + 3, confirmPhrase: "ELIMINAR" },
+      body: { confirmSlug: slug, expectedTotalRows: totalRows + 3, confirmPhrase: "ELIMINAR", reason: "Teste de eliminação" },
     });
     expect(wrongTotal.status).toBe(409);
     const wrongTotalBody = wrongTotal.body as {
@@ -562,7 +564,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
       name: "Empresa Corrida",
       adminEmail: `${slug}@facil.test`,
     });
-    await platform.api.patch(`/api/platform/companies/${company.companyId}/status`, { status: "suspended" });
+    await platform.api.patch(`/api/platform/companies/${company.companyId}/status`, { status: "suspended", reason: "Teste de suspensão" });
 
     const preview = await platform.api.get<{ totalRows: number }>(
       `/api/platform/companies/${company.companyId}/deletion-preview`,
@@ -579,7 +581,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
       .run();
 
     const raced = await platform.api.request("DELETE", `/api/platform/companies/${company.companyId}`, {
-      body: { confirmSlug: slug, expectedTotalRows: staleTotal, confirmPhrase: "ELIMINAR" },
+      body: { confirmSlug: slug, expectedTotalRows: staleTotal, confirmPhrase: "ELIMINAR", reason: "Teste de eliminação" },
     });
     expect(raced.status).toBe(409);
     const racedBody = raced.body as { error?: { details?: { currentTotalRows?: number } } };
@@ -705,6 +707,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
     // --- Suspender a empresa B -------------------------------------------
     const suspended = await platform.api.patch(`/api/platform/companies/${companyId}/status`, {
       status: "suspended",
+      reason: "Teste de suspensão",
     });
     expect(suspended.status).toBe(200);
     // Login de B bloqueado e sessão antiga negada.
@@ -770,6 +773,7 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
         confirmSlug: `  ${slug.toUpperCase()}  `,
         expectedTotalRows: preview.body.totalRows,
         confirmPhrase: "ELIMINAR",
+      reason: "Teste de eliminação",
       },
     });
     expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
@@ -830,7 +834,12 @@ describe("34: eliminacao definitiva de empresa cliente (0.29.0)", () => {
       r2Deleted: number;
       r2Failed: number;
     };
-    expect(auditAfter).toEqual({ deleted: true, r2Deleted: preview.body.r2ObjectCount, r2Failed: 0 });
+    expect(auditAfter).toEqual({
+      deleted: true,
+      r2Deleted: preview.body.r2ObjectCount,
+      r2Failed: 0,
+      reason: "Teste de eliminação",
+    });
 
     // --- Re-provisionar o MESMO slug cria empresa nova vazia ---------------
     const again = await provisionCompany(platform, {

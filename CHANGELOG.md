@@ -3,6 +3,19 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.33.0] - 2026-12-31
+
+**Fase 1 do Painel Plataforma (D-100/D-101): papéis de operador no servidor, equipe, Empresa 360°, busca global, overview e trava de empresa ativa (publicada em 31/12/2026)**
+
+- **Migration `0040_platform_operator_roles.sql` (aditiva e idempotente):** cria em `cmp_platform` os papéis fixos `platform_owner`, `platform_admin`, `platform_support` e `platform_reader` (`INSERT OR IGNORE`) e promove a conta de plataforma existente `allanestq@gmail.com` de `platform_admin` para `platform_owner`.
+- **Autorização por papel (`src/worker/auth.ts`):** `requirePlatformAdmin` passa a aceitar os quatro papéis fixos (`is_platform_admin=1` + `cmp_platform` + `roleCode` de staff) e o novo gate `requirePlatformRole(...codes)` nega com 403 gravando `platform_role_denied` na auditoria. Matriz server-side: GETs de plataforma = qualquer staff; criação/alteração de status/exportação de empresa e resets de segurança = owner+admin; eliminar empresa e toda a gestão de equipe = só owner; support/reader recebem 403 em qualquer mutação; tenant comum continua 403 em tudo de plataforma.
+- **Trava D-101 (crítica):** `GET /api/platform/companies/:id/deletion-preview` e `DELETE /api/platform/companies/:id` com `status='active'` respondem 409 `COMPANY_ACTIVE_PROTECTED` ("Empresa ativa em uso não pode ser removida. Suspenda a empresa, exporte os dados e conclua a janela de desligamento antes de eliminar.") sem excluir nada; empresa `suspended` elimina pelo fluxo atual. `reason` obrigatório (1-200) em status, exportação (query `?reason=`) e eliminação (corpo), gravado na auditoria.
+- **Equipe (`/api/platform/operators`, só Owner):** `GET` lista operadores de `cmp_platform`; `POST` cria operador (`platform_admin|platform_support|platform_reader`, aceita atalhos administrador/support/reader) com `is_platform_admin=1`, `must_change_password=1` e senha temporária `Pl-...` gerada no servidor e devolvida uma única vez (nunca em auditoria/log); e-mail duplicado 409; `PATCH /:id` troca papel e/ou ativa/desativa (desativar encerra sessões), proibido alterar/desativar o titular (`platform_owner`) e a própria conta; `POST /:id/reset-password` gera nova temporária e encerra sessões; tudo auditado em `cmp_platform` com ator individual.
+- **Empresa 360° (`GET /api/platform/companies/:id/detail`):** só metadados (nunca conteúdo de chamado/OS/mensagem) - `company`, `users{total,active,admins}`, `lastLoginAt` (auditoria de login da empresa), `blockedNow` (reuso da janela de 15 min), `storage{attachmentsCount,bytes}`, `lifecycle` (auditoria recente da empresa em `cmp_platform`) e `lgpd` (eventos export/delete).
+- **Busca global (`GET /api/platform/search?q=`) e overview (`GET /api/platform/overview`):** mínimo 2 caracteres, parâmetros bindados, LIKE com `%`/`_`/`\` escapados, LIMIT fixo; overview com contagens de empresas (total/ativas/suspensas/novas em 30d), usuários (total/ativos), bloqueados agora e armazenamento total.
+- **Testes:** nova suíte `tests/43-platform-roles-fase1.spec.ts` (6 casos: migration idempotente, matriz owner/admin/support/reader por rota + tenant 403, trava D-101 com preview/DELETE 409 e dados intactos + fluxo suspensa até eliminar, 360° só metadados + busca escapada, equipe com senha temporária 1x fora da auditoria e proteções, overview); suítes 33/34 atualizadas para o `reason` obrigatório e o código `COMPANY_ACTIVE_PROTECTED`; suíte completa verde.
+- **Painel Plataforma 1.3.0** (repo separado): sessão por operador com papel, TOTP por operador com migração transparente do titular, shell desktop fixo, Empresa 360°, Equipe, KPIs e busca global Ctrl+K.
+
 ## [0.32.0] - 2026-12-30
 
 **Desbloqueios e resets auditados de segurança pela conta de plataforma, sem apagar auditoria (publicada em 30/12/2026)**

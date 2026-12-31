@@ -10,7 +10,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "../types";
-import { currentUser, requirePlatformAdmin } from "../auth";
+import {
+  PLATFORM_MANAGE_ROLES,
+  PLATFORM_OWNER_ROLES,
+  currentUser,
+  requirePlatformAdmin,
+  requirePlatformRole,
+} from "../auth";
 import { clientInfo, recordAudit } from "../audit";
 import {
   collectCompanyR2Keys,
@@ -22,10 +28,10 @@ import {
 import { exportCompanyArchive } from "../company-export";
 import { auditStatement } from "../audit";
 import { allRows, countRows, oneRow } from "../db";
-import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
+import { ApiError, badRequest, conflict, forbidden, notFound, parseBody } from "../errors";
 import { listCompanies, provisionCompany } from "../provisioning";
 import { DEFAULT_COMPANY_ID, PLATFORM_COMPANY_ID } from "../tenant";
-import { hashPassword, nowIso, randomToken } from "../util";
+import { hashPassword, nowIso, randomToken, uuid } from "../util";
 import { LOGIN_MAX_FAILURES, LOGIN_WINDOW_MINUTES } from "./auth";
 
 const router = new Hono<AppEnv>();
@@ -54,8 +60,16 @@ const createCompanyBody = z.object({
   }),
 });
 
+/** Motivo obrigatório (1..200) das ações sensíveis da plataforma (Fase 1). */
+const reasonSchema = z
+  .string()
+  .trim()
+  .min(1, "Informe o motivo da ação.")
+  .max(200, "O motivo deve ter no máximo 200 caracteres.");
+
 const companyStatusBody = z.object({
   status: z.enum(["active", "suspended"]),
+  reason: reasonSchema,
 });
 
 /** Desbloqueio auditado de login (release 0.32.0): só e-mail + motivo. */
@@ -67,15 +81,65 @@ const resetLoginThrottleBody = z.object({
 /**
  * Confirmação da eliminação (release 0.29.0). A frase e o slug são
  * reconferidos manualmente na rota (400) e as contagens são revalidadas
- * contra o banco (409) antes de qualquer exclusão.
+ * contra o banco (409) antes de qualquer exclusão. Fase 1 acrescenta `reason`.
  */
 const deleteCompanyBody = z.object({
   confirmSlug: z.string().min(1).max(40),
   expectedTotalRows: z.number().int().min(0),
   confirmPhrase: z.string().min(1).max(20),
+  reason: reasonSchema,
 });
 
 const DELETE_CONFIRM_PHRASE = "ELIMINAR";
+
+/** Mensagem única da trava D-101 (empresa ativa não pode ser removida). */
+const COMPANY_ACTIVE_PROTECTED_MESSAGE =
+  "Empresa ativa em uso não pode ser removida. Suspenda a empresa, exporte os dados e conclua a janela de desligamento antes de eliminar.";
+
+/** Papéis que o Owner pode atribuir a um operador (nunca platform_owner). */
+const operatorRoleInput = z
+  .string()
+  .trim()
+  .transform((value) => {
+    switch (value) {
+      case "admin":
+      case "platform_admin":
+        return "platform_admin";
+      case "support":
+      case "platform_support":
+        return "platform_support";
+      case "reader":
+      case "platform_reader":
+        return "platform_reader";
+      default:
+        return value;
+    }
+  })
+  .pipe(z.enum(["platform_admin", "platform_support", "platform_reader"]));
+
+const createOperatorBody = z.object({
+  name: z.string().trim().min(2, "Informe o nome do operador.").max(120),
+  email: emailSchema,
+  roleCode: operatorRoleInput,
+});
+
+const updateOperatorBody = z.object({
+  roleCode: operatorRoleInput.optional(),
+  isActive: z.boolean().optional(),
+});
+
+const OPERATOR_ROLE_IDS: Record<string, string> = {
+  platform_admin: "role_platform_admin",
+  platform_support: "role_platform_support",
+  platform_reader: "role_platform_reader",
+};
+
+function readRequiredReasonQuery(c: { req: { url: string } }): string {
+  const raw = (new URL(c.req.url).searchParams.get("reason") ?? "").trim();
+  if (raw.length < 1) throw badRequest("Informe o motivo da ação.");
+  if (raw.length > 200) throw badRequest("O motivo deve ter no máximo 200 caracteres.");
+  return raw;
+}
 
 interface CompanyRow {
   id: string;
@@ -110,7 +174,7 @@ router.get("/companies", async (c) => {
  * chamada devolve a empresa existente com `created: false`, sem duplicar
  * usuário, perfil, configuração ou estrutura.
  */
-router.post("/companies", async (c) => {
+router.post("/companies", requirePlatformRole(...PLATFORM_MANAGE_ROLES), async (c) => {
   const actor = currentUser(c);
   const body = await parseBody(c, createCompanyBody);
   const info = clientInfo(c);
@@ -156,7 +220,7 @@ router.post("/companies", async (c) => {
  * reativação ou para a exportação/eliminação posteriores. A empresa de
  * plataforma nunca pode ser suspensa.
  */
-router.patch("/companies/:id/status", async (c) => {
+router.patch("/companies/:id/status", requirePlatformRole(...PLATFORM_MANAGE_ROLES), async (c) => {
   const actor = currentUser(c);
   const companyId = c.req.param("id");
   const body = await parseBody(c, companyStatusBody);
@@ -199,7 +263,8 @@ router.patch("/companies/:id/status", async (c) => {
     entityType: "company",
     entityId: company.id,
     before: { status: company.status },
-    after: { status: body.status },
+    after: { status: body.status, reason: body.reason },
+    reason: body.reason,
     ip: info.ip,
     userAgent: info.userAgent,
   });
@@ -217,9 +282,10 @@ router.patch("/companies/:id/status", async (c) => {
  * auditada (`company.export`) e restrita à empresa indicada. Ver
  * `docs/RETENCAO-LGPD.md`.
  */
-router.get("/companies/:id/export", async (c) => {
+router.get("/companies/:id/export", requirePlatformRole(...PLATFORM_MANAGE_ROLES), async (c) => {
   const actor = currentUser(c);
   const companyId = c.req.param("id");
+  const reason = readRequiredReasonQuery(c);
   const company = await findCompany(c.env.DB, companyId);
   if (!company) throw notFound("Empresa não encontrada.");
   if (company.id === PLATFORM_COMPANY_ID) {
@@ -255,7 +321,9 @@ router.get("/companies/:id/export", async (c) => {
       attachmentFiles: result.attachmentFiles,
       r2Objects: result.r2Objects,
       bytes: result.bytes.byteLength,
+      reason,
     },
+    reason,
     ip: info.ip,
     userAgent: info.userAgent,
   });
@@ -378,6 +446,12 @@ router.get("/companies/:id/deletion-preview", async (c) => {
   if (company.id === PLATFORM_COMPANY_ID) {
     throw badRequest("A empresa de plataforma não pode ser eliminada.");
   }
+  // Trava D-101: empresa ativa/em uso não entra no fluxo de eliminação.
+  if (company.status === "active") {
+    throw new ApiError(409, "COMPANY_ACTIVE_PROTECTED", COMPANY_ACTIVE_PROTECTED_MESSAGE, {
+      status: company.status,
+    });
+  }
 
   const bucket = (c.env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS ?? null;
   const preview = await previewCompanyDeletion(c.env.DB, bucket, company, nowIso());
@@ -402,13 +476,19 @@ router.get("/companies/:id/deletion-preview", async (c) => {
  * apaga as chaves R2 (falha de R2 não desfaz o D1: conta em `r2Failed`) e
  * audita `company.delete` na empresa de plataforma (sobrevive à eliminação).
  */
-router.delete("/companies/:id", async (c) => {
+router.delete("/companies/:id", requirePlatformRole(...PLATFORM_OWNER_ROLES), async (c) => {
   const actor = currentUser(c);
   const companyId = c.req.param("id");
   const company = await findCompany(c.env.DB, companyId);
   if (!company) throw notFound("Empresa não encontrada.");
   if (company.id === PLATFORM_COMPANY_ID) {
     throw badRequest("A empresa de plataforma não pode ser eliminada.");
+  }
+  // Trava D-101 (crítica): empresa ativa/em uso NÃO pode ser removida.
+  if (company.status === "active") {
+    throw new ApiError(409, "COMPANY_ACTIVE_PROTECTED", COMPANY_ACTIVE_PROTECTED_MESSAGE, {
+      status: company.status,
+    });
   }
   if (company.status !== "suspended") {
     throw conflict("Suspenda a empresa e exporte os dados antes de eliminar.", {
@@ -453,7 +533,8 @@ router.delete("/companies/:id", async (c) => {
       totalRows: counts.totalRows,
       tableCounts: counts.tableCounts,
     },
-    after: { deleted: true, r2Deleted: r2.deleted, r2Failed: r2.failed },
+    after: { deleted: true, r2Deleted: r2.deleted, r2Failed: r2.failed, reason: body.reason },
+    reason: body.reason,
     ip: info.ip,
     userAgent: info.userAgent,
   });
@@ -501,7 +582,7 @@ async function findSecurityTarget(
  * `login_failed` apenas a partir desse instante) e um resumo em `cmp_platform`
  * (`login.throttle.reset`) para a Auditoria do painel.
  */
-router.post("/security/reset-login-throttle", async (c) => {
+router.post("/security/reset-login-throttle", requirePlatformRole(...PLATFORM_MANAGE_ROLES), async (c) => {
   const actor = currentUser(c);
   const body = await parseBody(c, resetLoginThrottleBody);
   const email = body.email.trim().toLowerCase();
@@ -557,34 +638,50 @@ router.post("/security/reset-login-throttle", async (c) => {
  * memória os eventos de auth dos últimos 15 minutos (mais recentes primeiro)
  * e completa os dados do usuário/empresa/perfil.
  */
-router.get("/security/blocked-logins", async (c) => {
-  const generatedAt = nowIso();
-  const windowStart = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000).toISOString();
+interface BlockedGroup {
+  companyId: string;
+  email: string;
+  failCount: number;
+  lastAttemptAt: string | null;
+}
 
+/**
+ * Agrega os eventos de auth da janela de 15 min (mais recentes primeiro) e
+ * devolve os e-mails que atingiram o teto de falhas. O primeiro
+ * `login_throttle_reset` encontrado do mais recente para o mais antigo encerra
+ * a contagem do grupo. Reaproveitado por `blocked-logins` e pela Empresa 360°.
+ */
+async function computeBlockedGroups(
+  db: D1Database,
+  options: { companyId?: string } = {},
+): Promise<BlockedGroup[]> {
+  const windowStart = new Date(Date.now() - LOGIN_WINDOW_MINUTES * 60_000).toISOString();
+  const clauses = [
+    "module = 'auth'",
+    "action IN ('login_failed', 'login_throttle_reset')",
+    "entity_id IS NOT NULL",
+    "created_at > ?",
+  ];
+  const params: (string | number)[] = [windowStart];
+  if (options.companyId) {
+    clauses.push("company_id = ?");
+    params.push(options.companyId);
+  }
   const events = await allRows<{
     company_id: string;
     entity_id: string | null;
     action: string;
     created_at: string;
   }>(
-    c.env.DB,
+    db,
     `SELECT company_id, entity_id, action, created_at FROM audit_log
-      WHERE module = 'auth' AND action IN ('login_failed', 'login_throttle_reset')
-        AND entity_id IS NOT NULL AND created_at > ?
+      WHERE ${clauses.join(" AND ")}
       ORDER BY created_at DESC, id DESC
       LIMIT 5000`,
-    [windowStart],
+    params,
   );
 
-  // Agrega por empresa + e-mail processando do mais recente para o mais antigo:
-  // o primeiro `login_throttle_reset` encontrado encerra a contagem do grupo.
-  interface Group {
-    companyId: string;
-    email: string;
-    failCount: number;
-    lastAttemptAt: string | null;
-    counting: boolean;
-  }
+  interface Group extends BlockedGroup { counting: boolean }
   const groups = new Map<string, Group>();
   for (const event of events) {
     const email = String(event.entity_id);
@@ -609,9 +706,21 @@ router.get("/security/blocked-logins", async (c) => {
     group.failCount += 1;
   }
 
-  const blocked = [...groups.values()].filter(
-    (group) => group.failCount >= LOGIN_MAX_FAILURES && group.companyId !== PLATFORM_COMPANY_ID,
-  );
+  return [...groups.values()]
+    .filter(
+      (group) => group.failCount >= LOGIN_MAX_FAILURES && group.companyId !== PLATFORM_COMPANY_ID,
+    )
+    .map(({ companyId, email, failCount, lastAttemptAt }) => ({
+      companyId,
+      email,
+      failCount,
+      lastAttemptAt,
+    }));
+}
+
+router.get("/security/blocked-logins", async (c) => {
+  const generatedAt = nowIso();
+  const blocked = await computeBlockedGroups(c.env.DB);
 
   const emails = [...new Set(blocked.map((group) => group.email))];
   interface UserInfoRow {
@@ -679,7 +788,7 @@ router.get("/security/blocked-logins", async (c) => {
  * hora mesmo se o admin estiver bloqueado) — tudo num único batch auditado.
  * A senha temporária é devolvida UMA vez na resposta e nunca vai para auditoria.
  */
-router.post("/security/reset-user-password", async (c) => {
+router.post("/security/reset-user-password", requirePlatformRole(...PLATFORM_MANAGE_ROLES), async (c) => {
   const actor = currentUser(c);
   const body = await parseBody(c, resetLoginThrottleBody);
   const email = body.email.trim().toLowerCase();
@@ -795,6 +904,474 @@ router.get("/security/find-admin", async (c) => {
       roleCode: row.role_code,
     })),
   });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Fase 1 (0.33.0): overview, busca global, Empresa 360° e equipe             */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Contagens executivas da plataforma (somente metadados). `blockedNow` reusa a
+ * janela de 15 min existente; `storageBytesTotal` soma `attachments.size_bytes`.
+ */
+router.get("/overview", async (c) => {
+  const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const [companies, users, storage, blocked] = await Promise.all([
+    oneRow<{ total: number; active: number; suspended: number; recent: number }>(
+      c.env.DB,
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) AS active,
+              COALESCE(SUM(CASE WHEN status = 'suspended' THEN 1 ELSE 0 END), 0) AS suspended,
+              COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS recent
+         FROM companies WHERE id <> ?`,
+      [since30d, PLATFORM_COMPANY_ID],
+    ),
+    oneRow<{ total: number; active: number }>(
+      c.env.DB,
+      `SELECT COUNT(*) AS total,
+              COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) AS active
+         FROM users WHERE company_id <> ? AND deleted_at IS NULL`,
+      [PLATFORM_COMPANY_ID],
+    ),
+    oneRow<{ bytes: number }>(
+      c.env.DB,
+      `SELECT COALESCE(SUM(size_bytes), 0) AS bytes FROM attachments`,
+      [],
+    ),
+    computeBlockedGroups(c.env.DB),
+  ]);
+
+  return c.json({
+    companiesTotal: companies?.total ?? 0,
+    companiesActive: companies?.active ?? 0,
+    companiesSuspended: companies?.suspended ?? 0,
+    companiesNew30d: companies?.recent ?? 0,
+    usersTotal: users?.total ?? 0,
+    usersActive: users?.active ?? 0,
+    blockedNow: blocked.length,
+    storageBytesTotal: storage?.bytes ?? 0,
+  });
+});
+
+/**
+ * Busca global (Ctrl+K): empresas por slug/nome e usuários por nome/e-mail.
+ * Termo mínimo 2 caracteres, parâmetros bindados, `%`/`_`/`\` escapados no
+ * LIKE e LIMIT fixo. Nunca retorna conteúdo operacional nem `cmp_platform`.
+ */
+router.get("/search", async (c) => {
+  const raw = (new URL(c.req.url).searchParams.get("q") ?? "").trim();
+  if (raw.length < 2) throw badRequest("Informe ao menos 2 caracteres para buscar.");
+  if (raw.length > 120) throw badRequest("Termo de busca muito longo.");
+  const term = raw.toLowerCase();
+  const escaped = term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
+  const [companies, users] = await Promise.all([
+    allRows<{
+      id: string;
+      slug: string;
+      trade_name: string;
+      legal_name: string | null;
+      status: string;
+    }>(
+      c.env.DB,
+      `SELECT id, slug, trade_name, legal_name, status
+         FROM companies
+        WHERE id <> ?
+          AND (LOWER(slug) LIKE '%' || ? || '%' ESCAPE '\\'
+               OR LOWER(trade_name) LIKE '%' || ? || '%' ESCAPE '\\'
+               OR LOWER(COALESCE(legal_name, '')) LIKE '%' || ? || '%' ESCAPE '\\')
+        ORDER BY trade_name
+        LIMIT 10`,
+      [PLATFORM_COMPANY_ID, escaped, escaped, escaped],
+    ),
+    allRows<{
+      id: string;
+      name: string;
+      email: string;
+      company_id: string;
+      company_name: string | null;
+      company_slug: string | null;
+      role_code: string | null;
+      is_active: number;
+    }>(
+      c.env.DB,
+      `SELECT u.id, u.name, u.email, u.company_id,
+              c.trade_name AS company_name, c.slug AS company_slug,
+              r.code AS role_code, u.is_active
+         FROM users u
+         JOIN companies c ON c.id = u.company_id
+         LEFT JOIN roles r ON r.id = u.role_id
+        WHERE c.id <> ? AND u.deleted_at IS NULL
+          AND (LOWER(u.name) LIKE '%' || ? || '%' ESCAPE '\\'
+               OR LOWER(u.email) LIKE '%' || ? || '%' ESCAPE '\\')
+        ORDER BY u.name
+        LIMIT 15`,
+      [PLATFORM_COMPANY_ID, escaped, escaped],
+    ),
+  ]);
+
+  return c.json({
+    companies: companies.map((row) => ({
+      id: row.id,
+      slug: row.slug,
+      tradeName: row.trade_name,
+      legalName: row.legal_name ?? "",
+      status: row.status,
+    })),
+    users: users.map((row) => ({
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      companyId: row.company_id,
+      companyName: row.company_name ?? row.company_id,
+      companySlug: row.company_slug ?? "",
+      roleCode: row.role_code ?? null,
+      isActive: row.is_active === 1,
+    })),
+  });
+});
+
+/**
+ * Empresa 360° (Fase 1): apenas metadados agregados — nunca conteúdo de
+ * chamados/OS/mensagens/anexos. Reúne dados cadastrais, contagens de usuários,
+ * último login (auditoria de login da empresa), bloqueados agora (janela de
+ * 15 min), armazenamento (soma de `attachments.size_bytes`), histórico de
+ * ciclo de vida e trilha LGPD (exportação/eliminação) gravados em `cmp_platform`.
+ */
+router.get("/companies/:id/detail", async (c) => {
+  const companyId = c.req.param("id");
+  if (companyId === PLATFORM_COMPANY_ID) {
+    throw badRequest("A empresa de plataforma não possui página 360°.");
+  }
+  const company = await oneRow<{
+    id: string;
+    slug: string;
+    legal_name: string;
+    trade_name: string;
+    status: string;
+    plan: string;
+    created_at: string;
+  }>(
+    c.env.DB,
+    `SELECT id, slug, legal_name, trade_name, status, plan, created_at
+       FROM companies WHERE id = ?`,
+    [companyId],
+  );
+  if (!company) throw notFound("Empresa não encontrada.");
+
+  const [timezoneRow, users, lastLoginRow, storage, blockedGroups, lifecycleRows] =
+    await Promise.all([
+      oneRow<{ value: string }>(
+        c.env.DB,
+        `SELECT value FROM settings WHERE company_id = ? AND key = 'company.timezone'`,
+        [companyId],
+      ),
+      oneRow<{ total: number; active: number; admins: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN u.is_active = 1 THEN 1 ELSE 0 END), 0) AS active,
+                COALESCE(SUM(CASE WHEN u.is_active = 1 AND r.code = 'admin' THEN 1 ELSE 0 END), 0) AS admins
+           FROM users u
+           LEFT JOIN roles r ON r.id = u.role_id
+          WHERE u.company_id = ? AND u.deleted_at IS NULL`,
+        [companyId],
+      ),
+      oneRow<{ last_login_at: string | null }>(
+        c.env.DB,
+        `SELECT MAX(created_at) AS last_login_at FROM audit_log
+          WHERE company_id = ? AND module = 'auth' AND action = 'login'`,
+        [companyId],
+      ),
+      oneRow<{ count: number; bytes: number }>(
+        c.env.DB,
+        `SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS bytes
+           FROM attachments WHERE company_id = ?`,
+        [companyId],
+      ),
+      computeBlockedGroups(c.env.DB, { companyId }),
+      allRows<{
+        id: string;
+        module: string;
+        action: string;
+        actor_name: string;
+        result: string;
+        reason: string | null;
+        created_at: string;
+      }>(
+        c.env.DB,
+        `SELECT id, module, action, actor_name, result, reason, created_at
+           FROM audit_log
+          WHERE company_id = ? AND entity_id = ?
+          ORDER BY created_at DESC, id DESC
+          LIMIT 50`,
+        [PLATFORM_COMPANY_ID, companyId],
+      ),
+    ]);
+
+  let blockedNow: Array<{
+    userId: string;
+    email: string;
+    name: string;
+    roleCode: string | null;
+    failCount: number;
+    lastAttemptAt: string | null;
+  }> = [];
+  if (blockedGroups.length > 0) {
+    const blockedByEmail = new Map(blockedGroups.map((group) => [group.email, group]));
+    const rows = await allRows<{
+      id: string;
+      name: string;
+      email: string;
+      role_code: string | null;
+    }>(
+      c.env.DB,
+      `SELECT u.id, u.name, u.email, r.code AS role_code
+         FROM users u LEFT JOIN roles r ON r.id = u.role_id
+        WHERE u.company_id = ?`,
+      [companyId],
+    );
+    blockedNow = rows.flatMap((row) => {
+      const group = blockedByEmail.get(row.email);
+      if (!group) return [];
+      return [
+        {
+          userId: row.id,
+          email: row.email,
+          name: row.name,
+          roleCode: row.role_code ?? null,
+          failCount: group.failCount,
+          lastAttemptAt: group.lastAttemptAt,
+        },
+      ];
+    });
+  }
+
+  const lifecycle = lifecycleRows.map((row) => ({
+    id: row.id,
+    module: row.module,
+    action: row.action,
+    actorName: row.actor_name,
+    result: row.result,
+    reason: row.reason,
+    createdAt: row.created_at,
+  }));
+  const lgpd = lifecycle.filter(
+    (item) => item.action === "company.export" || item.action === "company.delete",
+  );
+
+  return c.json({
+    company: {
+      id: company.id,
+      slug: company.slug,
+      legalName: company.legal_name,
+      tradeName: company.trade_name,
+      status: company.status,
+      plan: company.plan,
+      createdAt: company.created_at,
+      timezone: timezoneRow?.value ?? "America/Sao_Paulo",
+    },
+    users: {
+      total: users?.total ?? 0,
+      active: users?.active ?? 0,
+      admins: users?.admins ?? 0,
+    },
+    lastLoginAt: lastLoginRow?.last_login_at ?? null,
+    blockedNow,
+    storage: {
+      attachmentsCount: storage?.count ?? 0,
+      bytes: storage?.bytes ?? 0,
+    },
+    lifecycle,
+    lgpd,
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Equipe da plataforma — somente o Owner gerencia                            */
+/* -------------------------------------------------------------------------- */
+
+interface OperatorRow {
+  id: string;
+  name: string;
+  email: string;
+  role_code: string;
+  is_active: number;
+  must_change_password: number;
+  created_at: string;
+  last_login_at: string | null;
+}
+
+function mapOperator(row: OperatorRow) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    roleCode: row.role_code,
+    isActive: row.is_active === 1,
+    mustChangePassword: row.must_change_password === 1,
+    createdAt: row.created_at,
+    lastLoginAt: row.last_login_at,
+  };
+}
+
+async function findOperator(db: D1Database, id: string): Promise<OperatorRow | null> {
+  return oneRow<OperatorRow>(
+    db,
+    `SELECT u.id, u.name, u.email, r.code AS role_code, u.is_active,
+            u.must_change_password, u.created_at, u.last_login_at
+       FROM users u JOIN roles r ON r.id = u.role_id
+      WHERE u.id = ? AND u.company_id = ? AND u.is_platform_admin = 1`,
+    [id, PLATFORM_COMPANY_ID],
+  );
+}
+
+router.get("/operators", requirePlatformRole(...PLATFORM_OWNER_ROLES), async (c) => {
+  const rows = await allRows<OperatorRow>(
+    c.env.DB,
+    `SELECT u.id, u.name, u.email, r.code AS role_code, u.is_active,
+            u.must_change_password, u.created_at, u.last_login_at
+       FROM users u JOIN roles r ON r.id = u.role_id
+      WHERE u.company_id = ? AND u.is_platform_admin = 1
+      ORDER BY CASE WHEN r.code = 'platform_owner' THEN 0 ELSE 1 END, u.name`,
+    [PLATFORM_COMPANY_ID],
+  );
+  return c.json({ items: rows.map(mapOperator) });
+});
+
+router.post("/operators", requirePlatformRole(...PLATFORM_OWNER_ROLES), async (c) => {
+  const actor = currentUser(c);
+  const body = await parseBody(c, createOperatorBody);
+  const email = body.email.trim().toLowerCase();
+
+  const existing = await oneRow<{ id: string }>(c.env.DB, `SELECT id FROM users WHERE email = ?`, [
+    email,
+  ]);
+  if (existing) {
+    throw conflict("E-mail já cadastrado.");
+  }
+
+  const roleId = OPERATOR_ROLE_IDS[body.roleCode];
+  if (!roleId) throw badRequest("Papel inválido.");
+  const temporary = `Pl-${randomToken(18)}`;
+  const { hash, salt, iterations } = await hashPassword(temporary);
+  const ts = nowIso();
+  const id = `usr_${uuid()}`;
+  const info = clientInfo(c);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `INSERT INTO users
+         (id, company_id, name, email, password_hash, password_salt, password_iterations,
+          role_id, unit_id, department_id, is_active, must_change_password, is_platform_admin,
+          created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 1, 1, 1, ?, ?)`,
+    ).bind(id, PLATFORM_COMPANY_ID, body.name, email, hash, salt, iterations, roleId, ts, ts),
+    auditStatement(c.env.DB, {
+      companyId: PLATFORM_COMPANY_ID,
+      actor: { id: actor.id, name: actor.name },
+      module: "platform",
+      action: "operator.create",
+      entityType: "user",
+      entityId: id,
+      after: { email, roleCode: body.roleCode },
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+  ]);
+
+  const created = await findOperator(c.env.DB, id);
+  return c.json(
+    {
+      operator: created ? mapOperator(created) : { id, name: body.name, email, roleCode: body.roleCode, isActive: true, mustChangePassword: true, createdAt: ts, lastLoginAt: null },
+      // Senha temporária devolvida UMA vez na resposta; nunca vai para auditoria/log.
+      temporaryPassword: temporary,
+    },
+    201,
+  );
+});
+
+router.patch("/operators/:id", requirePlatformRole(...PLATFORM_OWNER_ROLES), async (c) => {
+  const actor = currentUser(c);
+  const target = await findOperator(c.env.DB, c.req.param("id"));
+  if (!target) throw notFound("Operador não encontrado.");
+  if (target.role_code === "platform_owner" || target.id === actor.id) {
+    throw forbidden("A conta do titular e a própria conta não podem ser alteradas.");
+  }
+
+  const body = await parseBody(c, updateOperatorBody);
+  if (body.roleCode === undefined && body.isActive === undefined) {
+    throw badRequest("Informe o papel ou a situação do operador.");
+  }
+  const nextRole = body.roleCode ?? target.role_code;
+  const nextRoleId = OPERATOR_ROLE_IDS[nextRole];
+  if (!nextRoleId) throw badRequest("Papel inválido.");
+  const nextActive = body.isActive === undefined ? target.is_active === 1 : body.isActive;
+  const ts = nowIso();
+  const info = clientInfo(c);
+
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `UPDATE users SET role_id = ?, is_active = ?, updated_at = ?
+        WHERE id = ? AND company_id = ? AND is_platform_admin = 1`,
+    ).bind(nextRoleId, nextActive ? 1 : 0, ts, target.id, PLATFORM_COMPANY_ID),
+  ];
+  if (!nextActive) {
+    statements.push(c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(target.id));
+  }
+  statements.push(
+    auditStatement(c.env.DB, {
+      companyId: PLATFORM_COMPANY_ID,
+      actor: { id: actor.id, name: actor.name },
+      module: "platform",
+      action: "operator.update",
+      entityType: "user",
+      entityId: target.id,
+      before: { roleCode: target.role_code, isActive: target.is_active === 1 },
+      after: { roleCode: nextRole, isActive: nextActive },
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+  );
+  await c.env.DB.batch(statements);
+
+  const updated = await findOperator(c.env.DB, target.id);
+  return c.json({ operator: updated ? mapOperator(updated) : null });
+});
+
+router.post("/operators/:id/reset-password", requirePlatformRole(...PLATFORM_OWNER_ROLES), async (c) => {
+  const actor = currentUser(c);
+  const target = await findOperator(c.env.DB, c.req.param("id"));
+  if (!target) throw notFound("Operador não encontrado.");
+  if (target.role_code === "platform_owner" || target.id === actor.id) {
+    throw forbidden("A conta do titular e a própria conta não podem ser alteradas.");
+  }
+
+  const temporary = `Pl-${randomToken(18)}`;
+  const { hash, salt, iterations } = await hashPassword(temporary);
+  const ts = nowIso();
+  const info = clientInfo(c);
+
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE users SET password_hash = ?, password_salt = ?, password_iterations = ?,
+              must_change_password = 1, updated_at = ?
+        WHERE id = ? AND company_id = ? AND is_platform_admin = 1`,
+    ).bind(hash, salt, iterations, ts, target.id, PLATFORM_COMPANY_ID),
+    c.env.DB.prepare(`DELETE FROM sessions WHERE user_id = ?`).bind(target.id),
+    auditStatement(c.env.DB, {
+      companyId: PLATFORM_COMPANY_ID,
+      actor: { id: actor.id, name: actor.name },
+      module: "platform",
+      action: "operator.reset_password",
+      entityType: "user",
+      entityId: target.id,
+      after: { email: target.email },
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+  ]);
+
+  return c.json({ ok: true, email: target.email, temporaryPassword: temporary });
 });
 
 export default router;

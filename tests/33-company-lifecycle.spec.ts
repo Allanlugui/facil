@@ -323,16 +323,18 @@ describe("33: ciclo de vida da empresa — suspensao e exportacao (Fase F6)", ()
     // Somente a conta de plataforma pode suspender; anonimo 401, tenant 403.
     const anon = await new Api().patch(`/api/platform/companies/${COMPANY_B_ID}/status`, {
       status: "suspended",
+      reason: "Teste de suspensão",
     });
     expect(anon.status).toBe(401);
     const tenantTry = await adminA.api.patch(`/api/platform/companies/${COMPANY_B_ID}/status`, {
       status: "suspended",
+      reason: "Teste de suspensão",
     });
     expect(tenantTry.status).toBe(403);
 
     const suspended = await platform.api.patch<{
       company: { id: string; slug: string; name: string; status: string };
-    }>(`/api/platform/companies/${COMPANY_B_ID}/status`, { status: "suspended" });
+    }>(`/api/platform/companies/${COMPANY_B_ID}/status`, { status: "suspended", reason: "Teste de suspensão" });
     expect(suspended.status).toBe(200);
     expect(suspended.body.company).toEqual({
       id: COMPANY_B_ID,
@@ -404,17 +406,19 @@ describe("33: ciclo de vida da empresa — suspensao e exportacao (Fase F6)", ()
     // A empresa de plataforma nao pode ser suspensa; empresa inexistente 404.
     const platformTry = await platform.api.patch(`/api/platform/companies/${PLATFORM_COMPANY_ID}/status`, {
       status: "suspended",
+      reason: "Teste de suspensão",
     });
     expect(platformTry.status).toBe(400);
     const missing = await platform.api.patch("/api/platform/companies/cmp_inexistente/status", {
       status: "suspended",
+      reason: "Teste de suspensão",
     });
     expect(missing.status).toBe(404);
 
     // Reativar devolve o acesso; a sessao antiga continua invalida (foi apagada).
     const resumed = await platform.api.patch<{ company: { status: string } }>(
       `/api/platform/companies/${COMPANY_B_ID}/status`,
-      { status: "active" },
+      { status: "active", reason: "Teste de reativação" },
     );
     expect(resumed.status).toBe(200);
     expect(resumed.body.company.status).toBe("active");
@@ -502,12 +506,12 @@ describe("33: ciclo de vida da empresa — suspensao e exportacao (Fase F6)", ()
     // Usuario de tenant nao exporta; anonimo 401; plataforma nao exporta a si.
     // (A negativa do tenant grava auditoria na empresa dele, por isso as
     // contagens do banco sao lidas DEPOIS destas chamadas.)
-    expect((await adminA.api.get(`/api/platform/companies/${DEFAULT_COMPANY_ID}/export`)).status).toBe(403);
-    expect((await new Api().get(`/api/platform/companies/${DEFAULT_COMPANY_ID}/export`)).status).toBe(401);
+    expect((await adminA.api.get(`/api/platform/companies/${DEFAULT_COMPANY_ID}/export?reason=Teste`)).status).toBe(403);
+    expect((await new Api().get(`/api/platform/companies/${DEFAULT_COMPANY_ID}/export?reason=Teste`)).status).toBe(401);
     expect(
-      (await platform.api.get(`/api/platform/companies/${PLATFORM_COMPANY_ID}/export`)).status,
+      (await platform.api.get(`/api/platform/companies/${PLATFORM_COMPANY_ID}/export?reason=Teste`)).status,
     ).toBe(400);
-    expect((await platform.api.get("/api/platform/companies/cmp_inexistente/export")).status).toBe(404);
+    expect((await platform.api.get("/api/platform/companies/cmp_inexistente/export?reason=Teste")).status).toBe(404);
 
     // Contagens reais do banco para conferir contra o manifest.
     const dbCounts = new Map<string, number>();
@@ -520,7 +524,7 @@ describe("33: ciclo de vida da empresa — suspensao e exportacao (Fase F6)", ()
     }
 
     // Exportacao da empresa A.
-    const exportA = await platform.api.fetchRaw("GET", `/api/platform/companies/${DEFAULT_COMPANY_ID}/export`);
+    const exportA = await platform.api.fetchRaw("GET", `/api/platform/companies/${DEFAULT_COMPANY_ID}/export?reason=Teste`);
     expect(exportA.status).toBe(200);
     expect(exportA.headers.get("content-type")).toBe("application/zip");
     expect(exportA.headers.get("content-disposition")).toMatch(
@@ -605,7 +609,7 @@ describe("33: ciclo de vida da empresa — suspensao e exportacao (Fase F6)", ()
     expect([...zipA.keys()].some((name) => name.includes(COMPANY_B_ID))).toBe(false);
 
     // Exportacao da empresa B: tem os dados proprios, nao tem os da A.
-    const exportB = await platform.api.fetchRaw("GET", `/api/platform/companies/${COMPANY_B_ID}/export`);
+    const exportB = await platform.api.fetchRaw("GET", `/api/platform/companies/${COMPANY_B_ID}/export?reason=Teste`);
     expect(exportB.status).toBe(200);
     const zipB = readZip(new Uint8Array(await exportB.arrayBuffer()));
     const manifestB = parseJsonEntry(zipB, "manifest.json") as {

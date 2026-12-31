@@ -206,9 +206,32 @@ export const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
   await next();
 });
 
+/** Papéis fixos de operador da equipe da plataforma (Fase 1, D-100). */
+export const PLATFORM_ROLE_CODES = [
+  "platform_owner",
+  "platform_admin",
+  "platform_support",
+  "platform_reader",
+] as const;
+export type PlatformRole = (typeof PLATFORM_ROLE_CODES)[number];
+
+export function isPlatformRole(value: unknown): value is PlatformRole {
+  return typeof value === "string" && (PLATFORM_ROLE_CODES as readonly string[]).includes(value);
+}
+
+/** Papéis que podem mutar empresas/segurança (owner + admin). */
+export const PLATFORM_MANAGE_ROLES: readonly PlatformRole[] = ["platform_owner", "platform_admin"];
+/** Papéis de leitura (qualquer operador de staff vê os GETs de plataforma). */
+export const PLATFORM_STAFF_ROLES: readonly PlatformRole[] = PLATFORM_ROLE_CODES;
+/** Ações exclusivas do titular (eliminar empresa, gerir equipe). */
+export const PLATFORM_OWNER_ROLES: readonly PlatformRole[] = ["platform_owner"];
+
 /**
  * Exige a conta de plataforma (super-admin, D-84) e a empresa pseudo-tenant
  * dedicada a ela. Nao concede acesso a nenhum dado de empresa cliente.
+ * Fase 1 (0.33.0): aceita os quatro papeis fixos da equipe da plataforma
+ * (`platform_owner|platform_admin|platform_support|platform_reader`); o gate
+ * fino por rota e `requirePlatformRole`.
  */
 export const requirePlatformAdmin = createMiddleware<AppEnv>(async (c, next) => {
   const user = c.get("user");
@@ -216,7 +239,7 @@ export const requirePlatformAdmin = createMiddleware<AppEnv>(async (c, next) => 
   if (
     !user.isPlatformAdmin ||
     user.companyId !== PLATFORM_COMPANY_ID ||
-    user.roleCode !== "platform_admin"
+    !isPlatformRole(user.roleCode)
   ) {
     await recordPlatformDenial(c, user, "platform_access_denied");
     throw forbidden("Acesso restrito à administração da plataforma.");
@@ -226,6 +249,31 @@ export const requirePlatformAdmin = createMiddleware<AppEnv>(async (c, next) => 
   }
   await next();
 });
+
+/**
+ * Gate por rota da matriz de papeis da plataforma (Fase 1). Roda depois de
+ * `requirePlatformAdmin`; nega com 403 e grava a negacao na auditoria de
+ * `cmp_platform` (`platform_role_denied`).
+ */
+export function requirePlatformRole(...roles: PlatformRole[]) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const user = c.get("user");
+    if (!user) throw unauthorized();
+    if (
+      !user.isPlatformAdmin ||
+      user.companyId !== PLATFORM_COMPANY_ID ||
+      !isPlatformRole(user.roleCode) ||
+      !roles.includes(user.roleCode)
+    ) {
+      await recordPlatformDenial(c, user, "platform_role_denied");
+      throw forbidden("Ação não permitida para o seu papel na plataforma.");
+    }
+    if (user.mustChangePassword) {
+      throw passwordChangeRequired();
+    }
+    await next();
+  });
+}
 
 /**
  * Negativas de fronteira da conta de plataforma vao para a auditoria da

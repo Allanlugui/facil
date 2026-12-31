@@ -142,7 +142,7 @@ describe("35a: GET /api/platform/audit (escopo cmp_platform)", () => {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const exported = await platform.api.fetchRaw(
         "GET",
-        `/api/platform/companies/${DEFAULT_COMPANY_ID}/export`,
+        `/api/platform/companies/${DEFAULT_COMPANY_ID}/export?reason=Teste`,
       );
       expect(exported.status).toBe(200);
       await exported.arrayBuffer();
