@@ -7,6 +7,8 @@ Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pend
 - [x] Correção publicada na **0.33.1** (31/12/2026): link genérico `/login` sempre Facil;
       link personalizado `/acesso/<slug>` abre com a marca do cliente; assets de tenant
       exigem sessão do tenant ou assinatura válida (anônimo 401)
+- [x] Layout de login lateral/flutuante implementado localmente, avaliado pelo titular e
+      **REJEITADO** ("feio"); deploy 0.33.2 revertido via rollback para a 0.33.1 e tag removida
 - [ ] **Validar (titular, aba anônima/InPrivate):** abrir `/login` (só Facil, sem CorpServices)
       e `/acesso/corpservices` (marca da CorpServices antes do login)
 

@@ -2403,3 +2403,11 @@ a identidade do cliente so pode carregar **apos a autenticacao** dele.
   read-only: URLs assinadas de 30 dias no AppMeta funcionam nos <Image>; cache antigo do app
   volta ao normal no proximo /me. Pendente apenas a validacao do titular nos dois links em
   aba anonima.
+
+- **Adendo 31/12/2026 (correcao da linha do tempo):** a verificacao inicial do primario ocorreu
+  DEPOIS do rollback e concluiu errado que nao houve deploy. A lista de deployments do Worker
+  acil agora confirma: deploy do layout rejeitado as 17:40Z (21ab28b1-8973-4f8b-8459-4b3f5d021aba,
+  antes da ordem de segurar chegar), rollback as 18:34Z para ef2612aa (0.33.1, 100% atual).
+  A foto do titular (15:36 -03, rodape v0.33.2) era a aba com bundle em cache do deploy
+  rejeitado. Estado final: producao na 0.33.1 com o layout anterior, tag v0.33.2 removida do
+  GitHub, main com o commit de revert no topo (conteudo 0.33.1). Modificacao descartada.
