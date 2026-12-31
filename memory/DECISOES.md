@@ -2411,3 +2411,29 @@ a identidade do cliente so pode carregar **apos a autenticacao** dele.
   A foto do titular (15:36 -03, rodape v0.33.2) era a aba com bundle em cache do deploy
   rejeitado. Estado final: producao na 0.33.1 com o layout anterior, tag v0.33.2 removida do
   GitHub, main com o commit de revert no topo (conteudo 0.33.1). Modificacao descartada.
+
+## D-104 - Fase 2 solicitada: suporte direto a plataforma so pelo admin do cliente, aba extra no suporte existente (31/12/2026) - PESQUISA EM ANDAMENTO
+
+O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras novas explicitas:
+
+- **Quem abre:** somente **administradores do sistema da empresa cliente** tem a ferramenta para
+  abrir solicitacao direto para a plataforma (pedir ajuda e receber atendimento). Usuario comum
+  NAO abre chamado para a plataforma - continua usando o suporte interno da propria empresa.
+- **Onde abre:** no **Facil**, numa **aba extra dentro da Central de Suporte que ja existe**
+  (/ajuda), reutilizando o mesmo chat, anexos e trilha de mensagens ja provados. O chamado do
+  admin e direcionado a plataforma (udience='platform' sobre o support_requests, desenho da
+  Fase 2/3.2 do plano aprovado) e respondido pela equipe **diretamente pelo Painel**.
+- **Ferramentas de resolucao (pedido do titular):** antes de implementar, buscar **que tipo de
+  situacao acontece quando um cliente pede ajuda**, imaginar/prever situacoes futuras e prever
+  as ferramentas no painel para a equipe resolver qualquer problema, manter o site funcionando e
+  a satisfacao dos clientes. Pesquisa de cenarios/taxonomia/ferramentas delegada ao researcher
+  em 31/12/2026; o desenho da Fase 2 sai dela + da auditoria do suporte atual.
+- **Auditoria do suporte atual (31/12):** POST /api/support/requests mistura fluxo publico
+  (senha perdida) e interno; qualquer logado abre help interno; a fila exige support.manage
+  **da mesma empresa** (staffIds/staffEmails por company) - o canal novo precisa de gate de
+  admin do tenant + udience='platform' invisivel ao suporte interno da empresa (so solicitante
+  admin + equipe da plataforma veem), reusando sala tempo real (Durable Object por solicitacao),
+  anexos R2 do tenant e email_outbox na mesma transacao.
+- **Gate de publicacao (licao do incidente do layout 0.33.2):** Fase 2 implementa e entrega
+  preview/evidencias para o titular avaliar **antes** de qualquer deploy; nada vai a producao sem
+  revisao dele.

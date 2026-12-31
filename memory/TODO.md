@@ -71,6 +71,10 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
 - [ ] **Validar no PC (titular):** Ctrl+F5 no Painel → login com senha + **mesmo autenticador de
       hoje** → conferir Visão Geral (KPIs), Empresas → Ver 360° (CorpServices), menu Equipe
       (sua conta como Titular/Owner), Ctrl+K, e tentar Eliminar na empresa ativa (deve bloquear)
+- [ ] **Fase 2 — Comunicação equipe↔clientes (solicitada 31/12/2026, D-104):** pesquisa de
+      cenários/ferramentas → desenho → implementação (aba extra no suporte do Facil +
+      caixa no Painel) → **preview avaliado pelo titular antes de publicar**. Regra do
+      titular: só **administrador do cliente** abre chamado para a plataforma
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
 ## SAAS MULTI-TENANT (26/12/2026) — F1-F4/F6 executadas; F7 EXECUTADA (30/12/2026); fila pós-F7 abaixo
