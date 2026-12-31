@@ -50,8 +50,10 @@ Desktop-only (D-99) vale para tudo. Auditoria local feita em 30/12: Painel 1.2.1
 Empresas, Auditoria e Acessos e bloqueios; o suporte atual do Facil (`support_requests`) é interno
 da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a desenhar.
 
-- [ ] Plano/projeto completo do Painel entregue ao titular (arquivo em `docs/` do Painel +
-      registro D-100 em `DECISOES.md`) e **aprovado por ele** antes de implementar
+- [x] Plano/projeto completo do Painel entregue ao titular em 31/12/2026
+      (`FacilPainel\docs\PLANO-PAINEL-COMPLETO.md`, commit `b7d884f`; registro D-100)
+- [ ] **Aprovação do titular do plano** (ordem Fases 1→2→3; eliminar empresa só Owner?;
+      equipe/papéis; canal estendendo `support_requests`?) — implementar só depois
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
 ## SAAS MULTI-TENANT (26/12/2026) — F1-F4/F6 executadas; F7 EXECUTADA (30/12/2026); fila pós-F7 abaixo

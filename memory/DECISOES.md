@@ -2291,3 +2291,16 @@ aprovado por ele, depois implementacao por fases.
   (researcher) em andamento com o ajuste de equipe recebido em 31/12; plano a entregar em arquivo
   no repo D:\DEV\Opencode\FacilPainel\docs\ + resumo ao titular. Nada sera implementado antes
   da aprovacao dele.
+
+- **Adendo 31/12/2026 - plano entregue, aguardando aprovacao:** pesquisa de referencias concluida
+  (researcher, relatorio filtrado pela realidade do Facil) e confrontada com o codigo. Plano em
+  D:\DEV\Opencode\FacilPainel\docs\PLANO-PAINEL-COMPLETO.md (commit 7d884f): 5 blocos
+  (Empresas 360o, Comunicacao, Acessos e bloqueios, Saude e uso, Equipe+Auditoria) em Fases
+  1->2->3; Fase 4 billing/F8 depois; Fase 5 impersonacao opcional (recomendado nao fazer).
+  Achados que moldam o plano: equirePlatformAdmin exige oleCode='platform_admin'
+  (src/worker/auth.ts:219) - Fase 1 reescreve autorizacao por papel no servidor e TOTP por
+  operador com migracao transparente do titular; canal cliente->equipe estende
+  support_requests com udience='platform' reusando sala tempo real/anexos R2/email_outbox
+  ja provados, sem tocar no suporte interno de cada empresa. Nada implementado; proximos passos
+  dependem da aprovacao do titular (ordem das fases, quem elimina empresa, equipe/papeis,
+  desenho do canal).
