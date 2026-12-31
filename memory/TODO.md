@@ -56,7 +56,11 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       D-101: cliente ativo/em uso NÃO pode ser removido (eliminação bloqueada enquanto
       `status='active'`). Premissas aprovadas: ordem Fases 1→2→3, eliminar só Owner,
       canal estendendo `support_requests`; equipe inicial só o titular.
-- [ ] Implementar **Fase 1** do plano (fundação) e publicar; validar no PC com o titular
+- [x] Implementar **Fase 1** do plano (fundação) e publicar — Facil 0.33.0 + Painel 1.3.0 em
+      produção (31/12/2026, D-102); trava D-101 provada em teste+E2E+produção read-only
+- [ ] **Validar no PC (titular):** Ctrl+F5 no Painel → login com senha + **mesmo autenticador de
+      hoje** → conferir Visão Geral (KPIs), Empresas → Ver 360° (CorpServices), menu Equipe
+      (sua conta como Titular/Owner), Ctrl+K, e tentar Eliminar na empresa ativa (deve bloquear)
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
 ## SAAS MULTI-TENANT (26/12/2026) — F1-F4/F6 executadas; F7 EXECUTADA (30/12/2026); fila pós-F7 abaixo

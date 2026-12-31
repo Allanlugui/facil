@@ -2324,3 +2324,31 @@ nova, literal: **o cliente que ja esta ativo e utilizando o sistema nao deve ser
   Equipe, Empresa 360o com metadados, KPIs/busca global, layout desktop fixo e a trava acima)
   delegada ao dev em 31/12/2026, com publicacao e validacao do titular no PC antes da Fase 2.
   FacilPainel segue desktop-only (D-99).
+
+## D-102 - Fase 1 do Painel publicada (Facil 0.33.0 + Painel 1.3.0); validacao do titular pendente (31/12/2026)
+
+Executada e publicada a Fase 1 (fundacao) do plano aprovado (D-100/D-101):
+
+- **Facil 0.33.0** (commit 99f7cc7, tag 0.33.0, deploy 3317805-e87f-471a-827e-a08f52b17d55):
+  migration  040_platform_operator_roles; papeis platform_owner|platform_admin|platform_support|
+  platform_reader em cmp_platform com llanestq@gmail.com promovido a owner no D1 remoto;
+  equirePlatformAdmin por papel + equirePlatformRole com matriz no servidor (GETs staff;
+  mutacoes owner+admin; eliminar so owner; operadores so owner); motivo obrigatorio em
+  suspender/exportar/eliminar; **trava D-101** (ativa -> 409 COMPANY_ACTIVE_PROTECTED no
+  preview e no delete, nada excluido; suspensa elimina como antes); endpoints novos
+  /overview, /search, /companies/:id/detail (so metadados) e /operators* com senha
+  temporaria 1x fora de auditoria. Testes 45 arquivos/309 verdes (spec nova 43 com 6 casos).
+- **Painel 1.3.0** (commit local 865cc4, deploy 4f03b98-7e20-4efe-969f-5b8fe3c3b2ea): sessao
+  com papel do operador, gates BFF/UI por papel, TOTP por operador (	otp:config:{userId}) com
+  migracao transparente da chave legada do titular (mesmo segredo provado localmente), tela
+  Equipe, Empresa 360o, KPIs na Visao Geral, busca global Ctrl+K, layout desktop fixo sem a
+  barra estreita (D-99), dialogo de eliminar bloqueado para empresa ativa e com
+  motivo+senha para suspensa. Testes 6 arquivos/47 verdes (spec nova phase1 com 7 casos).
+- **Verificacao:** E2E local 2 Workers isolados 27/27 asserts (owner/support/reader reais,
+  matriz 403, operador criado logando com TOTP proprio, re-login do owner com o mesmo
+  autenticador); screenshots conferidos pelo primario (dialogo D-101 sem botao de confirmar;
+  pagina 360o) em D:\backups\verificacao-fase1-painel-0.33.0-1.3.0\shots\; producao conferida
+  pelo primario (build-info 0.33.0, health do painel 1.3.0, anonimo 401).
+- **NAO VALIDADO:** login real do titular em producao no PC apos a migracao da chave TOTP - e o
+  proximo passo dele; se o codigo dele for recusado, a recuperacao por e-mail (320) continua
+  disponivel na tela do autenticador. Fase 2 (comunicacao) nao iniciada.
