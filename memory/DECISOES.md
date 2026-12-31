@@ -2304,3 +2304,23 @@ aprovado por ele, depois implementacao por fases.
   ja provados, sem tocar no suporte interno de cada empresa. Nada implementado; proximos passos
   dependem da aprovacao do titular (ordem das fases, quem elimina empresa, equipe/papeis,
   desenho do canal).
+
+## D-101 - Plano do Painel APROVADO pelo titular; cliente ativo/em uso NAO pode ser removido (31/12/2026) - APROVADO, FASE 1 EM IMPLEMENTACAO
+
+O titular respondeu "Aprovado" ao plano completo do Painel (D-100) e acrescentou uma regra
+nova, literal: **o cliente que ja esta ativo e utilizando o sistema nao deve ser removido**.
+
+- **Trava de remocao (regra permanente):** a eliminacao de empresa fica bloqueada no SERVIDOR
+  enquanto companies.status = 'active' - a rota de preview/eliminacao responde 409 com a
+  orientacao de suspender, exportar os dados e concluir a janela de desligamento antes de
+  eliminar. Vale para qualquer cliente ativo (inclui a CorpServices), nao e protecao de uma
+  empresa especifica gravada no codigo. Suspender/reativar continuam operacoes normais do
+  dono (reversiveis); "remover" aqui e a eliminacao definitiva LGPD.
+- **Premissas aprovadas junto:** ordem Fases 1->2->3 do plano; eliminar empresa restrito ao
+  papel Owner; canal cliente->equipe estendendo support_requests com udience='platform'
+  (Fase 2); equipe inicial do painel = so o titular, com operadores criaveis depois na tela
+  Equipe (Fase 1), cada um com login + TOTP proprios.
+- **Execucao:** Fase 1 (fundacao: papeis de operador no servidor, TOTP por operador, tela
+  Equipe, Empresa 360o com metadados, KPIs/busca global, layout desktop fixo e a trava acima)
+  delegada ao dev em 31/12/2026, com publicacao e validacao do titular no PC antes da Fase 2.
+  FacilPainel segue desktop-only (D-99).

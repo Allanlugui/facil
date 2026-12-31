@@ -52,8 +52,11 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
 
 - [x] Plano/projeto completo do Painel entregue ao titular em 31/12/2026
       (`FacilPainel\docs\PLANO-PAINEL-COMPLETO.md`, commit `b7d884f`; registro D-100)
-- [ ] **Aprovação do titular do plano** (ordem Fases 1→2→3; eliminar empresa só Owner?;
-      equipe/papéis; canal estendendo `support_requests`?) — implementar só depois
+- [x] **Aprovação do titular do plano — APROVADO em 31/12/2026** ("Aprovado"), com a trava
+      D-101: cliente ativo/em uso NÃO pode ser removido (eliminação bloqueada enquanto
+      `status='active'`). Premissas aprovadas: ordem Fases 1→2→3, eliminar só Owner,
+      canal estendendo `support_requests`; equipe inicial só o titular.
+- [ ] Implementar **Fase 1** do plano (fundação) e publicar; validar no PC com o titular
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
 ## SAAS MULTI-TENANT (26/12/2026) — F1-F4/F6 executadas; F7 EXECUTADA (30/12/2026); fila pós-F7 abaixo
