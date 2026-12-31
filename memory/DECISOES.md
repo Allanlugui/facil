@@ -2391,3 +2391,15 @@ a identidade do cliente so pode carregar **apos a autenticacao** dele.
   restrito a resolver a marca (allowlist de apresentacao) para o login via link personalizado,
   com URLs de assets assinadas de curta duracao emitidas nessa resposta; assets continuam
   exigindo sessao do tenant ou assinatura valida (anonimo sem assinatura 401, outro tenant 404).
+
+- **Encerramento da correcao em producao (31/12/2026, 0.33.1):** commit 13fad25, tag 0.33.1,
+  deploy ef2612aa-8880-4f79-855d-7b1912701de4; segredo BRANDING_ASSET_URL_SECRET criado em
+  producao (nome conferido, valor nunca impresso). Regra final: / e /login = produto Facil;
+  /acesso/<slug> = marca do cliente pre-login via endpoint allowlist com URLs assinadas de
+  30 min; assets de tenant = sessao do mesmo tenant ou assinatura valida (anonimo 401, outro
+  tenant 404, cache private). Testes 46 arquivos/311 verdes + Playwright local 18/18 (prints
+  conferidos pelo primario); producao reconferida pelo primario (setup-status anônimo sem
+  marca, publico da CorpServices assinado, asset sem assinatura 401). Mobile auditado
+  read-only: URLs assinadas de 30 dias no AppMeta funcionam nos <Image>; cache antigo do app
+  volta ao normal no proximo /me. Pendente apenas a validacao do titular nos dois links em
+  aba anonima.

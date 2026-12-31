@@ -4,8 +4,11 @@ Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pend
 
 ## URGENTE — Identidade visual de cliente vazando ANTES do login (31/12/2026, D-103)
 
-- [ ] Correção 0.33.1: login/páginas públicas mostram **só a identidade do produto Facil**;
-      marca da empresa só após autenticar (detalhes e causa raiz na D-103)
+- [x] Correção publicada na **0.33.1** (31/12/2026): link genérico `/login` sempre Facil;
+      link personalizado `/acesso/<slug>` abre com a marca do cliente; assets de tenant
+      exigem sessão do tenant ou assinatura válida (anônimo 401)
+- [ ] **Validar (titular, aba anônima/InPrivate):** abrir `/login` (só Facil, sem CorpServices)
+      e `/acesso/corpservices` (marca da CorpServices antes do login)
 
 ## VALIDAÇÃO DO TITULAR — Painel Plataforma 1.2.1 (TOTP) + desbloqueios (Facil 0.32.0 + Painel 1.1.0, 30/12/2026)
 
