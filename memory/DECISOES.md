@@ -2262,3 +2262,32 @@ ideia".
   nao e acesso ao Painel por telefone.
 - Gravada como regra permanente em memory/AGENTS.md ("Painel Plataforma e
   DESKTOP-ONLY, para PC").
+
+## D-100 - Painel Plataforma completo: projeto a elaborar antes de implementar; comunicacao equipe<->clientes e so um modulo (31/12/2026) - EM ELABORACAO
+
+Apos validar login/TOTP no PC, o titular avaliou o Painel atual (1.2.1, 4 paginas) como fraco
+para gestao de um SaaS e pediu: buscar referencias, criar plano e entregar projeto completo -
+sem implementar "qualquer coisa". Instrucao dele: nada de mudanca aleatoria; plano primeiro,
+aprovado por ele, depois implementacao por fases.
+
+- **Central de comunicacao (confirmada pelo titular, 31/12):** canal entre a **equipe de gestao do
+  SaaS** (titular + sua equipe, com papeis) e os clientes. O cliente abre o chamado dentro do
+  Facil e a equipe responde **diretamente pelo Painel**, em caixa compartilhada com atribuicao
+  por operador, nota interna separada de resposta ao cliente e auditoria por ator. Hoje esse canal
+  nao existe: o support_requests do Facil e o suporte **interno** de cada empresa (respondido
+  por usuarios da mesma empresa com support.manage) - o canal cliente->plataforma e modulo novo,
+  desenhado para nao quebrar o isolamento por tenant nem o suporte interno existente.
+- **Escopo e maior que a comunicacao:** o titular reforcou que a central e so um item; o projeto
+  cobre a gestao completa do SaaS sobre a base ja existente (empresas, auditoria, acessos e
+  bloqueios, TOTP): visao executiva/KPIs, ciclo de vida e pagina 360o da empresa, usuarios e
+  acessos, LGPD, saude/operacao, billing/planos/limites (F8), comunicacoes/avisos, busca global
+  e **equipe do painel com papeis** (hoje: conta unica de plataforma + allowlist; o desenho preve
+  operadores individuais com papel e TOTP proprio, nunca conta compartilhada).
+- **Restricoes que valem para o projeto inteiro:** desktop-only, para PC (D-99); painel continua
+  sem ler conteudo operacional de cliente por padrao (suporte a plataforma so enxerga o que o
+  cliente enviou nesse canal); toda acao destrutiva auditada com confirmacao; nenhuma remocao de
+  tela/campo existente sem pedido literal (regra permanente de escopo).
+- **Estado:** auditoria local do Painel/Facil concluida em 30/12; pesquisa de referencias
+  (researcher) em andamento com o ajuste de equipe recebido em 31/12; plano a entregar em arquivo
+  no repo D:\DEV\Opencode\FacilPainel\docs\ + resumo ao titular. Nada sera implementado antes
+  da aprovacao dele.

@@ -38,6 +38,22 @@ dependendo do titular logado com a senha dele, **no PC**:
       Facil (protocolo de segurança do sistema: só a conta de plataforma libera tempo/password de
       admin; usuários comuns continuam sendo redefinidos pelo admin do próprio cliente em Usuários).
 
+## PLANO — Painel Plataforma completo (gestão total do SaaS, 31/12/2026)
+
+Pedido do titular (31/12/2026, após validar login/TOTP no PC): o Painel atual (4 páginas) está
+**fraco para gestão de um SaaS** — buscar referências, criar plano e entregar **projeto completo**
+antes de implementar. Escopo confirmado pelo titular: a **central de comunicação equipe de gestão
+↔ clientes** (cliente abre chamado no Facil, equipe responde no Painel) é **um** dos módulos —
+há **muito mais** a implementar (visão executiva, empresas/360°, usuários, LGPD, auditoria,
+saúde/operação, billing/planos/limites, comunicações, busca global, equipe/papéis do painel).
+Desktop-only (D-99) vale para tudo. Auditoria local feita em 30/12: Painel 1.2.1 tem Visão Geral,
+Empresas, Auditoria e Acessos e bloqueios; o suporte atual do Facil (`support_requests`) é interno
+da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a desenhar.
+
+- [ ] Plano/projeto completo do Painel entregue ao titular (arquivo em `docs/` do Painel +
+      registro D-100 em `DECISOES.md`) e **aprovado por ele** antes de implementar
+- [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
+
 ## SAAS MULTI-TENANT (26/12/2026) — F1-F4/F6 executadas; F7 EXECUTADA (30/12/2026); fila pós-F7 abaixo
 
 Plano completo em `memory/PLANO-SAAS.md` (decisão D-81 em `memory/DECISOES.md`).
