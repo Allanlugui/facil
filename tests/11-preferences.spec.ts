@@ -63,12 +63,14 @@ describe("aparência: tema do sistema e preferência do usuário", () => {
     const valid = await admin.api.patch("/api/settings", { values: { "ui.theme": "escuro" } });
     expect(valid.status).toBe(200);
 
-    // Páginas públicas (sem sessão) também seguem o tema padrão do sistema.
+    // D-103 (0.33.1): páginas públicas (sem sessão) NÃO seguem o tema do
+    // tenant — exibem sempre o tema padrão do produto (`classico`). O tema
+    // configurado (`escuro`) continua valendo só no estado autenticado.
     const publicInfo = await new Api().get<{ needsSetup: boolean; theme: string }>(
       "/api/auth/setup-status",
     );
     expect(publicInfo.body.needsSetup).toBe(false);
-    expect(publicInfo.body.theme).toBe("escuro");
+    expect(publicInfo.body.theme).toBe("classico");
 
     const me = await admin.api.get<{ app: { theme: string } }>("/api/auth/me");
     expect(me.body.app.theme).toBe("escuro");

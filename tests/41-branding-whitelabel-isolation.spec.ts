@@ -16,6 +16,11 @@ import { ADMIN_PASSWORD, Api, assert, login, queryAll, queryOne, type Actor } fr
  */
 
 const TS = "2026-01-01T00:00:00.000Z";
+
+/** 0.33.1 (D-103): URL de mídia assinada (`?exp=&sig=`); compara o caminho base. */
+function withoutQuery(url: string): string {
+  return url.split("?")[0] ?? url;
+}
 const TENANTS = [
   { id: "cmp_wl_a", slug: "wl-a", user: "usr_wl_a", email: "admin-wl-a@facil.test", role: "role_wl_a" },
   { id: "cmp_wl_b", slug: "wl-b", user: "usr_wl_b", email: "admin-wl-b@facil.test", role: "role_wl_b" },
@@ -154,12 +159,14 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
     const settingsA = await adminA.api.get<{ branding: BrandingInfo }>("/api/settings");
     const settingsB = await adminB.api.get<{ branding: BrandingInfo }>("/api/settings");
     const meA = await adminA.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
-    expect(settingsA.body.branding.logoMark).toBe(markA.body.url);
-    expect(settingsA.body.branding.logoMarkDark).toBe(markDarkA.body.url);
-    expect(settingsA.body.branding.logoLight).toBe(lightA.body.url);
-    expect(meA.body.app.branding.logoMarkDark).toBe(markDarkA.body.url);
-    expect(settingsB.body.branding.logoMark).toBe(markB.body.url);
-    expect(settingsB.body.branding.logoMark).not.toBe(settingsA.body.branding.logoMark);
+    expect(withoutQuery(settingsA.body.branding.logoMark)).toBe(markA.body.url);
+    expect(withoutQuery(settingsA.body.branding.logoMarkDark)).toBe(markDarkA.body.url);
+    expect(withoutQuery(settingsA.body.branding.logoLight)).toBe(lightA.body.url);
+    expect(withoutQuery(meA.body.app.branding.logoMarkDark)).toBe(markDarkA.body.url);
+    expect(withoutQuery(settingsB.body.branding.logoMark)).toBe(markB.body.url);
+    expect(withoutQuery(settingsB.body.branding.logoMark)).not.toBe(
+      withoutQuery(settingsA.body.branding.logoMark),
+    );
     // B não subiu logo-mark-dark nem logo-light: padrão do produto, nunca herda A.
     expect(settingsB.body.branding.logoMarkDark).toBe(BRANDING_DEFAULTS.logoMarkDark);
     expect(settingsB.body.branding.logoLight).toBe(BRANDING_DEFAULTS.logoLight);
@@ -184,16 +191,48 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
     expect(keys).toContain(lightA.body.key);
     expect(keys).toContain(markB.body.key);
 
-    // Mídia pública de A serve os bytes de A; a de B serve os de B.
-    const fetchA = await new Api().fetchRaw("GET", markA.body.url ?? "");
+    // D-103: mídia de A só para sessão de A (ou URL assinada); anônimo 401,
+    // B 404. Os bytes servidos são sempre os do dono da sessão.
+    expect((await new Api().fetchRaw("GET", markA.body.url ?? "")).status).toBe(401);
+    expect((await adminB.api.fetchRaw("GET", markA.body.url ?? "")).status).toBe(404);
+    const fetchA = await adminA.api.fetchRaw("GET", markA.body.url ?? "");
     expect(fetchA.status).toBe(200);
     expect(new Uint8Array(await fetchA.arrayBuffer())).toEqual(PNG_A);
-    const fetchADark = await new Api().fetchRaw("GET", markDarkA.body.url ?? "");
+    const fetchADark = await adminA.api.fetchRaw("GET", markDarkA.body.url ?? "");
     expect(fetchADark.status).toBe(200);
     expect(new Uint8Array(await fetchADark.arrayBuffer())).toEqual(PNG_C2);
-    const fetchB = await new Api().fetchRaw("GET", markB.body.url ?? "");
+    const fetchB = await adminB.api.fetchRaw("GET", markB.body.url ?? "");
     expect(fetchB.status).toBe(200);
     expect(new Uint8Array(await fetchB.arrayBuffer())).toEqual(PNG_B);
+    // URL assinada do payload autenticado funciona sem cookie/Bearer (app).
+    const signedA = meA.body.app.branding.logoLight;
+    expect(signedA).toMatch(/\?exp=\d+&sig=[a-f0-9]{64}$/);
+    const fetchSigned = await new Api().fetchRaw("GET", signedA);
+    expect(fetchSigned.status).toBe(200);
+    expect(new Uint8Array(await fetchSigned.arrayBuffer())).toEqual(PNG_B);
+
+    // D-103: endpoint público por slug (link `/acesso/<slug>`) isola os
+    // tenants — A só vê assinaturas de A; B só as de B (TTL curto).
+    const anon = new Api();
+    const publicA = await anon.get<{ logoLight: string; logoMark?: string; displayName: string }>(
+      "/api/branding/public?slug=wl-a",
+    );
+    expect(publicA.status).toBe(200);
+    expect(publicA.body.logoLight).toContain("/branding-asset/cmp_wl_a/");
+    expect(publicA.body.logoLight).not.toContain("cmp_wl_b");
+    // O endpoint público do login personalizado é allowlist de apresentação
+    // (logoLight/logoDark/loginBackground/homeCover) — não expõe logoMark.
+    expect(publicA.body.logoMark).toBeUndefined();
+    const publicB = await anon.get<{ logoLight: string; displayName: string }>(
+      "/api/branding/public?slug=wl-b",
+    );
+    expect(publicB.status).toBe(200);
+    expect(publicB.body.displayName).toContain("wl-b");
+    expect(publicB.body.logoLight).toBe(BRANDING_DEFAULTS.logoLight);
+    expect(publicB.body.logoLight).not.toContain("cmp_wl_a");
+    const publicAssetA = await anon.fetchRaw("GET", publicA.body.logoLight);
+    expect(publicAssetA.status).toBe(200);
+    expect(new Uint8Array(await publicAssetA.arrayBuffer())).toEqual(PNG_B);
   });
 
   it("empresa sem personalizacao (C) resolve os padroes do produto e nunca ve marca de A/B", async () => {
@@ -234,7 +273,10 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
         "SELECT value FROM settings WHERE company_id = 'cmp_wl_a' AND key = 'brand.logo_mark'",
       ))?.value,
     ).toBe(keyA);
-    const assetA = await new Api().fetchRaw("GET", `/branding-asset/cmp_wl_a/${fileA}`);
+    // Sessão de A serve a própria mídia; B e anônimo não.
+    expect((await new Api().fetchRaw("GET", `/branding-asset/cmp_wl_a/${fileA}`)).status).toBe(401);
+    expect((await adminB.api.fetchRaw("GET", `/branding-asset/cmp_wl_a/${fileA}`)).status).toBe(404);
+    const assetA = await adminA.api.fetchRaw("GET", `/branding-asset/cmp_wl_a/${fileA}`);
     expect(assetA.status).toBe(200);
 
     // B tenta subir/alterar com parâmetros forjados apontando para A (query e body).
@@ -270,7 +312,7 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
         "SELECT value FROM settings WHERE company_id = 'cmp_wl_a' AND key = 'brand.logo_mark'",
       ))?.value,
     ).toBe(keyA);
-    const assetAStill = await new Api().fetchRaw("GET", `/branding-asset/cmp_wl_a/${fileA}`);
+    const assetAStill = await adminA.api.fetchRaw("GET", `/branding-asset/cmp_wl_a/${fileA}`);
     expect(assetAStill.status).toBe(200);
 
     // Mesma prova para a variante escura do menu fechado (0.31.7).
@@ -303,7 +345,7 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
         "SELECT value FROM settings WHERE company_id = 'cmp_wl_a' AND key = 'brand.logo_mark_dark'",
       ))?.value,
     ).toBe(keyDarkA);
-    const darkAssetA = await new Api().fetchRaw(
+    const darkAssetA = await adminA.api.fetchRaw(
       "GET",
       `/branding-asset/cmp_wl_a/${keyDarkA.split("/").pop() ?? ""}`,
     );
@@ -311,8 +353,10 @@ describe("41: white-label — isolamento cross-tenant da logo do menu fechado (l
 
     // A continua resolvendo a própria logoMark; C segue no padrão do produto.
     const settingsA = await adminA.api.get<{ branding: BrandingInfo }>("/api/settings");
-    expect(settingsA.body.branding.logoMark).toBe(`/branding-asset/cmp_wl_a/${fileA}`);
-    expect(settingsA.body.branding.logoMarkDark).toBe(`/branding-asset/cmp_wl_a/${keyDarkA.split("/").pop() ?? ""}`);
+    expect(withoutQuery(settingsA.body.branding.logoMark)).toBe(`/branding-asset/cmp_wl_a/${fileA}`);
+    expect(withoutQuery(settingsA.body.branding.logoMarkDark)).toBe(
+      `/branding-asset/cmp_wl_a/${keyDarkA.split("/").pop() ?? ""}`,
+    );
     const settingsC = await adminC.api.get<{ branding: BrandingInfo }>("/api/settings");
     expect(settingsC.body.branding.logoMark).toBe(BRANDING_DEFAULTS.logoMark);
     expect(settingsC.body.branding.logoMarkDark).toBe(BRANDING_DEFAULTS.logoMarkDark);

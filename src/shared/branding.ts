@@ -10,6 +10,9 @@
  * 0.31.6/0.31.7: quatro campos de logomarca independentes, agrupados no
  * início — `logo-light`/`logo-dark` (menu aberto, tema claro/escuro) e
  * `logo-mark`/`logo-mark-dark` (menu fechado, tema claro/escuro).
+ *
+ * 0.33.1 (D-103): marca pré-login só no link personalizado `/acesso/<slug>`
+ * (via `PublicBrandingInfo`); o link genérico `/login` mostra só o produto.
  */
 
 export const BRANDING_SLOT_IDS = [
@@ -46,7 +49,11 @@ export interface BrandingInfo {
   homeCoverMobile: string;
 }
 
-/** Resposta pública (pré-login) da marca de uma empresa. */
+/**
+ * Marca pública por slug (0.26.0; mantida na 0.33.1 pela D-103): consumida
+ * SOMENTE pela rota personalizada `/acesso/<slug>`. O link genérico `/login`
+ * nunca chama esse endpoint e exibe apenas a identidade do produto Facil.
+ */
 export interface PublicBrandingInfo {
   slug: string;
   displayName: string;

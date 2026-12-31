@@ -14,7 +14,8 @@ import {
   setSessionCookie,
 } from "../auth";
 import { clientInfo, recordAudit } from "../audit";
-import { loadBranding } from "../branding";
+import { brandingAssetSecret, loadBranding } from "../branding";
+import { defaultBranding } from "@shared/branding";
 import { allRows } from "../db";
 import {
   ApiError,
@@ -91,30 +92,20 @@ function toSessionUser(user: AuthUser): SessionUser {
 /* -------------------------------------------------------------------------- */
 
 router.get("/setup-status", async (c) => {
-  // Fluxo publico sem sessao: le a empresa padrao criada pela migration 0035.
-  // As consultas sao independentes e rodam em paralelo.
-  const [row, settings, branding] = await Promise.all([
-    c.env.DB.prepare(
-      `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake' AND company_id = ?`,
-    )
-      .bind(DEFAULT_COMPANY_ID)
-      .first<{ total: number }>(),
-    allRows<{ key: string; value: string }>(
-      c.env.DB,
-      `SELECT key, value FROM settings WHERE company_id = ? AND key IN ('company.name','ui.theme')`,
-      [DEFAULT_COMPANY_ID],
-    ),
-    loadBranding(c.env.DB, DEFAULT_COMPANY_ID),
-  ]);
-  const values = new Map(settings.map((entry) => [String(entry.key), String(entry.value)]));
-  const theme = values.get("ui.theme");
+  // D-103: superficie anonima (pre-login) so exibe a identidade do produto
+  // Facil. NUNCA devolve nome, tema ou marca de tenant -- a marca do cliente
+  // carrega apenas em payload autenticado (`/login`, `/me`, `/settings`).
+  // A contagem de usuarios segue definindo o wizard de instalacao inicial.
+  const row = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS total FROM users WHERE id <> 'user_intake' AND company_id = ?`,
+  )
+    .bind(DEFAULT_COMPANY_ID)
+    .first<{ total: number }>();
   return c.json({
     needsSetup: (row?.total ?? 0) === 0,
-    companyName: values.get("company.name") ?? null,
-    // Páginas públicas (login, suporte) aplicam o tema padrão antes da sessão existir.
-    theme: isThemeId(theme) ? theme : DEFAULT_THEME,
-    // Marca da empresa padrão para a tela de login sem sessão.
-    branding,
+    companyName: null,
+    theme: DEFAULT_THEME,
+    branding: defaultBranding(),
   });
 });
 
@@ -306,6 +297,7 @@ async function loadUserForResponse(db: D1Database, userId: string): Promise<Sess
 async function loadAppSettings(
   db: D1Database,
   companyId: string,
+  assetSecret: string | null,
 ): Promise<AppInfo> {
   const [rows, branding] = await Promise.all([
     allRows<{ key: string; value: string }>(
@@ -314,7 +306,8 @@ async function loadAppSettings(
         WHERE company_id = ? AND key IN ('company.name','company.timezone','ui.theme','setup.completed_at')`,
       [companyId],
     ),
-    loadBranding(db, companyId),
+    // D-103: payload autenticado leva URLs assinadas de mídia (app mobile).
+    loadBranding(db, companyId, null, { secret: assetSecret }),
   ]);
   const values = new Map(rows.map((r) => [String(r.key), String(r.value)]));
   const theme = values.get("ui.theme");
@@ -514,7 +507,7 @@ router.post("/login", async (c) => {
   });
 
   const sessionUser = await loadUserForResponse(c.env.DB, user.id);
-  const app = await loadAppSettings(c.env.DB, companyId);
+  const app = await loadAppSettings(c.env.DB, companyId, brandingAssetSecret(c.env));
   // Mobile: o token vai também no corpo — é a MESMA sessão do cookie, só
   // muda o transporte (header Authorization: Bearer no app).
   return c.json(body.mobile ? { token, user: sessionUser, app } : { user: sessionUser, app });
@@ -543,7 +536,10 @@ router.post("/logout", async (c) => {
 router.get("/me", async (c) => {
   const user = c.get("user");
   if (!user) throw unauthorized();
-  return c.json({ user: toSessionUser(user), app: await loadAppSettings(c.env.DB, user.companyId) });
+  return c.json({
+    user: toSessionUser(user),
+    app: await loadAppSettings(c.env.DB, user.companyId, brandingAssetSecret(c.env)),
+  });
 });
 
 const preferencesSchema = z.object({

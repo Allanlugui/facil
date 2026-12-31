@@ -45,15 +45,20 @@ interface SessionValue {
   startupError: string | null;
 }
 
-const DEFAULT_APP: AppInfo = {
-  companyName: null,
-  timezone: "America/Sao_Paulo",
-  theme: "classico",
-  branding: defaultBranding(),
-  initialSetupRequired: false,
-};
+/** Estado neutro de produto: usado antes do login, no 401 e no logout (D-103). */
+function defaultApp(): AppInfo {
+  return {
+    companyName: null,
+    timezone: "America/Sao_Paulo",
+    theme: "classico",
+    branding: defaultBranding(),
+    initialSetupRequired: false,
+  };
+}
 
-/** Aplica a cor principal da empresa no documento (F4); o favicon é o do produto. */
+const DEFAULT_APP: AppInfo = defaultApp();
+
+/** Aplica a cor principal da marca no documento; o favicon é o do produto. */
 function applyBrandingDocument(branding: BrandingInfo): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
@@ -86,55 +91,53 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setStatus("authenticated");
   }, []);
 
+  /**
+   * Estado anônimo = identidade do produto Facil (D-103). Defense in depth:
+   * mesmo que o servidor mude, o cliente nunca carrega marca de tenant no
+   * estado exibido sem sessão autenticada.
+   */
+  const resetToAnonymous = useCallback(() => {
+    setUser(null);
+    setApp(defaultApp());
+    setActiveTimeZone(DEFAULT_APP.timezone);
+    setStatus("anonymous");
+  }, []);
+
   const refresh = useCallback(async () => {
     try {
-      const setup = await apiGet<{
-        needsSetup: boolean;
-        companyName: string | null;
-        theme: string | null;
-        branding?: BrandingInfo;
-      }>("/api/auth/setup-status");
+      const setup = await apiGet<{ needsSetup: boolean }>("/api/auth/setup-status");
       if (setup.needsSetup) {
         if (mounted.current) {
           setUser(null);
+          setApp(defaultApp());
           setStatus("setup");
         }
         return;
       }
-      if (mounted.current) {
-        // Páginas públicas (login, suporte) usam o tema padrão do sistema
-        // mesmo sem sessão; `/me` substitui logo abaixo quando houver login.
-        setApp((current) => ({
-          ...current,
-          companyName: setup.companyName ?? current.companyName,
-          theme: setup.theme ?? current.theme,
-          branding: setup.branding ?? current.branding ?? defaultBranding(),
-        }));
-      }
+      // D-103: `setup-status` é pré-login e NÃO fornece marca/tema/nome de
+      // tenant; o estado `app` só recebe a marca do tenant via `/me` abaixo.
       const session = await apiGet<LoginResponse>("/api/auth/me");
       if (mounted.current) applySession(session);
     } catch (error) {
       if (!mounted.current) return;
       if (error instanceof Error && "status" in error && (error as { status: number }).status === 401) {
-        setUser(null);
-        setStatus("anonymous");
+        resetToAnonymous();
       } else if (error instanceof Error && "status" in error && (error as { status: number }).status === 403) {
         // Sessão válida, mas a senha precisa ser trocada: mantem o usuário logado.
         try {
           const session = await apiGet<LoginResponse>("/api/auth/me");
           if (mounted.current) applySession(session);
         } catch {
-          if (mounted.current) {
-            setUser(null);
-            setStatus("anonymous");
-          }
+          if (mounted.current) resetToAnonymous();
         }
       } else {
-        setStartupError(apiErrorMessage(error));
-        setStatus("anonymous");
+        if (mounted.current) {
+          resetToAnonymous();
+          setStartupError(apiErrorMessage(error));
+        }
       }
     }
-  }, [applySession]);
+  }, [applySession, resetToAnonymous]);
 
   useEffect(() => {
     void refresh();
@@ -164,8 +167,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     applyTheme(resolveTheme(user?.theme, app.theme));
   }, [user?.theme, app.theme]);
 
-  // Marca da empresa: a cor principal acompanha a sessão (ou a marca pública
-  // carregada em /setup-status antes do login); o favicon é sempre o do produto.
+  // Marca: cor principal do produto antes do login e da marca do tenant
+  // apenas após autenticação (`/me`); o favicon é sempre o do produto (D-103).
   useEffect(() => {
     applyBrandingDocument(app.branding ?? defaultBranding());
   }, [app.branding]);
@@ -187,14 +190,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       await apiPost("/api/auth/logout");
     } finally {
-      setUser(null);
-      setActiveTimeZone(DEFAULT_APP.timezone);
-      setStatus("anonymous");
-      // Recarrega os dados públicos (nome da empresa, tema do sistema) para a
-      // tela de login seguir a configuração da instalação.
+      // D-103: logout limpa a marca do tenant do estado exibido — não pode
+      // sobrar resíduo de nome/logo/fundo/cor na tela anônima de login.
+      resetToAnonymous();
       void refresh();
     }
-  }, [refresh]);
+  }, [refresh, resetToAnonymous]);
 
   const value = useMemo<SessionValue>(() => {
     const permissions = new Set(user?.permissions ?? []);

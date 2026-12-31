@@ -5,7 +5,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "./types";
 import { BUILD_INFO } from "./build-info.generated";
-import { loadSession } from "./auth";
+import { getSessionToken, loadSession, resolveUser } from "./auth";
 import { ApiError, errorBody } from "./errors";
 import { nowIso } from "./util";
 export { SupportRoom } from "./support-room";
@@ -40,7 +40,14 @@ import documentRoutes from "./routes/documents";
 import documentLibraryRoutes from "./routes/document-library";
 import platformRoutes from "./routes/platform";
 import brandingRoutes from "./routes/branding";
-import { BRANDING_FILE_PATTERN, brandingMime, type BrandingImageFormat } from "./branding";
+import {
+  BRANDING_FILE_PATTERN,
+  brandingAssetSecret,
+  brandingMime,
+  constantTimeEqual,
+  signBrandingAsset,
+  type BrandingImageFormat,
+} from "./branding";
 import { runOutboxConsumer } from "./outbox-consumer";
 
 const app = new Hono<AppEnv>();
@@ -160,13 +167,51 @@ app.get("/api/health", (c) =>
 );
 
 /**
- * Mídia de identidade visual por empresa (F4). Pública para o login sem
- * sessão, mas só resolve objetos do prefixo de branding do tenant com nome
- * versionado (`slot-hash.ext`); nada fora desse padrão é servido.
+ * Mídia de identidade visual por empresa (F4) — PROTEGIDA pela D-103
+ * (release 0.33.1): nunca é anônima. A autorização acontece ANTES de
+ * qualquer lookup no R2, por um dos dois caminhos:
+ *  (a) URL assinada válida `?exp=<unix>&sig=<hex>`, com
+ *      `sig = HMAC-SHA256(BRANDING_ASSET_URL_SECRET, "companyId/file/exp")`
+ *      (comparação em tempo constante; expirada/adulterada -> 401) — usada no
+ *      payload autenticado que o app mobile renderiza sem header de auth;
+ *  (b) sessão válida (cookie web ou Bearer) cujo usuário pertence ao MESMO
+ *      `companyId` -> 200; sessão de outro tenant/plataforma -> 404 (não
+ *      confirma existência do asset nem do arquivo).
+ * Sem nenhum dos dois -> 401. Cache `private` (nunca cache compartilhado).
  */
 app.get("/branding-asset/:companyId/:file", async (c) => {
   const companyId = c.req.param("companyId");
   const file = c.req.param("file");
+  const url = new URL(c.req.url);
+  const expRaw = url.searchParams.get("exp");
+  const sig = url.searchParams.get("sig");
+
+  if (expRaw !== null || sig !== null) {
+    // Caminho (a): URL assinada. Faltou pedaço, expirou ou assinatura não
+    // confere -> 401 sem tocar no banco nem no bucket.
+    const exp = Number(expRaw);
+    const secret = brandingAssetSecret(c.env);
+    if (
+      !secret ||
+      !sig ||
+      !/^[0-9]{1,12}$/.test(expRaw ?? "") ||
+      !Number.isInteger(exp) ||
+      exp <= Math.floor(Date.now() / 1000)
+    ) {
+      return c.text("Unauthorized", 401);
+    }
+    const expected = await signBrandingAsset(secret, companyId, file, exp);
+    if (!constantTimeEqual(expected, sig.toLowerCase())) {
+      return c.text("Unauthorized", 401);
+    }
+  } else {
+    // Caminho (b): sessão do próprio tenant (mesma resolução de requireAuth).
+    const token = getSessionToken(c);
+    const user = token ? await resolveUser(c.env.DB, token) : null;
+    if (!user) return c.text("Unauthorized", 401);
+    if (user.companyId !== companyId) return c.text("Not found", 404);
+  }
+
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(companyId) || !BRANDING_FILE_PATTERN.test(file)) {
     return c.text("Not found", 404);
   }
@@ -178,7 +223,7 @@ app.get("/branding-asset/:companyId/:file", async (c) => {
     headers: {
       "content-type": brandingMime(ext),
       "content-length": String(object.size),
-      "cache-control": "public, max-age=31536000, immutable",
+      "cache-control": "private, max-age=31536000, immutable",
       etag: object.httpEtag,
     },
   });

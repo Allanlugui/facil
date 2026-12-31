@@ -101,6 +101,21 @@ export const router = createBrowserRouter([
     ),
   },
   {
+    // D-103 (0.33.1): link personalizado do cliente (`/acesso/<slug>`). Só
+    // ESTA rota resolve a marca da empresa antes do login; o `/login` genérico
+    // mostra sempre a identidade do produto Facil. Mesma LoginPage, em modo
+    // tenant, lendo o slug do path.
+    path: "/acesso/:slug",
+    errorElement: <RouteErrorBoundary />,
+    element: (
+      <RequireAnonymous>
+        <Suspense fallback={<FullPageLoading />}>
+          <LoginPage />
+        </Suspense>
+      </RequireAnonymous>
+    ),
+  },
+  {
     path: "/trocar-senha",
     errorElement: <RouteErrorBoundary />,
     element: (

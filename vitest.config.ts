@@ -28,6 +28,8 @@ export default defineConfig(async () => {
             TEST_MIGRATIONS: migrations,
             // Chave fixa apenas no runtime de teste; producao usa wrangler secret.
             TICKET_INTAKE_KEY: "test-intake-key",
+            // D-103: segredo dummy de assinatura das URLs de mídia do tenant.
+            BRANDING_ASSET_URL_SECRET: "test-branding-asset-url-secret-0.33.1",
           },
           // O R2 nao esta habilitado na conta de publicacao (o binding fica
           // desligado em wrangler.jsonc), mas os testes de anexos do suporte

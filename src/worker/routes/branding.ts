@@ -1,14 +1,26 @@
 /**
- * Marca pública por slug (Fase F4, release 0.26.0).
+ * Marca por slug — link personalizado de login (`/acesso/<slug>`, D-103).
  *
- * Endpoint anônimo usado pela tela de login (`?empresa=<slug>`) antes da
- * sessão existir. Devolve SOMENTE dados de apresentação (allowlist abaixo):
- * nunca configurações, e-mails, usuários ou identificadores internos.
- * Slug inexistente ou empresa inativa respondem o mesmo 404 (anti-enumeração).
+ * A regra do titular (0.33.1): o link genérico do sistema abre SEMPRE com a
+ * identidade do produto Facil; apenas o link personalizado de um cliente
+ * (`/acesso/<slug>`) mostra a identidade visual daquele cliente ANTES do
+ * login. Este endpoint é a fonte allowlist SOMENTE-APRESENTAÇÃO consumida por
+ * essa rota do cliente:
+ *  - nunca devolve configurações, e-mails, usuários ou identificadores internos;
+ *  - só empresa `active` e slug válido; inexistente/inativo/slug inválido
+ *    respondem o MESMO 404 (anti-enumeração);
+ *  - as URLs de mídia saem assinadas com TTL CURTO (~30 min) pelo mesmo
+ *    segredo `BRANDING_ASSET_URL_SECRET` (a rota de assets aceita a
+ *    assinatura válida mesmo sem sessão — é o link personalizado);
+ *  - resposta `Cache-Control: no-store`.
  */
 import { Hono } from "hono";
 import type { AppEnv } from "../types";
-import { loadBranding } from "../branding";
+import {
+  PUBLIC_BRANDING_ASSET_TTL_SECONDS,
+  brandingAssetSecret,
+  loadBranding,
+} from "../branding";
 import { oneRow } from "../db";
 import { ApiError, notFound } from "../errors";
 
@@ -45,6 +57,8 @@ function isRateLimited(ip: string, now: number): boolean {
 }
 
 router.get("/public", async (c) => {
+  // Cache-Control: no-store explícito (a resposta é por slug e assinada).
+  c.header("Cache-Control", "no-store");
   const now = Date.now();
   if (isRateLimited(clientIp(c), now)) {
     throw new ApiError(429, "TOO_MANY_REQUESTS", "Muitas consultas. Aguarde um instante.");
@@ -62,7 +76,10 @@ router.get("/public", async (c) => {
   );
   if (!company) throw notFound("Empresa não encontrada.");
 
-  const branding = await loadBranding(c.env.DB, company.id, company.trade_name);
+  const branding = await loadBranding(c.env.DB, company.id, company.trade_name, {
+    secret: brandingAssetSecret(c.env),
+    ttlSeconds: PUBLIC_BRANDING_ASSET_TTL_SECONDS,
+  });
   return c.json({
     slug,
     displayName: branding.displayName ?? company.trade_name,

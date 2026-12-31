@@ -8,6 +8,7 @@ import { currentUser, requireAuth, requirePermission } from "../auth";
 import { auditStatement, clientInfo } from "../audit";
 import {
   BRANDING_SLOTS,
+  brandingAssetSecret,
   brandingAssetUrl,
   brandingMime,
   isTenantBrandingKey,
@@ -229,7 +230,9 @@ router.get("/", requirePermission(PERMISSIONS.SETTINGS_VIEW), async (c) => {
     [tenantId(c)],
   );
   const known = new Set(SETTINGS_CATALOG.map((item) => item.key));
-  const branding = await loadBranding(c.env.DB, tenantId(c));
+  const branding = await loadBranding(c.env.DB, tenantId(c), null, {
+    secret: brandingAssetSecret(c.env),
+  });
 
   const storedItem = (row: Record<string, unknown>, definition: SettingDefinition | null) => ({
     key: String(row.key),

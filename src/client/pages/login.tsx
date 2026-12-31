@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { isHexColor, type PublicBrandingInfo } from "@shared/branding";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { BRANDING_DEFAULTS, isHexColor, type PublicBrandingInfo } from "@shared/branding";
 import { apiErrorMessage, apiGet } from "../lib/api";
 import { useSession } from "../lib/session";
 import { Logo, useBranding, useDarkSurface } from "../lib/brand";
@@ -11,6 +11,17 @@ interface LocationState {
   from?: string;
 }
 
+/**
+ * Login do Facil (D-103, 0.33.1).
+ *
+ * Dois modos, um único componente:
+ *  - link genérico `/login` (sem `slug`): SOMENTE identidade do produto Facil
+ *    (defaults estáticos de `useBranding()`); nunca consulta marca de tenant
+ *    e ignora o legado `?empresa=`;
+ *  - link personalizado `/acesso/:slug` (modo tenant): resolve a marca da
+ *    empresa pelo slug do path (`GET /api/branding/public?slug=`) e a aplica
+ *    já na tela de login; slug inexistente/inativo cai de volta no produto.
+ */
 export function LoginPage() {
   const { login, startupError, app } = useSession();
   const version = useAppVersion();
@@ -18,49 +29,55 @@ export function LoginPage() {
   const branding = useBranding();
   const navigate = useNavigate();
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const params = useParams<{ slug?: string }>();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [publicBranding, setPublicBranding] = useState<PublicBrandingInfo | null>(null);
+  const [tenantBranding, setTenantBranding] = useState<PublicBrandingInfo | null>(null);
 
   const redirectTo = (location.state as LocationState | null)?.from ?? "/";
-  const slug = (searchParams.get("empresa") ?? "").trim().toLowerCase();
+  const slug = (params.slug ?? "").trim().toLowerCase();
 
-  // Login com marca por empresa (F4): `?empresa=<slug>` resolve a identidade
-  // pública da empresa; sem slug ou slug inválido, segue a marca padrão.
+  // Marca do cliente APENAS no link personalizado `/acesso/<slug>`.
   useEffect(() => {
-    if (!slug) {
-      setPublicBranding(null);
-      return;
-    }
+    setTenantBranding(null);
+    if (!slug) return;
     let cancelled = false;
     apiGet<PublicBrandingInfo>("/api/branding/public", { slug })
       .then((result) => {
-        if (!cancelled) setPublicBranding(result);
+        if (!cancelled) setTenantBranding(result);
       })
       .catch(() => {
-        if (!cancelled) setPublicBranding(null);
+        // Slug inválido/inexistente/inativo: segue o login genérico Facil.
+        if (!cancelled) setTenantBranding(null);
       });
     return () => {
       cancelled = true;
     };
   }, [slug]);
 
+  // Cor primária do tenant só enquanto o link personalizado estiver aberto;
+  // ao sair (ou em slug inválido) volta a cor do produto Facil.
   useEffect(() => {
-    if (!publicBranding) return;
-    if (isHexColor(publicBranding.primaryColor)) {
-      const root = document.documentElement;
-      root.style.setProperty("--color-brand-600", publicBranding.primaryColor);
-      root.style.setProperty("--color-brand-700", publicBranding.primaryColor);
-    }
-  }, [publicBranding]);
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const color =
+      tenantBranding && isHexColor(tenantBranding.primaryColor)
+        ? tenantBranding.primaryColor
+        : BRANDING_DEFAULTS.primaryColor;
+    root.style.setProperty("--color-brand-600", color);
+    root.style.setProperty("--color-brand-700", color);
+    return () => {
+      root.style.setProperty("--color-brand-600", BRANDING_DEFAULTS.primaryColor);
+      root.style.setProperty("--color-brand-700", BRANDING_DEFAULTS.primaryColor);
+    };
+  }, [tenantBranding]);
 
-  const wallpaper = publicBranding?.loginBackground ?? branding.loginBackground;
-  const logoLight = publicBranding?.logoLight ?? branding.logoLight;
-  const logoDark = publicBranding?.logoDark ?? branding.logoDark;
-  const displayName = publicBranding?.displayName ?? app.companyName;
+  const wallpaper = tenantBranding?.loginBackground ?? branding.loginBackground;
+  const logoLight = tenantBranding?.logoLight ?? branding.logoLight;
+  const logoDark = tenantBranding?.logoDark ?? branding.logoDark;
+  const displayName = tenantBranding?.displayName ?? app.companyName;
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -96,7 +113,7 @@ export function LoginPage() {
           <div className="facil-logo-in flex flex-col items-center gap-1 pb-1">
             <Logo dark={dark} className="h-12 w-auto" src={dark ? logoDark : logoLight} />
             <p className="text-sm text-slate-600">
-              {publicBranding?.displayName ?? "Facil — Gestão de Facilities"}
+              {tenantBranding?.displayName ?? "Facil — Gestão de Facilities"}
             </p>
           </div>
           {startupError && !error ? (
@@ -150,7 +167,7 @@ export function LoginPage() {
           </Link>
         </p>
         <p className="facil-login-item mt-6 text-center text-[11px] text-white/80 [text-shadow:0_1px_3px_rgba(0,0,0,0.55)]" style={{ "--reveal-i": 5 } as CSSProperties}>
-          © 2026 {displayName ?? "CorpServices Group"} · desenvolvimento assinado por Allan Luiz Silveira Lima
+          © 2026 {displayName ?? "Facil"} · desenvolvimento assinado por Allan Luiz Silveira Lima
           {version ? ` · v${version}` : null}
         </p>
       </div>

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { BRANDING_DEFAULTS, type BrandingInfo, type PublicBrandingInfo } from "../src/shared/branding";
+import { BRANDING_DEFAULTS, type BrandingInfo } from "../src/shared/branding";
 import { hashPassword } from "../src/worker/util";
 import {
   ADMIN_PASSWORD,
@@ -172,6 +172,26 @@ const DEFAULT_BRANDING_FIELDS: BrandingInfo = {
   homeCoverMobile: BRANDING_DEFAULTS.homeCoverMobile,
 };
 
+/** 0.33.1 (D-103): URLs de mídia vêm assinadas (`?exp=&sig=`); compara o caminho base. */
+function withoutQuery(url: string): string {
+  return url.split("?")[0] ?? url;
+}
+
+function withoutQueryBranding(branding: BrandingInfo): BrandingInfo {
+  return {
+    ...branding,
+    logoLight: withoutQuery(branding.logoLight),
+    logoDark: withoutQuery(branding.logoDark),
+    logoMark: withoutQuery(branding.logoMark),
+    logoMarkDark: withoutQuery(branding.logoMarkDark),
+    loginBackground: withoutQuery(branding.loginBackground),
+    homeCover: withoutQuery(branding.homeCover),
+    homeCoverMobile: withoutQuery(branding.homeCoverMobile),
+  };
+}
+
+const SIGNED_SUFFIX = /\?exp=\d+&sig=[a-f0-9]{64}$/;
+
 describe("32: identidade visual por empresa (F4)", () => {
   beforeEach(async () => {
     await resetDatabase();
@@ -192,7 +212,7 @@ describe("32: identidade visual por empresa (F4)", () => {
     await resetDefaultBranding();
   });
 
-  it("sem personalização devolve exatamente os padrões estáticos (settings, me e público)", async () => {
+  it("sem personalização devolve exatamente os padrões estáticos (settings, me e público por slug)", async () => {
     await setupAdmin();
     const adminApi = await login("admin@facil.test", ADMIN_PASSWORD);
 
@@ -204,10 +224,22 @@ describe("32: identidade visual por empresa (F4)", () => {
     expect(me.status).toBe(200);
     expect(me.body.app.branding).toEqual({ ...DEFAULT_BRANDING_FIELDS, displayName: "Empresa Teste" });
 
+    // 0.33.1 (D-103): o endpoint público por slug continua para o link
+    // personalizado `/acesso/<slug>` — allowlist somente-apresentação.
     const anon = new Api();
-    const publicBranding = await anon.get<PublicBrandingInfo>("/api/branding/public?slug=corpservices");
+    const publicBranding = await anon.get<{
+      slug: string;
+      displayName: string;
+      primaryColor: string;
+      logoLight: string;
+      logoDark: string;
+      loginBackground: string;
+      homeCover: string;
+      homeCoverMobile: string;
+    }>("/api/branding/public?slug=corpservices");
     expect(publicBranding.status).toBe(200);
-    const expectedPublic: PublicBrandingInfo = {
+    expect(publicBranding.headers.get("cache-control")).toContain("no-store");
+    expect(publicBranding.body).toEqual({
       slug: "corpservices",
       displayName: "Empresa Teste",
       primaryColor: DEFAULT_BRANDING_FIELDS.primaryColor,
@@ -216,8 +248,7 @@ describe("32: identidade visual por empresa (F4)", () => {
       loginBackground: DEFAULT_BRANDING_FIELDS.loginBackground,
       homeCover: DEFAULT_BRANDING_FIELDS.homeCover,
       homeCoverMobile: DEFAULT_BRANDING_FIELDS.homeCoverMobile,
-    };
-    expect(publicBranding.body).toEqual(expectedPublic);
+    });
 
     const rows = await queryAll<{ key: string; value: string }>(
       "SELECT key, value FROM settings WHERE company_id = ? AND key LIKE 'brand.%' ORDER BY key",
@@ -251,10 +282,20 @@ describe("32: identidade visual por empresa (F4)", () => {
       expect(stored).not.toBeNull();
       expect(new Uint8Array(await stored!.arrayBuffer())).toEqual(fixture.bytes);
 
-      const asset = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${key.split("/").pop()}`);
+      // D-103: anônimo -> 401 (antes de qualquer lookup no R2); sessão do
+      // mesmo tenant -> 200 com cache privado.
+      const anonAsset = await new Api().fetchRaw(
+        "GET",
+        `/branding-asset/${DEFAULT_COMPANY_ID}/${key.split("/").pop()}`,
+      );
+      expect(anonAsset.status).toBe(401);
+      const asset = await admin.api.fetchRaw(
+        "GET",
+        `/branding-asset/${DEFAULT_COMPANY_ID}/${key.split("/").pop()}`,
+      );
       expect(asset.status).toBe(200);
       expect(asset.headers.get("content-type")).toBe(fixture.mime);
-      expect(asset.headers.get("cache-control")).toContain("immutable");
+      expect(asset.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
       expect(new Uint8Array(await asset.arrayBuffer())).toEqual(fixture.bytes);
 
       const audit = await queryOne<{ total: number }>(
@@ -264,36 +305,53 @@ describe("32: identidade visual por empresa (F4)", () => {
       expect(audit?.total).toBe(1);
     }
 
-    // A marca resolvida aponta para as URLs versionadas do próprio Worker.
+    // A marca resolvida aponta para as URLs versionadas do próprio Worker,
+    // assinadas no payload autenticado (D-103: `?exp=&sig=`).
     const settings = await admin.api.get<{ branding: BrandingInfo }>("/api/settings");
     expect(settings.body.branding.logoLight).toMatch(
-      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-light-[a-f0-9]{16}\\.png$`),
+      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-light-[a-f0-9]{16}\\.png\\?exp=\\d+&sig=[a-f0-9]{64}$`),
     );
     expect(settings.body.branding.logoDark).toMatch(
-      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-dark-[a-f0-9]{16}\\.jpg$`),
+      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-dark-[a-f0-9]{16}\\.jpg\\?exp=\\d+&sig=[a-f0-9]{64}$`),
     );
     // 0.31.6: slot próprio da logo do menu fechado; 0.31.7: variante escura.
     expect(settings.body.branding.logoMark).toMatch(
-      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-mark-[a-f0-9]{16}\\.png$`),
+      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-mark-[a-f0-9]{16}\\.png\\?exp=\\d+&sig=[a-f0-9]{64}$`),
     );
     expect(settings.body.branding.logoMarkDark).toMatch(
-      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-mark-dark-[a-f0-9]{16}\\.png$`),
+      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/logo-mark-dark-[a-f0-9]{16}\\.png\\?exp=\\d+&sig=[a-f0-9]{64}$`),
     );
     expect(settings.body.branding.logoMarkDark).not.toBe(settings.body.branding.logoMark);
     // Favicon não é mais personalizável por empresa (0.28.0): campo ausente.
     expect("favicon" in settings.body.branding).toBe(false);
     expect(settings.body.branding.loginBackground).toMatch(
-      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/login-background-[a-f0-9]{16}\\.webp$`),
+      new RegExp(`^/branding-asset/${DEFAULT_COMPANY_ID}/login-background-[a-f0-9]{16}\\.webp\\?exp=\\d+&sig=[a-f0-9]{64}$`),
     );
     // Capa personalizada também vale no mobile (sem a variante antiga).
     expect(settings.body.branding.homeCoverMobile).toBe(settings.body.branding.homeCover);
 
     const me = await admin.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
-    expect(me.body.app.branding).toEqual(settings.body.branding);
+    expect(withoutQueryBranding(me.body.app.branding)).toEqual(withoutQueryBranding(settings.body.branding));
+    expect(me.body.app.branding.logoLight).toMatch(SIGNED_SUFFIX);
 
-    const publicBranding = await new Api().get<PublicBrandingInfo>("/api/branding/public?slug=corpservices");
+    // O endpoint público por slug (link personalizado) devolve a marca com
+    // URLs assinadas de TTL curto (D-103).
+    const publicBranding = await new Api().get<{
+      logoLight: string;
+      primaryColor: string;
+      displayName: string;
+    }>("/api/branding/public?slug=corpservices");
     expect(publicBranding.status).toBe(200);
-    expect(publicBranding.body.logoLight).toBe(settings.body.branding.logoLight);
+    const hashLight = /logo-light-([a-f0-9]{16})/.exec(settings.body.branding.logoLight)?.[1] ?? "";
+    expect(hashLight).not.toBe("");
+    expect(withoutQuery(publicBranding.body.logoLight)).toBe(
+      `/branding-asset/${DEFAULT_COMPANY_ID}/logo-light-${hashLight}.png`,
+    );
+    expect(publicBranding.body.logoLight).toMatch(/\?exp=\d+&sig=[a-f0-9]{64}$/);
+    const publicExp = Number(/exp=(\d+)/.exec(publicBranding.body.logoLight)?.[1] ?? 0);
+    const publicTtl = publicExp - Math.floor(Date.now() / 1000);
+    expect(publicTtl).toBeGreaterThan(1500);
+    expect(publicTtl).toBeLessThanOrEqual(1805);
   });
 
   it("rejeita HTML/SVG disfarçados, formato fora do slot e slot desconhecido sem gravar nada", async () => {
@@ -371,13 +429,14 @@ describe("32: identidade visual por empresa (F4)", () => {
     expect("favicon" in settings.body.branding).toBe(false);
     expect(settings.body.items.some((item) => item.key === "brand.favicon")).toBe(false);
 
-    const publicBranding = await new Api().get<PublicBrandingInfo>(
+    const publicBranding = await new Api().get<Record<string, unknown>>(
       "/api/branding/public?slug=corpservices",
     );
     expect(publicBranding.status).toBe(200);
     expect("favicon" in publicBranding.body).toBe(false);
-    // A rota pública não serve mais favicon personalizado (fora do padrão de nome).
-    const asset = await new Api().fetchRaw(
+    // Mesmo com sessão do próprio tenant, a rota não serve favicon
+    // personalizado (fora do padrão de nome): 404.
+    const asset = await admin.api.fetchRaw(
       "GET",
       `/branding-asset/${DEFAULT_COMPANY_ID}/favicon-0123456789abcdef.ico`,
     );
@@ -427,20 +486,29 @@ describe("32: identidade visual por empresa (F4)", () => {
     );
     expect(settingStillA?.value).toBe(keyA);
 
-    // Branding público de cada slug devolve apenas a própria apresentação.
+    // D-103 (0.33.1): o endpoint público por slug (link personalizado) devolve
+    // SOMENTE a apresentação da própria empresa, com URLs assinadas curtas —
+    // nunca a marca de outro tenant.
     const anon = new Api();
-    const publicA = await anon.get<PublicBrandingInfo>("/api/branding/public?slug=corpservices");
+    const publicA = await anon.get<{
+      displayName: string;
+      primaryColor: string;
+      logoLight: string;
+      slug: string;
+    }>("/api/branding/public?slug=corpservices");
     expect(publicA.status).toBe(200);
     expect(publicA.body.displayName).toBe("Marca A");
     expect(publicA.body.primaryColor).toBe("#112233");
-    expect(publicA.body.logoLight).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${fileA}`);
+    expect(withoutQuery(publicA.body.logoLight)).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${fileA}`);
+    expect(publicA.body.logoLight).toMatch(/\?exp=\d+&sig=[a-f0-9]{64}$/);
 
-    const publicB = await anon.get<PublicBrandingInfo>(`/api/branding/public?slug=${COMPANY_B_SLUG}`);
+    const publicB = await anon.get<Record<string, unknown> & { logoLight: string; displayName: string }>(
+      `/api/branding/public?slug=${COMPANY_B_SLUG}`,
+    );
     expect(publicB.status).toBe(200);
     expect(publicB.body.displayName).toBe("Empresa B");
-    expect(publicB.body.primaryColor).toBe(BRANDING_DEFAULTS.primaryColor);
     expect(publicB.body.logoLight).toMatch(
-      new RegExp(`^/branding-asset/${COMPANY_B_ID}/logo-light-[a-f0-9]{16}\\.jpg$`),
+      new RegExp(`^/branding-asset/${COMPANY_B_ID}/logo-light-[a-f0-9]{16}\\.jpg\\?exp=\\d+&sig=[a-f0-9]{64}$`),
     );
     expect(publicB.body.logoLight).not.toContain(DEFAULT_COMPANY_ID);
     // Allowlist: só campos de apresentação.
@@ -455,12 +523,43 @@ describe("32: identidade visual por empresa (F4)", () => {
       "slug",
     ]);
 
+    // A URL assinada curta do endpoint público carrega a mídia do próprio
+    // tenant sem sessão (é o que a página `/acesso/<slug>` usa no login).
+    const publicAssetA = await anon.fetchRaw("GET", publicA.body.logoLight);
+    expect(publicAssetA.status).toBe(200);
+    expect(new Uint8Array(await publicAssetA.arrayBuffer())).toEqual(PNG_BYTES);
+
+    // A vê a própria marca; B vê a própria, nunca a de A.
+    const meA = await adminA.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
+    expect(meA.body.app.branding.displayName).toBe("Marca A");
+    expect(meA.body.app.branding.primaryColor).toBe("#112233");
+    expect(withoutQuery(meA.body.app.branding.logoLight)).toBe(
+      `/branding-asset/${DEFAULT_COMPANY_ID}/${fileA}`,
+    );
+    const meB = await adminB.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
+    expect(meB.body.app.branding.displayName).toBe("Empresa B");
+    expect(meB.body.app.branding.primaryColor).toBe(BRANDING_DEFAULTS.primaryColor);
+    expect(meB.body.app.branding.logoLight).toMatch(
+      new RegExp(`^/branding-asset/${COMPANY_B_ID}/logo-light-[a-f0-9]{16}\\.jpg\\?exp=\\d+&sig=[a-f0-9]{64}$`),
+    );
+    expect(meB.body.app.branding.logoLight).not.toContain(DEFAULT_COMPANY_ID);
+
+    // Isolamento da mídia (D-103): asset de A -> anônimo 401, B 404, A 200.
+    const assetOfA = `/branding-asset/${DEFAULT_COMPANY_ID}/${fileA}`;
+    expect((await anon.fetchRaw("GET", assetOfA)).status).toBe(401);
+    expect((await adminB.api.fetchRaw("GET", assetOfA)).status).toBe(404);
+    expect((await adminA.api.fetchRaw("GET", assetOfA)).status).toBe(200);
+
     // PATCH de B não altera a marca de A.
     const patchB = await adminB.api.patch("/api/settings", {
       values: { "brand.display_name": "Marca B" },
     });
     expect(patchB.status).toBe(200);
-    const publicAAfter = await anon.get<PublicBrandingInfo>("/api/branding/public?slug=corpservices");
+    const meAAfter = await adminA.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
+    expect(meAAfter.body.app.branding.displayName).toBe("Marca A");
+    const publicAAfter = await anon.get<{ displayName: string }>(
+      "/api/branding/public?slug=corpservices",
+    );
     expect(publicAAfter.body.displayName).toBe("Marca A");
   });
 
@@ -498,15 +597,24 @@ describe("32: identidade visual por empresa (F4)", () => {
     });
     expect(good.status).toBe(200);
 
-    const publicBranding = await new Api().get<PublicBrandingInfo>("/api/branding/public?slug=corpservices");
-    expect(publicBranding.body.displayName).toBe("CorpServiços");
-    expect(publicBranding.body.primaryColor).toBe("#aa3300");
+    const meAfter = await admin.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
+    expect(meAfter.body.app.branding.displayName).toBe("CorpServiços");
+    expect(meAfter.body.app.branding.primaryColor).toBe("#aa3300");
+    const publicAfter = await new Api().get<{ displayName: string; primaryColor: string }>(
+      "/api/branding/public?slug=corpservices",
+    );
+    expect(publicAfter.body.displayName).toBe("CorpServiços");
+    expect(publicAfter.body.primaryColor).toBe("#aa3300");
 
     // Cor vazia volta ao padrão.
     const clearColor = await admin.api.patch("/api/settings", { values: { "brand.primary_color": "" } });
     expect(clearColor.status).toBe(200);
-    const afterClear = await new Api().get<PublicBrandingInfo>("/api/branding/public?slug=corpservices");
-    expect(afterClear.body.primaryColor).toBe(BRANDING_DEFAULTS.primaryColor);
+    const meCleared = await admin.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
+    expect(meCleared.body.app.branding.primaryColor).toBe(BRANDING_DEFAULTS.primaryColor);
+    const publicCleared = await new Api().get<{ primaryColor: string }>(
+      "/api/branding/public?slug=corpservices",
+    );
+    expect(publicCleared.body.primaryColor).toBe(BRANDING_DEFAULTS.primaryColor);
   });
 
   it("remover a imagem volta ao padrão e apaga o objeto do tenant", async () => {
@@ -526,7 +634,7 @@ describe("32: identidade visual por empresa (F4)", () => {
     );
     expect(setting?.value).toBe("");
     expect(await env.ATTACHMENTS.get(key)).toBeNull();
-    const asset = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    const asset = await admin.api.fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
     expect(asset.status).toBe(404);
 
     const settings = await admin.api.get<{ branding: BrandingInfo }>("/api/settings");
@@ -565,13 +673,16 @@ describe("32: identidade visual por empresa (F4)", () => {
       items: Array<{ key: string }>;
       branding: BrandingInfo;
     }>("/api/settings");
-    expect(settings.body.branding.logoMark).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(withoutQuery(settings.body.branding.logoMark)).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(settings.body.branding.logoMark).toMatch(SIGNED_SUFFIX);
     expect(settings.body.items.some((item) => item.key === "brand.logo_mark")).toBe(false);
     const me = await adminA.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
-    expect(me.body.app.branding.logoMark).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(withoutQuery(me.body.app.branding.logoMark)).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
 
-    // A rota pública da mídia serve o arquivo do tenant.
-    const asset = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    // D-103: a mídia do tenant exige sessão do próprio tenant (ou URL assinada).
+    const anonAsset = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(anonAsset.status).toBe(401);
+    const asset = await adminA.api.fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
     expect(asset.status).toBe(200);
 
     // Outra empresa não vê nem apaga a marca de A.
@@ -589,7 +700,7 @@ describe("32: identidade visual por empresa (F4)", () => {
       [DEFAULT_COMPANY_ID],
     ))?.value).toBe("");
     expect(await env.ATTACHMENTS.get(key)).toBeNull();
-    const assetGone = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    const assetGone = await adminA.api.fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
     expect(assetGone.status).toBe(404);
     const after = await adminA.api.get<{ branding: BrandingInfo }>("/api/settings");
     expect(after.body.branding.logoMark).toBe(BRANDING_DEFAULTS.logoMark);
@@ -621,16 +732,18 @@ describe("32: identidade visual por empresa (F4)", () => {
       items: Array<{ key: string }>;
       branding: BrandingInfo;
     }>("/api/settings");
-    expect(settings.body.branding.logoMarkDark).toBe(
+    expect(withoutQuery(settings.body.branding.logoMarkDark)).toBe(
       `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`,
     );
+    expect(settings.body.branding.logoMarkDark).toMatch(SIGNED_SUFFIX);
     // O slot claro segue no padrão (arquivos distintos e regex sem ambiguidade).
     expect(settings.body.branding.logoMark).toBe(BRANDING_DEFAULTS.logoMark);
     expect(settings.body.items.some((item) => item.key === "brand.logo_mark_dark")).toBe(false);
     const me = await adminA.api.get<{ app: { branding: BrandingInfo } }>("/api/auth/me");
-    expect(me.body.app.branding.logoMarkDark).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect(withoutQuery(me.body.app.branding.logoMarkDark)).toBe(`/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
 
-    const asset = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    expect((await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`)).status).toBe(401);
+    const asset = await adminA.api.fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
     expect(asset.status).toBe(200);
     expect(asset.headers.get("content-type")).toBe("image/jpeg");
 
@@ -647,7 +760,7 @@ describe("32: identidade visual por empresa (F4)", () => {
       [DEFAULT_COMPANY_ID],
     ))?.value).toBe("");
     expect(await env.ATTACHMENTS.get(key)).toBeNull();
-    const assetGone = await new Api().fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
+    const assetGone = await adminA.api.fetchRaw("GET", `/branding-asset/${DEFAULT_COMPANY_ID}/${file}`);
     expect(assetGone.status).toBe(404);
     const after = await adminA.api.get<{ branding: BrandingInfo }>("/api/settings");
     expect(after.body.branding.logoMarkDark).toBe(BRANDING_DEFAULTS.logoMarkDark);

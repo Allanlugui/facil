@@ -150,19 +150,103 @@ export function isTenantBrandingKey(companyId: string, key: string): boolean {
   return BRANDING_FILE_PATTERN.test(key.slice(prefix.length));
 }
 
-/** URL pública versionada do Worker para a chave guardada, ou null se inválida. */
+/** Caminho base versionado do Worker para a chave guardada, ou null se inválida. */
 export function brandingAssetUrl(companyId: string, storedKey: string): string | null {
   if (!isTenantBrandingKey(companyId, storedKey)) return null;
   const file = storedKey.slice(brandingKeyPrefix(companyId).length);
   return `/branding-asset/${companyId}/${file}`;
 }
 
+/* -------------------------------------------------------------------------- */
+/* URL assinada de mídia (D-103)                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * D-103: a mídia de identidade visual de um tenant deixou de ser pública.
+ * Um cliente autenticado acessa por sessão (cookie/Bearer do próprio tenant);
+ * o app mobile recebe no payload autenticado (`/login`, `/me`) a URL com
+ * `?exp=<unix>&sig=<hex>` — `sig = HMAC-SHA256(secret, "companyId/file/exp")`.
+ * O segredo vive só em env (`BRANDING_ASSET_URL_SECRET`).
+ */
+export const BRANDING_ASSET_URL_TTL_SECONDS = 30 * 24 * 60 * 60;
+/**
+ * TTL curto (30 min) das URLs assinadas emitidas pelo endpoint público por
+ * slug (`/api/branding/public`), usado só pela página de login personalizada
+ * (`/acesso/<slug>`). O link genérico `/login` nunca consome esse endpoint.
+ */
+export const PUBLIC_BRANDING_ASSET_TTL_SECONDS = 30 * 60;
+
+/** Lê o segredo de assinatura do ambiente; null quando ausente/curto demais. */
+export function brandingAssetSecret(env: unknown): string | null {
+  const value = (env as { BRANDING_ASSET_URL_SECRET?: unknown } | null)?.BRANDING_ASSET_URL_SECRET;
+  return typeof value === "string" && value.length >= 16 ? value : null;
+}
+
+function toHex(buffer: ArrayBuffer): string {
+  return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** HMAC-SHA256 em hexadecimal da assinatura de um asset `companyId/file/exp`. */
+export async function signBrandingAsset(
+  secret: string,
+  companyId: string,
+  file: string,
+  exp: number,
+): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const message = new TextEncoder().encode(`${companyId}/${file}/${exp}`);
+  const signature = await crypto.subtle.sign("HMAC", key, message);
+  return toHex(signature);
+}
+
+/** Compara duas strings em tempo constante (tamanho máximo percorrido). */
+export function constantTimeEqual(a: string, b: string): boolean {
+  const length = Math.max(a.length, b.length);
+  let diff = a.length ^ b.length;
+  for (let index = 0; index < length; index++) {
+    diff |= (a.charCodeAt(index) || 0) ^ (b.charCodeAt(index) || 0);
+  }
+  return diff === 0;
+}
+
+/** URL assinada (query `exp` + `sig`) do asset guardado, ou null se chave inválida. */
+export async function signedBrandingAssetUrl(
+  secret: string,
+  companyId: string,
+  storedKey: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+  ttlSeconds: number = BRANDING_ASSET_URL_TTL_SECONDS,
+): Promise<string | null> {
+  const base = brandingAssetUrl(companyId, storedKey);
+  if (!base) return null;
+  const file = storedKey.slice(brandingKeyPrefix(companyId).length);
+  const exp = nowSeconds + ttlSeconds;
+  const sig = await signBrandingAsset(secret, companyId, file, exp);
+  return `${base}?exp=${exp}&sig=${sig}`;
+}
+
+export interface BrandingSigningOptions {
+  /** Segredo de env; ausente = mantém o caminho base (acesso só por sessão). */
+  secret?: string | null;
+  /** Instante (segundos unix) usado no `exp`; padrão = agora. */
+  nowSeconds?: number;
+  /** Validade da assinatura em segundos; padrão = 30 dias (payload autenticado). */
+  ttlSeconds?: number;
+}
+
 /** Monta a marca resolvida a partir dos valores de `settings` da empresa. */
-export function buildBranding(
+export async function buildBranding(
   companyId: string,
   values: Map<string, string>,
   fallbackName: string | null = null,
-): BrandingInfo {
+  options: BrandingSigningOptions = {},
+): Promise<BrandingInfo> {
   const displayName =
     values.get("brand.display_name")?.trim() ||
     values.get("company.name")?.trim() ||
@@ -172,21 +256,37 @@ export function buildBranding(
   const rawColor = values.get("brand.primary_color")?.trim() ?? "";
   const primaryColor = isHexColor(rawColor) ? rawColor.toLowerCase() : BRANDING_DEFAULTS.primaryColor;
 
-  const asset = (settingKey: string, fallback: string): string => {
+  const secret = options.secret ?? null;
+  const nowSeconds = options.nowSeconds ?? Math.floor(Date.now() / 1000);
+  const ttlSeconds = options.ttlSeconds ?? BRANDING_ASSET_URL_TTL_SECONDS;
+  const asset = async (settingKey: string, fallback: string): Promise<string> => {
     const stored = values.get(settingKey)?.trim() ?? "";
     if (!stored) return fallback;
+    if (secret) {
+      const signed = await signedBrandingAssetUrl(secret, companyId, stored, nowSeconds, ttlSeconds);
+      if (signed) return signed;
+      return fallback;
+    }
     return brandingAssetUrl(companyId, stored) ?? fallback;
   };
 
-  const homeCover = asset("brand.home_cover", BRANDING_DEFAULTS.homeCover);
+  const [logoLight, logoDark, logoMark, logoMarkDark, loginBackground, homeCover] =
+    await Promise.all([
+      asset("brand.logo_light", BRANDING_DEFAULTS.logoLight),
+      asset("brand.logo_dark", BRANDING_DEFAULTS.logoDark),
+      asset("brand.logo_mark", BRANDING_DEFAULTS.logoMark),
+      asset("brand.logo_mark_dark", BRANDING_DEFAULTS.logoMarkDark),
+      asset("brand.login_background", BRANDING_DEFAULTS.loginBackground),
+      asset("brand.home_cover", BRANDING_DEFAULTS.homeCover),
+    ]);
   return {
     displayName,
     primaryColor,
-    logoLight: asset("brand.logo_light", BRANDING_DEFAULTS.logoLight),
-    logoDark: asset("brand.logo_dark", BRANDING_DEFAULTS.logoDark),
-    logoMark: asset("brand.logo_mark", BRANDING_DEFAULTS.logoMark),
-    logoMarkDark: asset("brand.logo_mark_dark", BRANDING_DEFAULTS.logoMarkDark),
-    loginBackground: asset("brand.login_background", BRANDING_DEFAULTS.loginBackground),
+    logoLight,
+    logoDark,
+    logoMark,
+    logoMarkDark,
+    loginBackground,
     homeCover,
     homeCoverMobile:
       homeCover === BRANDING_DEFAULTS.homeCover ? BRANDING_DEFAULTS.homeCoverMobile : homeCover,
@@ -197,6 +297,7 @@ export async function loadBranding(
   db: D1Database,
   companyId: string,
   fallbackName: string | null = null,
+  options: BrandingSigningOptions = {},
 ): Promise<BrandingInfo> {
   const placeholders = BRANDING_SETTING_KEYS.map(() => "?").join(", ");
   const rows = await allRows<{ key: string; value: string }>(
@@ -205,5 +306,5 @@ export async function loadBranding(
     [companyId, ...BRANDING_SETTING_KEYS],
   );
   const values = new Map(rows.map((row) => [String(row.key), String(row.value)]));
-  return buildBranding(companyId, values, fallbackName);
+  return buildBranding(companyId, values, fallbackName, options);
 }
