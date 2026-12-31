@@ -2449,3 +2449,13 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   cliente, nunca reseta usuario comum, senha temporaria nunca vai pelo chat, sem promessa de prazo
   de funcionalidade, sem impersonacao. Implementacao delegada em modo PREVIEW LOCAL (sem bump,
   sem sign, sem commit/push/deploy): publicacao so apos avaliacao do titular.
+
+- **Adendo 31/12/2026 - ajustes do titular na avaliacao do preview (pre-requisitos de publicacao):**
+  ao avaliar o preview da Fase 2, o titular pediu: (1) fila do Painel organizada por situacao -
+  Abertos, Pendentes, Em atendimento, Finalizados; (2) **pasta Arquivados**: ao finalizar, o
+  chamado e arquivado automaticamente e sai da fila operacional, ficando consultavel no arquivo;
+  (3) **numero de protocolo unico por solicitacao** (proposta FAC-<ano>-<sequencial global>),
+  gerado na abertura, visivel ao cliente e a equipe, com consulta/busca por protocolo e historico
+  de chamados (inclusive arquivados) visivel ao cliente no Facil. Junto da correcao ja apontada
+  (metadados de notificacao a operadores fora da aba E-mails do tenant). Nada publica antes
+  desses ajustes + nova avaliacao do titular.

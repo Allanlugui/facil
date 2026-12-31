@@ -75,7 +75,9 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       cenários/ferramentas **concluída 31/12** (25 cenários P0–P3 + ferramentas por cenário) →
       **preview local pronto em 31/12, NÃO publicado** (prints em
       `D:\backups\verificacao-fase2-comunicacao\`) → **titular avaliar antes de publicar**
-      (correção prévia: metadados do outbox de operadores fora da aba E-mails do tenant).
+      (correções pré-publicação: metadados do outbox de operadores fora da aba E-mails do
+      tenant; fila por situação Abertos/Pendentes/Em atendimento/Finalizados; pasta
+      Arquivados ao finalizar; protocolo único `FAC-AAAA-NNNNNN` visível e consultável).
       Regra do titular: só **administrador do cliente** abre chamado para a plataforma
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
