@@ -2,6 +2,11 @@
 
 Atualizado em 30/12/2026. Este é o **backlog oficial** do projeto (plano + pendências em um só lugar).
 
+## URGENTE — Identidade visual de cliente vazando ANTES do login (31/12/2026, D-103)
+
+- [ ] Correção 0.33.1: login/páginas públicas mostram **só a identidade do produto Facil**;
+      marca da empresa só após autenticar (detalhes e causa raiz na D-103)
+
 ## VALIDAÇÃO DO TITULAR — Painel Plataforma 1.2.1 (TOTP) + desbloqueios (Facil 0.32.0 + Painel 1.1.0, 30/12/2026)
 
 Publicado em produção (D-97, D-98 e D-99): Painel `https://facil-painel.cf-pilot-disposable.workers.dev`

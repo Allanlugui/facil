@@ -2352,3 +2352,31 @@ Executada e publicada a Fase 1 (fundacao) do plano aprovado (D-100/D-101):
 - **NAO VALIDADO:** login real do titular em producao no PC apos a migracao da chave TOTP - e o
   proximo passo dele; se o codigo dele for recusado, a recuperacao por e-mail (D-99) continua
   disponivel na tela do autenticador. Fase 2 (comunicacao) nao iniciada.
+
+## D-103 - URGENTE: identidade visual de cliente so DEPOIS do login; vazamento pre-login corrigido na 0.33.1 (31/12/2026)
+
+Relato do titular com print de aba InPrivate em maquina limpa: a tela de login do Facil exibia
+logo, nome (Corp Services Group), fundo e cor da empresa cliente **antes de qualquer login**.
+Para o titular isso e grave: marca/dados de um cliente nao podem ser exibidos a terceiros;
+a identidade do cliente so pode carregar **apos a autenticacao** dele.
+
+- **Causa raiz localizada no codigo (31/12):** (1) GET /api/auth/setup-status publico devolvia
+  companyName/	heme/randing da empresa padrao cmp_corpservices
+  (src/worker/routes/auth.ts:93-119) e o boot web aplicava isso no estado pp antes do
+  /me (src/client/lib/session.tsx:104-112) - o login renderizava a marca da CorpServices a
+  partir dai, sem slug e sem sessao; (2) GET /api/branding/public?slug= (desenho F4) entregava
+  a marca de qualquer empresa ativa anonimamente (src/worker/routes/branding.ts);
+  (3) fallback fixo "CorpServices Group" no rodape do login (login.tsx:153);
+  (4) /branding-asset/:companyId/:file servia arquivos do tenant sem autenticacao
+  (src/worker/index.ts:167), com cache publico imutavel.
+- **Decisao (titular):** toda superficie anonima (login, suporte publico, setup) mostra **somente
+  a identidade do produto Facil** (defaults estaticos). A marca do cliente carrega apenas com
+  sessao autenticada daquele tenant (web via cookie; app/e-mail via URL assinada de curta/
+  media duracao emitida no payload autenticado); logout limpa a marca do estado. Fica revogado
+  o desenho F4 de "marca publica por slug antes da sessao" para exibicao pre-login.
+- **Correcao delegada ao dev (release 0.33.1, so repo Facil):** setup-status sempre com defaults
+  do produto; boot web nao aplica marca pre-login; login sem fetch por slug e sem fallback
+  hardcoded; endpoint publico por slug aposentado (404 uniforme); assets de tenant exigindo
+  sessao do mesmo tenant ou assinatura valida (anonimo 401, outro tenant 404, cache private);
+  auditoria de outras superficies anonimas; mobile auditado (leitura) para nao quebrar logos
+  pos-login. Painel 1.3.0 intocado.
