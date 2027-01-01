@@ -79,6 +79,11 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no
       Painel em Comunicação (pública chega ao Facil; nota interna não) → finalizar e
       conferir na pasta Arquivados + histórico do cliente
+      - Progresso 31/12: login nos dois sistemas OK e chamado real criado com protocolo;
+      **gap encontrado:** a fila do Painel não atualiza em tempo real (só aparece após
+      refresh) — ajustes pedidos: refresh ao vivo da fila/detalhe, **enviar anexo pelo
+      Painel**, botão do cliente **cancelar/encerrar** (justificativa após atendimento
+      iniciado) e **e-mail a cada movimentação** nos dois sentidos (canal da plataforma)
       Regra do titular: só **administrador do cliente** abre chamado para a plataforma
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
