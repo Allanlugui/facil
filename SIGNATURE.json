@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.35.0",
+    "version": "0.35.1",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2027-01-01T11:17:21-03:00",
-    "treeHash": "66cf035c16c980ce336eadf9c9ebd7a4ecfd8d191c1c4f7f6d40b5be6e677e08",
-    "fileCount": 295
+    "signedAt": "2027-01-01T13:08:41-03:00",
+    "treeHash": "336a4f8c95b62288ab452218a7338feb4be9b47829f40d24e4eff0fc5d95ed04",
+    "fileCount": 296
   },
-  "signature": "hXvqOi5xIBIvCYoseQydmwNQXA0CtPVQMo4BVRggEx2Q3bAdXbh39f5/M33BLxz+02YizbzFQ/8nay9BeAuYAg==",
+  "signature": "vTkm5JiFNHzRjeeJRj6NEjuDhl8O55vnQZoo2Emunk/gJOzC04s+LhWgW5heTldNDCNnRbT5eN8Q5DLCROYsDA==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "c7841e498fa3ebc1aec91fd1526cbf59728c85afe5b8711ff35164235abf1df3",
-      "bytes": 132356
+      "sha256": "721340d9b267d9c3b5d0d391d893e552ebddbe660467d8ce6fddcb89c67e6daa",
+      "bytes": 133930
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "79a7e98ba746c291e81018e51fd420fffaac1423d62336ce030309d07d872273",
-      "bytes": 37456
+      "sha256": "73772c44afb7beb8ba0223628e788cc19bfb608a10fb3eddf022e4d4c54e5f1e",
+      "bytes": 37807
     },
     {
       "path": "branding/README.md",
@@ -154,13 +154,18 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "d2c255957c3b7b1633ab2cbebde435df638cdb0b18dd42d7b917dd7fa5fa0418",
-      "bytes": 55783
+      "sha256": "1cd5eaa1b2e4746955420e3ba9b20e9864ae6e4ea1f05ace33db5b81b84624be",
+      "bytes": 56860
     },
     {
       "path": "docs/anexos-suporte.md",
       "sha256": "6072328ac8bfbaca3eaf7b393c9e4690ae9386957b0009e14caef42f9de176f4",
       "bytes": 2266
+    },
+    {
+      "path": "docs/email-dominio-gratuito-eu-org.md",
+      "sha256": "ae209c5e9c13b6c070a732745416286746a237fd104d4146d72a0065186e618e",
+      "bytes": 4908
     },
     {
       "path": "docs/email-gmail-senha-app.md",
@@ -394,12 +399,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "328f453434e9a349b74b3986f5787c0ab723f9826475b0e2185467558b319f92",
+      "sha256": "66cf02d03cb27a645371dc31e0df76c06f3a394c1b8c73812f512e3e2a42c263",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "c5dd4f1942989c6772dbed1581038dfa3a066220c3aa5c534ccd372c1bcfb3c2",
+      "sha256": "7eef56451a3bdfa586a32ac06252a8341c73b5b17875d1c77fd2d36092a9ccf6",
       "bytes": 1927
     },
     {
@@ -979,8 +984,8 @@
     },
     {
       "path": "src/worker/platform-support-mail.ts",
-      "sha256": "ca8be9011db48ba4889aa0cdb6c0c18f3c661cf58a739d828eb93ba14fa39423",
-      "bytes": 4648
+      "sha256": "f3129147fc59e4b3d7b8fe3b189fbe32e29de1145fd50a86e6bb717a9d3d5782",
+      "bytes": 4861
     },
     {
       "path": "src/worker/provisioning.ts",
@@ -1094,8 +1099,8 @@
     },
     {
       "path": "src/worker/routes/platform-support.ts",
-      "sha256": "677d69cbbbd4f0c71c886d2a3d9f66f52b4e0d4282eba5ec7e7943c20205eefa",
-      "bytes": 38298
+      "sha256": "b3d9dfaf8c84deb6cce791b77c84f3f457b65ee3fb167516be470d301257a3da",
+      "bytes": 38199
     },
     {
       "path": "src/worker/routes/platform.ts",
@@ -1134,8 +1139,8 @@
     },
     {
       "path": "src/worker/routes/support.ts",
-      "sha256": "081742c5551da04ff44c54b9b8cef6a0b9a69a209969c5ac83728405c2c713f7",
-      "bytes": 73582
+      "sha256": "11d4e1f9338f1a07b4a3ce80b8331f26c444f39bed5929d85e93534a14455ef0",
+      "bytes": 73523
     },
     {
       "path": "src/worker/routes/tickets.ts",
@@ -1444,8 +1449,8 @@
     },
     {
       "path": "tests/46-platform-support-ajustes.spec.ts",
-      "sha256": "ab03fa14205664f111911a595541dbd81cdc5939e76e91ac94067c8c33459cdd",
-      "bytes": 30811
+      "sha256": "da5b82bc86dc7657ae9c28313b6de82f03268c9c0b686e653c93145e2d130ee7",
+      "bytes": 31492
     },
     {
       "path": "tests/helpers.ts",

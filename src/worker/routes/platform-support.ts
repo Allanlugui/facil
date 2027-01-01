@@ -197,10 +197,10 @@ function requesterReplyMail(
     {
       requesterName: ctx.row.requester_name,
       requesterEmail: ctx.row.requester_email,
-      subjectTail: hasAttachment ? "Resposta da equipe Facil (com anexo)" : "Resposta da equipe Facil",
+      subjectTail: hasAttachment ? "nova resposta com anexo" : "nova resposta",
       line: hasAttachment
-        ? "A equipe Facil respondeu o seu chamado com anexo(s). Acesse o Facil para ver a conversa."
-        : "A equipe Facil respondeu o seu chamado. Acesse o Facil para ver a conversa.",
+        ? "A equipe Facil respondeu o seu chamado com anexo."
+        : "A equipe Facil respondeu o seu chamado.",
     },
   );
 }
@@ -851,20 +851,20 @@ router.patch("/requests/:id", requirePlatformRole(...SUPPORT_RESPONDER_ROLES), a
     const reopened = nextStatus === "in_progress" && (wasResolved || row.cancelled_at !== null);
     const lines: Record<string, { subjectTail: string; line: string }> = {
       waiting_customer: {
-        subjectTail: "Aguardando sua resposta",
+        subjectTail: "aguardando sua resposta",
         line: "A equipe Facil está aguardando uma resposta sua no chamado.",
       },
       resolved: {
-        subjectTail: "Chamado resolvido",
+        subjectTail: "chamado resolvido",
         line: "O seu chamado foi resolvido pela equipe Facil.",
       },
       closed: {
-        subjectTail: "Chamado encerrado",
+        subjectTail: "chamado encerrado",
         line: "O seu chamado foi encerrado pela equipe Facil.",
       },
       in_progress: reopened
-        ? { subjectTail: "Chamado reaberto", line: "O seu chamado foi reaberto pela equipe Facil." }
-        : { subjectTail: "Chamado em atendimento", line: "O seu chamado está em atendimento pela equipe Facil." },
+        ? { subjectTail: "chamado reaberto", line: "O seu chamado foi reaberto pela equipe Facil." }
+        : { subjectTail: "chamado em atendimento", line: "O seu chamado está em atendimento pela equipe Facil." },
     };
     const chosen = lines[nextStatus];
     if (chosen) {

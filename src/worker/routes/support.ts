@@ -1008,8 +1008,8 @@ router.post("/platform-requests", requireAuth, async (c) => {
     { tenantCompanyId: companyId, requestId: id, code, protocol, companyName, origin },
     {
       assigneeId: null,
-      subjectTail: `Novo chamado — ${category} (${priority.toUpperCase()})`,
-      line: `Novo chamado aberto pelo administrador ${user.name} (${user.email}). Categoria ${category}, prioridade ${priority.toUpperCase()}.`,
+      subjectTail: "novo chamado",
+      line: `Novo chamado aberto por ${user.name} (${user.email}). Categoria ${category}; prioridade ${priority.toUpperCase()}.`,
     },
   );
   const mailOperators = operatorMail.statements;
@@ -1530,7 +1530,7 @@ router.post("/requests/:id/cancel", requireAuth, async (c) => {
     },
     {
       assigneeId: row.assignee_id ? String(row.assignee_id) : null,
-      subjectTail: "Chamado encerrado pelo cliente",
+      subjectTail: "chamado encerrado pelo cliente",
       line:
         `O administrador ${user.name} encerrou o chamado pelo Suporte Facil.` +
         (reason ? ` Motivo informado: ${reason}` : " Sem justificativa (antes do primeiro atendimento)."),
@@ -1644,7 +1644,7 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
       },
       {
         assigneeId: row.assignee_id ? String(row.assignee_id) : null,
-        subjectTail: "Nova mensagem do cliente",
+        subjectTail: "nova mensagem do cliente",
         line:
           `O administrador ${user.name} enviou uma nova mensagem pública` +
           `${input.files.length > 0 ? ` com ${input.files.length} anexo(s)` : ""}.`,

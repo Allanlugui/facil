@@ -277,14 +277,21 @@ describe("46: ajustes Fase 2 â€” cancelar cliente, emails por evento, confi
   it("e-mails por movimentaÃ§Ã£o: kinds platform_*, sem copiar mensagem, responsÃ¡vel Ãºnico e nota interna zero", async () => {
     const created = await openRequest(admin, { subject: "Assunto do chamado" });
     // a) criaÃ§Ã£o â†’ todos os operadores ativos (owner + support; reader fica fora)
-    const creationMails = await queryAll<{ to_email: string; kind: string; body: string }>(
-      "SELECT to_email, kind, body FROM email_outbox WHERE related_id = ? AND subject LIKE '%Novo chamado%'",
+    const creationMails = await queryAll<{ to_email: string; kind: string; body: string; subject: string }>(
+      "SELECT to_email, kind, body, subject FROM email_outbox WHERE related_id = ? AND subject LIKE '%Novo chamado%'",
       [created.id],
     );
     const recipients = creationMails.map((m) => m.to_email).sort();
     expect(recipients).toEqual([OWNER_EMAIL, SUPPORT_EMAIL].sort());
     expect(creationMails.every((m) => m.kind === "platform_operator_notify")).toBe(true);
-    expect(creationMails[0]?.body).toContain(created.protocol);
+    const creationSubject = creationMails[0]?.subject ?? "";
+    const creationBody = creationMails[0]?.body ?? "";
+    expect(creationSubject).toBe(`[Facil] ${created.protocol} — novo chamado`);
+    expect(creationSubject).not.toContain("SUP-");
+    expect(creationBody.split("\n")).toContain(`Protocolo: ${created.protocol}`);
+    expect((creationBody.match(/https?:\/\//g) ?? []).length).toBe(1);
+    expect(creationBody).not.toContain("**");
+    expect(creationBody).not.toContain("SEGREDO");
 
     // b) mensagem do cliente â†’ todos (sem responsÃ¡vel); nÃ£o copia o texto do cliente
     await admin.api.post(`/api/support/requests/${created.id}/messages`, {
@@ -333,9 +340,11 @@ describe("46: ajustes Fase 2 â€” cancelar cliente, emails por evento, confi
     );
     expect(replyMails.length).toBe(1);
     expect(replyMails[0]?.to_email).toBe(admin.email);
-    expect(replyMails[0]?.subject).toContain(created.protocol);
-    expect(replyMails[0]?.body).toContain(created.protocol);
+    expect(replyMails[0]?.subject).toBe(`[Facil] ${created.protocol} — nova resposta`);
+    expect((replyMails[0]?.body ?? "").split("\n")).toContain(`Protocolo: ${created.protocol}`);
     expect(replyMails[0]?.body).toContain("/ajuda/");
+    expect((replyMails[0]?.body.match(/https?:\/\//g) ?? []).length).toBe(1);
+    expect(replyMails[0]?.body).not.toContain("**");
     expect(replyMails[0]?.body).not.toContain("RESPOSTA CONFIDENCIAL DA EQUIPE");
 
     // d) transiÃ§Ãµes visÃ­veis ao cliente geram e-mail; prioridade e waiting_internal nÃ£o.
@@ -364,7 +373,7 @@ describe("46: ajustes Fase 2 â€” cancelar cliente, emails por evento, confi
       "SELECT subject FROM email_outbox WHERE related_id = ? AND kind = 'platform_customer_notify' ORDER BY created_at DESC LIMIT 1",
       [created.id],
     );
-    expect(lastMail?.subject).toContain("Chamado reaberto");
+    expect(lastMail?.subject).toBe(`[Facil] ${created.protocol} — chamado reaberto`);
   });
 
   it("entrega usa a config de e-mail da plataforma (cmp_platform) mesmo com o mail do tenant desligado", async () => {

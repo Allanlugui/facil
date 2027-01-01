@@ -70,11 +70,17 @@ export async function platformOperatorEmailsFor(
   return rows.map((row) => row.email);
 }
 
-function tuple(ctx: PlatformMailContext): string[] {
-  return [
-    `Protocolo: ${ctx.protocol ?? ""}`,
-    `Empresa: ${ctx.companyName}`,
-  ];
+/**
+ * Assunto padronizado e enxuto (entregabilidade): `[Facil] FAC-... — <evento>`.
+ * Sem código `SUP-` repetido, sem emoji, sem urgência/marketing.
+ */
+function mailSubject(ctx: PlatformMailContext, tail: string): string {
+  const id = ctx.protocol || ctx.code;
+  return `[Facil] ${id} — ${tail}`;
+}
+
+function protocolLine(ctx: PlatformMailContext): string {
+  return `Protocolo: ${ctx.protocol || ctx.code}`;
 }
 
 /** Evento para a equipe da plataforma; destino = responsavel (se houver) ou todos. */
@@ -87,14 +93,14 @@ export async function queuePlatformOperatorEvent(
   const queued = emails.map((email) =>
     queueEmail(db, ctx.tenantCompanyId, {
       to: email,
-      subject: `[Suporte Facil ${ctx.code} · ${ctx.protocol ?? ""}] ${input.subjectTail}`,
+      subject: mailSubject(ctx, input.subjectTail),
+      // Texto puro curto: protocolo em linha propria, no maximo UM link, sem markdown.
       body: [
-        `Chamado ${ctx.code} — ${input.subjectTail.toLowerCase()}.`,
+        protocolLine(ctx),
         ``,
         input.line,
         ``,
-        ...tuple(ctx),
-        `Atenda no Painel (Comunicação): ${ctx.origin}/comunicacao/${ctx.requestId}`,
+        `Atenda no Painel: ${ctx.origin}/comunicacao/${ctx.requestId}`,
         ``,
         `Equipe Facil`,
       ].join("\n"),
@@ -116,14 +122,16 @@ export function queuePlatformRequesterEvent(
 ): QueuedPlatformMail {
   const statement = queueEmail(db, ctx.tenantCompanyId, {
     to: input.requesterEmail,
-    subject: `[Suporte Facil ${ctx.code} · ${ctx.protocol ?? ""}] ${input.subjectTail}`,
+    subject: mailSubject(ctx, input.subjectTail),
     body: [
-      `Olá, ${input.requesterName}!`,
+      `Olá, ${input.requesterName}.`,
       ``,
       input.line,
       ``,
-      ...tuple(ctx),
-      `Acesse o chamado no Facil (Suporte → Suporte Facil): ${ctx.origin}/ajuda/${ctx.requestId}`,
+      protocolLine(ctx),
+      `Empresa: ${ctx.companyName}`,
+      ``,
+      `Acesse no Facil: ${ctx.origin}/ajuda/${ctx.requestId}`,
       ``,
       `Equipe Facil`,
     ].join("\n"),

@@ -3,6 +3,15 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.35.1] - 2027-01-01
+
+**Correção de conteúdo dos e-mails do canal `platform_*` (entregabilidade): assuntos enxutos e corpo curto com no máximo um link (publicada em 01/01/2027 após aprovação do titular; sem migration)**
+
+- **`src/worker/platform-support-mail.ts`:** assunto padronizado `[Facil] FAC-<ano>-<seq> — <evento>` (sem código `SUP-`, emoji ou palavras de urgência/marketing); corpo de texto puro com `Protocolo:` em linha própria, descrição curta do evento, no máximo **um** link de retorno (`/comunicacao/:id` no Painel para a equipe, `/ajuda/:id` no Facil para o admin), assinatura mínima `Equipe Facil`, sem markdown e sem copiar a mensagem do cliente.
+- **`src/worker/routes/support.ts` + `src/worker/routes/platform-support.ts`:** rótulos de evento padronizados (`novo chamado`, `nova mensagem do cliente`, `nova resposta [com anexo]`, `chamado encerrado pelo cliente`, `aguardando sua resposta`, `chamado resolvido`, `chamado encerrado`, `chamado reaberto`, `chamado em atendimento`).
+- **`tests/46-platform-support-ajustes.spec.ts`:** asserts de assunto `[Facil] FAC-… — evento` (sem `SUP-`), protocolo em linha própria, exatamente 1 URL, sem `**` e sem conteúdo da mensagem do cliente.
+- **List-Unsubscribe:** não incluído nesta rodada (o mailer atual não possui padrão de headers customizados em `smtp.ts`/Resend/Brevo/relay; nenhum mecanismo novo foi inventado). Sem migration; Painel Plataforma 1.6.0 (chat no padrão Facil, anexo via BFF, polling robusto) publicado em seguida. Correção de conteúdo: sobe o **patch**.
+
 ## [0.35.0] - 2027-01-01
 
 **Ajustes pós-teste da Fase 2 (D-104): atualização automática no Painel, anexo enviado pela equipe, cancelamento pelo admin cliente, e-mails por movimentação com config própria da plataforma (publicada em 01/01/2027 após aprovação do titular)**

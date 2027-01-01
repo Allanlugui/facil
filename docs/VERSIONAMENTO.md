@@ -480,3 +480,9 @@ A sexagésima sétima entrega foi publicada na versão **0.35.0**, em 01/01/2027
 - `src/client/lib/chat.tsx` + `src/client/pages/support.tsx`: banner "reconectando" com carência de 4s/visível; botão "Encerrar atendimento" com diálogo e motivo obrigatório após início da conversa; detalhe encerrado somente leitura.
 - Painel 1.5.0: polling visível (fila 15s, detalhe 12s, overview 30s), anexo no composer público, banner de cancelado pelo cliente.
 - Testes: nova `tests/46-platform-support-ajustes.spec.ts`; suíte Facil verde (48 arquivos / 334 testes); Painel 8 arquivos / 58 testes; Playwright local 12/12 evidências em `D:\backups\verificacao-fase2-ajustes\`. Funcionalidade nova: sobe o **minor**.
+
+A sexagésima oitava entrega foi publicada na versão **0.35.1**, em 01/01/2027 (correção de conteúdo dos e-mails do canal `platform_*` aprovada pelo titular):
+**Assuntos enxutos `[Facil] FAC-… — evento` e corpo curto com um único link (patch, sem migration)**.
+- `src/worker/platform-support-mail.ts`: assunto padronizado sem código/emoji/urgência; corpo texto puro com protocolo em linha própria, no máximo 1 link, assinatura `Equipe Facil`, sem copiar mensagem do cliente.
+- `src/worker/routes/support.ts` + `platform-support.ts`: rótulos de evento padronizados nos disparos (criação, mensagem do cliente, resposta, transições, cancelamento).
+- `tests/46-platform-support-ajustes.spec.ts`: asserts de assunto padrão, protocolo em linha própria, exatamente 1 URL, sem markdown e sem conteúdo da mensagem do cliente. Suíte Facil verde (48 arquivos / 334 testes). Bônus de entregabilidade (`List-Unsubscribe`) adiado por ausência de padrão de headers no mailer. Correção de conteúdo: sobe o **patch**. Painel Plataforma 1.6.0 publicado em seguida.
