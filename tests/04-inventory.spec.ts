@@ -16,6 +16,7 @@ import {
   stockMilli,
   type Actor,
   type Structure,
+  appYear,
 } from "./helpers";
 
 /**
@@ -49,7 +50,7 @@ describe("inventário: contagem, ajuste, fechamento e reabertura", () => {
   it("congela o saldo do sistema e inclui produtos com mínimo e sem saldo", async () => {
     const opened = await openInventory(structure.warehouseId, "2026-10");
     expect(opened.status).toBe(201);
-    expect(opened.body.code).toBe("INV-2026-000001");
+    expect(opened.body.code).toBe(`INV-${appYear()}-000001`);
     expect(opened.body.itemCount).toBe(3);
 
     const items = await listItems(opened.body.id);

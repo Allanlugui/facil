@@ -26,8 +26,20 @@ import { auditStatement, clientInfo, recordAudit } from "../audit";
 import { allRows, countRows, insertStatement, normalizePage, offsetOf, oneRow, updateStatement } from "../db";
 import { ApiError, badRequest, conflict, notFound, parseBody } from "../errors";
 import { normalizeMimeType } from "../files";
-import { deliverOutbox, queueEmail, type QueuedEmailStatement } from "../mailer";
+import { deliverOutbox } from "../mailer";
 import { PLATFORM_COMPANY_ID } from "../tenant";
+import {
+  companyDisplayName,
+  queuePlatformRequesterEvent,
+  type QueuedPlatformMail,
+} from "../platform-support-mail";
+import {
+  attachmentLimits,
+  optionalBucket,
+  parseMessageInput,
+  storeAttachments,
+  validateAttachments,
+} from "./support";
 import { nowIso, uuid } from "../util";
 import {
   SUPPORT_PLATFORM_CATEGORIES,
@@ -87,6 +99,9 @@ interface PlatformRequestRow {
   sla_due_resolution_at: string | null;
   waiting_started_at: string | null;
   waiting_seconds: number;
+  cancel_reason: string | null;
+  cancelled_by: string | null;
+  cancelled_at: string | null;
 }
 
 async function findPlatformRequest(db: D1Database, id: string): Promise<PlatformRequestRow> {
@@ -114,6 +129,80 @@ async function broadcastRoom(env: Env, requestId: string, payload: unknown): Pro
   } catch {
     // Sem sala: o solicitante continua vendo pelo polling da página.
   }
+}
+
+/** Efeito comum de uma resposta pública (mensagem ou anexo) no chamado. */
+function buildPublicReplyUpdate(row: PlatformRequestRow, ts: string): Record<string, unknown> {
+  const status = String(row.platform_status ?? "new") as SupportPlatformStatus;
+  const nextStatus: SupportPlatformStatus =
+    status === "new" || status === "waiting_customer" ? "in_progress" : status;
+  const slaColumns = applyStatusToSla(
+    {
+      platformStatus: status,
+      waitingStartedAt: row.waiting_started_at,
+      waitingSeconds: Number(row.waiting_seconds ?? 0),
+      slaDueFirstResponseAt: row.sla_due_first_response_at,
+      slaDueResolutionAt: row.sla_due_resolution_at,
+    },
+    nextStatus,
+    ts,
+  );
+  return {
+    platform_status: slaColumns.platformStatus,
+    status: legacyStatusForPlatformStatus(slaColumns.platformStatus),
+    waiting_started_at: slaColumns.waitingStartedAt,
+    waiting_seconds: slaColumns.waitingSeconds,
+    sla_due_first_response_at: slaColumns.slaDueFirstResponseAt,
+    sla_due_resolution_at: slaColumns.slaDueResolutionAt,
+    first_response_at: row.first_response_at ?? ts,
+    resolved_at: null,
+    resolved_by: null,
+    archived_at: null,
+    cancel_reason: null,
+    cancelled_by: null,
+    cancelled_at: null,
+    updated_at: ts,
+  };
+}
+
+interface PlatformMailContextInput {
+  row: PlatformRequestRow;
+  origin: string;
+  companyName: string;
+}
+
+async function platformMailContexts(
+  db: D1Database,
+  row: PlatformRequestRow,
+  origin: string,
+): Promise<PlatformMailContextInput> {
+  return { row, origin, companyName: await companyDisplayName(db, row.company_id) };
+}
+
+function requesterReplyMail(
+  db: D1Database,
+  ctx: PlatformMailContextInput,
+  hasAttachment: boolean,
+): QueuedPlatformMail {
+  return queuePlatformRequesterEvent(
+    db,
+    {
+      tenantCompanyId: ctx.row.company_id,
+      requestId: ctx.row.id,
+      code: ctx.row.code,
+      protocol: ctx.row.protocol,
+      companyName: ctx.companyName,
+      origin: ctx.origin,
+    },
+    {
+      requesterName: ctx.row.requester_name,
+      requesterEmail: ctx.row.requester_email,
+      subjectTail: hasAttachment ? "Resposta da equipe Facil (com anexo)" : "Resposta da equipe Facil",
+      line: hasAttachment
+        ? "A equipe Facil respondeu o seu chamado com anexo(s). Acesse o Facil para ver a conversa."
+        : "A equipe Facil respondeu o seu chamado. Acesse o Facil para ver a conversa.",
+    },
+  );
 }
 
 function overdue(iso: string | null, nowMs: number): boolean {
@@ -148,6 +237,9 @@ function mapListItem(row: Record<string, unknown>, nowMs: number) {
     slaDueResolutionAt: slaResolution,
     waitingStartedAt: row.waiting_started_at ? String(row.waiting_started_at) : null,
     waitingSeconds: Number(row.waiting_seconds ?? 0),
+    cancelReason: row.cancel_reason ? String(row.cancel_reason) : null,
+    cancelledAt: row.cancelled_at ? String(row.cancelled_at) : null,
+    cancelledBy: row.cancelled_by ? String(row.cancelled_by) : null,
     overdueFirstResponse: !resolved && !firstResponseAt && overdue(slaFirst, nowMs),
     overdueResolution: !resolved && overdue(slaResolution, nowMs),
     createdAt: String(row.created_at),
@@ -474,61 +566,15 @@ router.post("/requests/:id/messages", requirePlatformRole(...SUPPORT_RESPONDER_R
 
   const messageId = uuid();
   let update: Record<string, unknown> | null = null;
-  const mailStatements: QueuedEmailStatement[] = [];
-  let reopenFromWaiting = false;
+  let requesterMail: QueuedPlatformMail | null = null;
+  const reopenFromWaiting = status === "waiting_customer" && isPublic;
 
   if (isPublic) {
     // 1ª resposta pública grava `first_response_at`; `new` passa a
     // `in_progress`; `waiting_customer` sai da espera (acumula pausa).
-    const nextStatus: SupportPlatformStatus =
-      status === "new" || status === "waiting_customer"
-        ? "in_progress"
-        : (status as SupportPlatformStatus);
-    const slaColumns = applyStatusToSla(
-      {
-        platformStatus: status as SupportPlatformStatus,
-        waitingStartedAt: row.waiting_started_at,
-        waitingSeconds: Number(row.waiting_seconds ?? 0),
-        slaDueFirstResponseAt: row.sla_due_first_response_at,
-        slaDueResolutionAt: row.sla_due_resolution_at,
-      },
-      nextStatus,
-      ts,
-    );
-    reopenFromWaiting = status === "waiting_customer";
-    update = {
-      platform_status: slaColumns.platformStatus,
-      status: legacyStatusForPlatformStatus(slaColumns.platformStatus),
-      waiting_started_at: slaColumns.waitingStartedAt,
-      waiting_seconds: slaColumns.waitingSeconds,
-      sla_due_first_response_at: slaColumns.slaDueFirstResponseAt,
-      sla_due_resolution_at: slaColumns.slaDueResolutionAt,
-      first_response_at: row.first_response_at ?? ts,
-      resolved_at: null,
-      resolved_by: null,
-      archived_at: null,
-      updated_at: ts,
-    };
-
-    mailStatements.push(
-      queueEmail(c.env.DB, row.company_id, {
-        to: row.requester_email,
-        subject: `[Suporte Facil ${row.code} · ${row.protocol ?? ""}] Resposta da equipe Facil`,
-        body: [
-          `Olá, ${row.requester_name}!`,
-          ``,
-          `A equipe Facil respondeu o seu chamado ${row.code} (protocolo ${row.protocol ?? ""}):`,
-          ``,
-          body.body,
-          ``,
-          `Acompanhe e responda pelo sistema, em Suporte → Suporte Facil.`,
-          ``,
-          `Equipe Facil`,
-        ].join("\n"),
-        kind: "support_message",
-        relatedId: id,
-      }),
-    );
+    update = buildPublicReplyUpdate(row, ts);
+    const mailCtx = await platformMailContexts(c.env.DB, row, new URL(c.req.url).origin);
+    requesterMail = requesterReplyMail(c.env.DB, mailCtx, false);
   }
 
   await c.env.DB.batch([
@@ -563,11 +609,11 @@ router.post("/requests/:id/messages", requirePlatformRole(...SUPPORT_RESPONDER_R
       ip: info.ip,
       userAgent: info.userAgent,
     }),
-    ...mailStatements.map((mail) => mail.statement),
+    ...(requesterMail?.statements ?? []),
   ]);
 
-  if (mailStatements.length > 0) {
-    await deliverOutbox(c.env.DB, row.company_id, mailStatements.map((mail) => mail.id));
+  if (requesterMail && requesterMail.ids.length > 0) {
+    await deliverOutbox(c.env.DB, row.company_id, requesterMail.ids, c.env);
   }
   // Só mensagem PÚBLICA vai para a sala do solicitante; nota interna nunca.
   if (isPublic) {
@@ -591,6 +637,101 @@ router.post("/requests/:id/messages", requirePlatformRole(...SUPPORT_RESPONDER_R
     },
     201,
   );
+});
+
+/* -------------------------------------------------------------------------- */
+/* Anexo enviado pela equipe (resposta pública com arquivo)                   */
+/* -------------------------------------------------------------------------- */
+
+router.post("/requests/:id/attachments", requirePlatformRole(...SUPPORT_RESPONDER_ROLES), async (c) => {
+  const actor: AuthUser = currentUser(c);
+  const id = c.req.param("id");
+  const row = await findPlatformRequest(c.env.DB, id);
+  const status = String(row.platform_status ?? "new");
+  const isArchived = row.archived_at !== null || status === "resolved" || status === "closed";
+  if (isArchived) {
+    throw conflict("Chamado finalizado/arquivado: reabra o chamado para responder publicamente.");
+  }
+
+  const contentType = c.req.header("content-type") ?? "";
+  if (!contentType.toLowerCase().includes("multipart/form-data")) {
+    throw badRequest("Envie o anexo como multipart/form-data (campo files e body opcional).");
+  }
+
+  const limit = await attachmentLimits(c.env.DB, row.company_id, false);
+  const input = await parseMessageInput(c, limit);
+  if (input.visibility === "internal") {
+    throw badRequest("Anexo não é aceito em nota interna nesta versão: use uma resposta pública.");
+  }
+  if (input.files.length === 0) {
+    throw badRequest("Selecione ao menos um arquivo para anexar.");
+  }
+  await validateAttachments(c.env.DB, row.company_id, id, input.files, false);
+
+  const ts = nowIso();
+  const origin = new URL(c.req.url).origin;
+  const info = clientInfo(c);
+  const messageId = uuid();
+  const update = buildPublicReplyUpdate(row, ts);
+  const mailCtx = await platformMailContexts(c.env.DB, row, origin);
+  const requesterMail = requesterReplyMail(c.env.DB, mailCtx, true);
+  const stored = await storeAttachments(
+    c.env,
+    row.company_id,
+    messageId,
+    input.files,
+    { userId: actor.id, name: actor.name },
+    ts,
+  );
+
+  try {
+    await c.env.DB.batch([
+      insertStatement(c.env.DB, "support_messages", {
+        id: messageId,
+        request_id: id,
+        author_type: "staff",
+        author_name: actor.name,
+        user_id: actor.id,
+        body: input.text,
+        visibility: "public",
+        created_at: ts,
+      }),
+      updateStatement(c.env.DB, "support_requests", id, update, row.company_id),
+      auditStatement(c.env.DB, {
+        companyId: PLATFORM_COMPANY_ID,
+        actor: { id: actor.id, name: actor.name },
+        module: "platform",
+        action: "platform.support.attachment_upload",
+        entityType: "support_request",
+        entityId: id,
+        after: {
+          code: row.code,
+          protocol: row.protocol,
+          companyId: row.company_id,
+          attachmentCount: input.files.length,
+        },
+        ip: info.ip,
+        userAgent: info.userAgent,
+      }),
+      ...requesterMail.statements,
+      ...stored.statements,
+    ]);
+  } catch (error) {
+    await Promise.allSettled(stored.keys.map((key) => optionalBucket(c.env)?.delete(key)));
+    throw error;
+  }
+
+  await deliverOutbox(c.env.DB, row.company_id, requesterMail.ids, c.env);
+  await broadcastRoom(c.env, id, {
+    type: "message",
+    requestId: id,
+    messageId,
+    authorType: "staff",
+    authorName: actor.name,
+    at: ts,
+  });
+
+  return c.json({ id: messageId, visibility: "public", attachmentCount: input.files.length }, 201);
 });
 
 /* -------------------------------------------------------------------------- */
@@ -690,11 +831,62 @@ router.patch("/requests/:id", requirePlatformRole(...SUPPORT_RESPONDER_ROLES), a
     update.resolved_at = null;
     update.resolved_by = null;
   }
-  // Arquivamento automático ao finalizar; reabertura (in_progress) limpa.
+  // Arquivamento automático ao finalizar; reabertura (in_progress) limpa
+  // também os dados de encerramento pelo cliente.
   if (resolvedNow) {
     update.archived_at = row.archived_at ?? ts;
-  } else if (!resolvedNow && (row.archived_at !== null || wasResolved)) {
-    update.archived_at = null;
+  } else {
+    if (row.archived_at !== null || wasResolved) update.archived_at = null;
+    update.cancel_reason = null;
+    update.cancelled_by = null;
+    update.cancelled_at = null;
+  }
+
+  // E-mail por transição visível ao cliente (aguardando cliente, resolvido,
+  // fechado, em atendimento/reaberto). `waiting_internal` e mudanças só
+  // internas (prioridade/categoria/atribuição) NÃO geram e-mail.
+  const statusChanged = nextStatus !== currentStatus;
+  let transitionMail: QueuedPlatformMail | null = null;
+  if (statusChanged && ["in_progress", "waiting_customer", "resolved", "closed"].includes(nextStatus)) {
+    const reopened = nextStatus === "in_progress" && (wasResolved || row.cancelled_at !== null);
+    const lines: Record<string, { subjectTail: string; line: string }> = {
+      waiting_customer: {
+        subjectTail: "Aguardando sua resposta",
+        line: "A equipe Facil está aguardando uma resposta sua no chamado.",
+      },
+      resolved: {
+        subjectTail: "Chamado resolvido",
+        line: "O seu chamado foi resolvido pela equipe Facil.",
+      },
+      closed: {
+        subjectTail: "Chamado encerrado",
+        line: "O seu chamado foi encerrado pela equipe Facil.",
+      },
+      in_progress: reopened
+        ? { subjectTail: "Chamado reaberto", line: "O seu chamado foi reaberto pela equipe Facil." }
+        : { subjectTail: "Chamado em atendimento", line: "O seu chamado está em atendimento pela equipe Facil." },
+    };
+    const chosen = lines[nextStatus];
+    if (chosen) {
+      const companyName = await companyDisplayName(c.env.DB, row.company_id);
+      transitionMail = queuePlatformRequesterEvent(
+        c.env.DB,
+        {
+          tenantCompanyId: row.company_id,
+          requestId: id,
+          code: row.code,
+          protocol: row.protocol,
+          companyName,
+          origin: new URL(c.req.url).origin,
+        },
+        {
+          requesterName: row.requester_name,
+          requesterEmail: row.requester_email,
+          subjectTail: chosen.subjectTail,
+          line: chosen.line,
+        },
+      );
+    }
   }
 
   await c.env.DB.batch([
@@ -725,7 +917,12 @@ router.patch("/requests/:id", requirePlatformRole(...SUPPORT_RESPONDER_ROLES), a
       ip: info.ip,
       userAgent: info.userAgent,
     }),
+    ...(transitionMail?.statements ?? []),
   ]);
+
+  if (transitionMail && transitionMail.ids.length > 0) {
+    await deliverOutbox(c.env.DB, row.company_id, transitionMail.ids, c.env);
+  }
 
   return c.json({
     ok: true,

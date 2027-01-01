@@ -1153,6 +1153,10 @@ export function SupportThreadPage() {
   const toast = useToast();
   const [changingStatus, setChangingStatus] = useState(false);
   const [confirmResolve, setConfirmResolve] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const state = useAsync(() => apiGet<ThreadResponse>(`/api/support/requests/${id}`), [id]);
   // No canal da plataforma o admin da empresa fala como SOLICITANTE (não vê
@@ -1244,6 +1248,34 @@ export function SupportThreadPage() {
 
   const { request, limits, emails } = state.data;
   const resolved = request.status === "resolved";
+  const companyAdmin = user?.roleCode === "admin";
+  const platformArchived =
+    platformChannel &&
+    (Boolean(request.archivedAt) ||
+      request.platformStatus === "resolved" ||
+      request.platformStatus === "closed" ||
+      resolved);
+
+  const cancelRequest = async () => {
+    const requiresReason = Boolean(request.firstResponseAt);
+    const trimmed = cancelReason.trim();
+    if (requiresReason && trimmed.length < 10) {
+      setCancelError("A conversa já começou — conte o motivo (mínimo 10 caracteres) para a fila.");
+      return;
+    }
+    setCancelBusy(true);
+    setCancelError(null);
+    try {
+      await apiPost(`/api/support/requests/${id}/cancel`, { reason: trimmed || undefined });
+      toast.success("Atendimento encerrado.");
+      setCancelOpen(false);
+      state.reload();
+    } catch (cause) {
+      setCancelError(apiErrorMessage(cause));
+    } finally {
+      setCancelBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -1271,26 +1303,49 @@ export function SupportThreadPage() {
         backTo="/ajuda"
         backLabel="Voltar ao suporte"
         actions={
-          staff ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {request.status === "queued" ? (
-                <Button variant="secondary" loading={changingStatus} onClick={() => changeStatus("in_progress")}>
-                  Marcar em atendimento
-                </Button>
-              ) : null}
-              {!resolved ? (
-                <Button loading={changingStatus} onClick={() => setConfirmResolve(true)}>
-                  Marcar como resolvido
-                </Button>
-              ) : (
-                <Button variant="secondary" loading={changingStatus} onClick={() => changeStatus("queued")}>
-                  Reabrir na fila
-                </Button>
-              )}
-            </div>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            {platformChannel && companyAdmin && !platformArchived ? (
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  setCancelReason("");
+                  setCancelError(null);
+                  setCancelOpen(true);
+                }}
+              >
+                Encerrar atendimento
+              </Button>
+            ) : null}
+            {staff ? (
+              <>
+                {request.status === "queued" ? (
+                  <Button variant="secondary" loading={changingStatus} onClick={() => changeStatus("in_progress")}>
+                    Marcar em atendimento
+                  </Button>
+                ) : null}
+                {!resolved ? (
+                  <Button loading={changingStatus} onClick={() => setConfirmResolve(true)}>
+                    Marcar como resolvido
+                  </Button>
+                ) : (
+                  <Button variant="secondary" loading={changingStatus} onClick={() => changeStatus("queued")}>
+                    Reabrir na fila
+                  </Button>
+                )}
+              </>
+            ) : null}
+          </div>
         }
       />
+
+      {platformChannel && (request.cancelReason || request.cancelledAt) ? (
+        <Alert tone="slate" title="Encerrado pelo cliente">
+          {request.cancelledAt ? `Encerrado em ${formatDateTime(request.cancelledAt)}. ` : ""}
+          {request.cancelReason
+            ? `Motivo: ${request.cancelReason}`
+            : "Sem justificativa (encerrado antes do primeiro atendimento)."}
+        </Alert>
+      ) : null}
 
       <section className="grid gap-3 rounded-xl border border-slate-200 bg-surface p-4 text-sm shadow-sm sm:grid-cols-3">
         <div>
@@ -1339,7 +1394,7 @@ export function SupportThreadPage() {
                 : "Conversa com o suporte"
           }
           typingName={realtime.typingName}
-          connected={realtime.connected}
+          reconnecting={realtime.reconnecting}
           emptyText={
             staff
               ? "Nenhuma mensagem ainda. Escreva a primeira resposta."
@@ -1402,6 +1457,59 @@ export function SupportThreadPage() {
           </aside>
         ) : null}
       </div>
+
+      <Dialog
+        open={cancelOpen}
+        title="Encerrar atendimento"
+        onClose={() => {
+          if (!cancelBusy) setCancelOpen(false);
+        }}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setCancelOpen(false)} disabled={cancelBusy}>
+              Cancelar
+            </Button>
+            <Button loading={cancelBusy} onClick={() => void cancelRequest()}>
+              Confirmar encerramento
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {cancelError ? <Alert tone="red">{cancelError}</Alert> : null}
+          <p className="text-sm text-slate-700">
+            Encerrar o chamado <strong>{request.code}</strong>? Ele sai dos ativos e vai para o Histórico
+            (somente leitura).
+          </p>
+          {request.firstResponseAt ? (
+            <Field
+              label="Justificativa"
+              required
+              htmlFor="cancel-reason"
+              hint="A conversa já começou — conte o motivo (mínimo 10 caracteres) para a fila."
+            >
+              <Textarea
+                id="cancel-reason"
+                rows={3}
+                value={cancelReason}
+                onChange={(event) => setCancelReason(event.target.value)}
+                minLength={10}
+                maxLength={500}
+              />
+            </Field>
+          ) : (
+            <Field label="Justificativa (opcional)" htmlFor="cancel-reason">
+              <Textarea
+                id="cancel-reason"
+                rows={3}
+                value={cancelReason}
+                onChange={(event) => setCancelReason(event.target.value)}
+                maxLength={500}
+              />
+            </Field>
+          )}
+        </div>
+      </Dialog>
 
       <Dialog
         open={confirmResolve}

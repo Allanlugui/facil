@@ -13,6 +13,7 @@ import {
   stockMilli,
   type Actor,
   type Structure,
+  appYear,
 } from "./helpers";
 
 /**
@@ -52,7 +53,7 @@ describe("tickets: chamados, atendimento e conversão em OS", () => {
       priority: "high",
     });
     expect(created.status).toBe(201);
-    expect(created.body.code).toBe("TCK-2026-000001");
+    expect(created.body.code).toBe(`TCK-${appYear()}-000001`);
 
     const ticket = await admin.api.get<Ticket>("/api/tickets");
     expect(ticket.status).toBe(200);
@@ -331,7 +332,7 @@ describe("tickets: chamados, atendimento e conversão em OS", () => {
     );
     expect(converted.status).toBe(201);
     expect(converted.body.idempotentReplay).toBe(false);
-    expect(converted.body.workOrder.code).toBe("OS-2026-000001");
+    expect(converted.body.workOrder.code).toBe(`OS-${appYear()}-000001`);
     expect(converted.body.workOrder.status).toBe("open");
 
     const detail = await técnico.api.get<TicketDetail>(`/api/tickets/${ticket.body.id}`);

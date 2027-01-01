@@ -177,6 +177,9 @@ export function useSupportRealtime({
 }) {
   const [typingName, setTypingName] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  // Banner "reconectando" só depois de 4s realmente desconectado (e nunca
+  // por troca de aba/foco): abertura inicial e quedas transitórias não piscam.
+  const [reconnecting, setReconnecting] = useState(false);
   const clientId = useRef(`chat-${crypto.randomUUID()}`);
   const eventHandler = useRef(onEvent);
   const typingTimer = useRef<number | null>(null);
@@ -192,7 +195,41 @@ export function useSupportRealtime({
     let attempt = 0;
     let reconnectTimer: number | null = null;
     let pingTimer: number | null = null;
+    let graceTimer: number | null = null;
+    let isOpen = false;
     let socket: WebSocket | null = null;
+
+    const clearGrace = () => {
+      if (graceTimer) {
+        window.clearTimeout(graceTimer);
+        graceTimer = null;
+      }
+      setReconnecting(false);
+    };
+    const armGrace = () => {
+      if (closed || graceTimer) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      graceTimer = window.setTimeout(() => {
+        graceTimer = null;
+        if (closed || isOpen) return;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        setReconnecting(true);
+      }, 4_000);
+    };
+    const onVisibility = () => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") {
+        // Troca de aba/foco não é queda real: suspende o aviso enquanto oculto.
+        if (graceTimer) {
+          window.clearTimeout(graceTimer);
+          graceTimer = null;
+        }
+        setReconnecting(false);
+        return;
+      }
+      if (!isOpen) armGrace();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const url = `${protocol}//${window.location.host}${socketPath}`;
@@ -201,7 +238,9 @@ export function useSupportRealtime({
       if (closed) return;
       socket = new WebSocket(url);
       socket.onopen = () => {
+        isOpen = true;
         setConnected(true);
+        clearGrace();
         attempt = 0;
         pingTimer = window.setInterval(() => {
           try {
@@ -231,9 +270,11 @@ export function useSupportRealtime({
         }
       };
       socket.onclose = () => {
+        isOpen = false;
         setConnected(false);
         if (pingTimer) window.clearInterval(pingTimer);
         if (closed) return;
+        armGrace();
         const delay = Math.min(30_000, 1_000 * 2 ** attempt);
         attempt += 1;
         reconnectTimer = window.setTimeout(connect, delay);
@@ -242,12 +283,17 @@ export function useSupportRealtime({
     };
 
     connect();
+    armGrace();
     return () => {
       closed = true;
-      setConnected(false);
+      isOpen = false;
+      document.removeEventListener("visibilitychange", onVisibility);
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
       if (pingTimer) window.clearInterval(pingTimer);
+      if (graceTimer) window.clearTimeout(graceTimer);
       if (typingTimer.current) window.clearTimeout(typingTimer.current);
+      setReconnecting(false);
+      setConnected(false);
       socket?.close();
     };
   }, [socketPath, selfType]);
@@ -261,7 +307,7 @@ export function useSupportRealtime({
     void apiPost(typingPath, { clientId: clientId.current, typing: true }).catch(() => undefined);
   }, [typingPath]);
 
-  return { typingName, connected, notifyTyping };
+  return { typingName, connected, reconnecting, notifyTyping };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -467,6 +513,7 @@ export function ChatThread({
   emptyText = "Nenhuma mensagem ainda.",
   typingName,
   connected,
+  reconnecting,
   children,
 }: {
   messages: ChatMessageView[];
@@ -479,8 +526,11 @@ export function ChatThread({
   typingName?: string | null;
   /** `false` quando o WebSocket caiu; não escondemos a conversa por isso. */
   connected?: boolean;
+  /** Só `true` após desconexão real prolongada (>4s visível). */
+  reconnecting?: boolean;
   children: ReactNode;
 }) {
+  const showReconnecting = reconnecting ?? connected === false;
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const previousCount = useRef(0);
@@ -536,7 +586,7 @@ export function ChatThread({
             </p>
           </div>
         </div>
-        {connected === false ? (
+        {showReconnecting ? (
           <span
             className="shrink-0 text-[11px] text-slate-400"
             title="Tempo real indisponível; a conversa atualiza automaticamente."

@@ -127,6 +127,15 @@ export interface Actor {
 export const ADMIN_PASSWORD = "FacilTest#2026";
 export const DEFAULT_PASSWORD = "ComumTest#2026";
 
+/** Ano corrente no fuso da aplicação (mesma regra de `buildCode`). */
+export function appYear(): number {
+  return Number(
+    new Intl.DateTimeFormat("en-US", { timeZone: "America/Sao_Paulo", year: "numeric" }).format(
+      new Date(),
+    ),
+  );
+}
+
 /* -------------------------------------------------------------------------- */
 /* Banco                                                                      */
 /* -------------------------------------------------------------------------- */

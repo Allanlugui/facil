@@ -12,6 +12,7 @@ import {
   stockMilli,
   type Actor,
   type Structure,
+  appYear,
 } from "./helpers";
 
 /**
@@ -46,7 +47,7 @@ describe("consumo: períodos, baixa única e cancelamento", () => {
     });
     expect(created.status).toBe(201);
     expect(created.body.stockDeducted).toBe(false);
-    expect(created.body.code).toBe("CON-2026-000001");
+    expect(created.body.code).toBe(`CON-${appYear()}-000001`);
 
     const record = await queryOne<{
       period_start: string;
@@ -296,20 +297,20 @@ describe("consumo: períodos, baixa única e cancelamento", () => {
     });
 
     const byProduct = await admin.api.get<{ groups: { key: string; qtyMilli: number }[] }>(
-      "/api/reports/consumption?groupBy=product",
+      "/api/reports/consumption?groupBy=product&from=2026-10-01&to=2026-12-31",
     );
     expect(byProduct.status).toBe(200);
     expect(byProduct.body.groups.map((g) => g.qtyMilli).sort((a, b) => a - b)).toEqual([4_000, 20_000]);
 
     const byLocation = await admin.api.get<{ groups: { key: string; qtyMilli: number }[] }>(
-      "/api/reports/consumption?groupBy=location",
+      "/api/reports/consumption?groupBy=location&from=2026-10-01&to=2026-12-31",
     );
     expect(byLocation.status).toBe(200);
     expect(byLocation.body.groups.length).toBe(1);
     expect(byLocation.body.groups[0]?.key).toBe(structure.roomId);
     expect(byLocation.body.groups[0]?.qtyMilli).toBe(24_000);
 
-    const byDay = await admin.api.get<{ groups: { key: string }[] }>("/api/reports/consumption?groupBy=day");
+    const byDay = await admin.api.get<{ groups: { key: string }[] }>("/api/reports/consumption?groupBy=day&from=2026-10-01&to=2026-12-31");
     expect(byDay.status).toBe(200);
     expect(byDay.body.groups.length).toBeGreaterThan(0);
 
@@ -326,7 +327,7 @@ describe("consumo: períodos, baixa única e cancelamento", () => {
       items: [{ productId: cafeId, qty: 6 }],
     });
 
-    const csv = await admin.api.request("GET", "/api/reports/export?report=consumption&format=csv");
+    const csv = await admin.api.request("GET", "/api/reports/export?report=consumption&format=csv&from=2026-10-01&to=2026-12-31");
     expect(csv.status).toBe(200);
     expect(String(csv.headers.get("content-type"))).toContain("text/csv");
     const text = String(csv.body);

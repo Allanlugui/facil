@@ -11,6 +11,7 @@ import {
   resetDatabase,
   setupAdmin,
   type Actor,
+  appYear,
 } from "./helpers";
 
 /**
@@ -62,7 +63,7 @@ describe("10: suporte — pedidos, fila, conversa, artigos e e-mails", () => {
     const anon = new Api();
     const created = await openRequest({}, anon);
 
-    expect(created.code).toBe("SUP-2026-000001");
+    expect(created.code).toBe(`SUP-${appYear()}-000001`);
     expect(created.position).toBe(1);
     expect(created.token.length).toBeGreaterThanOrEqual(20);
 
@@ -112,7 +113,7 @@ describe("10: suporte — pedidos, fila, conversa, artigos e e-mails", () => {
       messages: { authorType: string; body: string }[];
     }>(`/api/support/track/${created.token}`);
     expect(tracked.status).toBe(200);
-    expect(tracked.body.request.code).toBe("SUP-2026-000001");
+    expect(tracked.body.request.code).toBe(`SUP-${appYear()}-000001`);
     expect(tracked.body.request.position).toBe(1);
     expect(tracked.body.messages).toHaveLength(1);
 

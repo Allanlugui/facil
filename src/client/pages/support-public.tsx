@@ -54,6 +54,9 @@ export interface SupportRequestSummary {
   /** Protocolo público único (FAC-ano-seq), só para o canal da plataforma. */
   protocol?: string | null;
   archivedAt?: string | null;
+  cancelReason?: string | null;
+  cancelledAt?: string | null;
+  cancelledBy?: string | null;
   kind: string;
   status: string;
   /** `company` = suporte interno; `platform` = Suporte Facil (equipe da plataforma). */
@@ -62,6 +65,7 @@ export interface SupportRequestSummary {
   priority?: string;
   category?: string | null;
   platformStatus?: string | null;
+  firstResponseAt?: string | null;
   requesterName: string;
   requesterEmail: string;
   requesterSector: string | null;
@@ -597,7 +601,7 @@ export function SupportTrackPage() {
           isMine={(message) => message.authorType === "requester"}
           title="Conversa com o suporte"
           typingName={realtime.typingName}
-          connected={realtime.connected}
+          reconnecting={realtime.reconnecting}
           subtitle={`${threadMessages.length} ${plural(threadMessages.length, "mensagem", "mensagens")} · atualiza a cada 20 s`}
           emptyText="Envie a primeira mensagem para o suporte."
         >

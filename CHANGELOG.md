@@ -3,6 +3,17 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.35.0] - 2027-01-01
+
+**Ajustes pós-teste da Fase 2 (D-104): atualização automática no Painel, anexo enviado pela equipe, cancelamento pelo admin cliente, e-mails por movimentação com config própria da plataforma (publicada em 01/01/2027 após aprovação do titular)**
+
+- **Migration aditiva `0043_platform_support_cancel.sql`:** `cancel_reason`, `cancelled_by`, `cancelled_at` em `support_requests` + índice. Encerramento pelo admin cliente (`POST /api/support/requests/:id/cancel`, só `audience='platform'`): antes da 1ª resposta pública justificativa opcional; depois dela, obrigatória (≥10 caracteres → 400); efeito `platform_status='closed'`, `status='resolved'`, `archived_at`, auditoria na empresa e em `cmp_platform` (`platform.support.closed_by_client`, motivo em `reason`), e-mail à equipe; reabrir pelo Painel limpa `cancel_*`.
+- **E-mails por movimentação (kinds `platform_operator_notify` e `platform_customer_notify`):** criação, mensagem pública do cliente (responsável ou todos, sem copiar a mensagem), resposta pública da equipe, transições visíveis (`in_progress`/reaberto, `waiting_customer`, `resolved`, `closed`) e cancelamento pelo cliente. Nota interna, `waiting_internal`, prioridade/categoria/atribuição sem mudança visível não geram e-mail. Corpo curto com protocolo `FAC-...`, empresa e link (Painel `/comunicacao/:id` / Facil `/ajuda/:id`).
+- **Config de e-mail da plataforma (`src/worker/mailer.ts`):** kinds `platform_*` entregam pela config `mail.*` de `cmp_platform`; se ausente/desabilitada, usam env/segredos do Worker `PLATFORM_MAIL_ENABLED`, `PLATFORM_MAIL_PROVIDER`, `PLATFORM_MAIL_FROM`, `PLATFORM_MAIL_FROM_NAME`, `PLATFORM_MAIL_API_KEY`, `PLATFORM_MAIL_SMTP_USER`, `PLATFORM_MAIL_SMTP_PASS`, `PLATFORM_MAIL_SMTP_HOST`, `PLATFORM_MAIL_SMTP_PORT`, `PLATFORM_MAIL_RELAY_URL`, `PLATFORM_MAIL_RELAY_SECRET` (nomes no README; segredos só em env/secret). Outbox e retry do tenant ignoram todos os kinds `platform_*`.
+- **Anexo enviado pela equipe:** `POST /api/platform/support/requests/:id/attachments` (owner/admin/support; reader 403) reutiliza validação/limites do suporte, grava no R2 do tenant, cria mensagem pública (nota interna sem anexo nesta rodada), audita `platform.support.attachment_upload` sem nome de arquivo e notifica o solicitante; BFF do Painel faz proxy multipart com sessão+CSRF.
+- **Painel/Comunicação sem refresh manual:** fila a cada 15s e detalhe a cada 12s (aba visível, refetch silencioso preservando filtros, rascunho e scroll) e Visão Geral a cada 30s; banner "reconectando" do chat do Facil só após 4s de desconexão real com aba visível.
+- **Testes:** nova `tests/46-platform-support-ajustes.spec.ts` (cancelamento, e-mails por evento, config da plataforma settings × env, outbox invisível, upload staff) + testes de polling/anexo no Painel; suíte Facil verde (48 arquivos / 334 testes). Painel Plataforma 1.5.0 publicado em seguida. Funcionalidade nova: sobe o **minor**.
+
 ## [0.34.0] - 2026-12-31
 
 **Fase 2 (D-104): Central de Comunicação equipe ↔ clientes — canal "Suporte Facil" (cliente → plataforma) sobre o suporte existente, com protocolo único, SLA, pasta Arquivados e resposta/nota interna no Painel (publicada em 31/12/2026 após aprovação do titular)**

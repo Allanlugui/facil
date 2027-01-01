@@ -16,6 +16,7 @@ import {
   stockMilli,
   type Actor,
   type Structure,
+  appYear,
 } from "./helpers";
 
 /**
@@ -78,7 +79,7 @@ describe("compras: solicitação, aprovação, pedido e recebimento", () => {
       },
     );
     expect(created.status).toBe(201);
-    expect(created.body.code).toBe("SC-2026-000001");
+    expect(created.body.code).toBe(`SC-${appYear()}-000001`);
     expect(created.body.status).toBe("draft");
 
     const draft = await buyer.api.get<RequestDetail>(`/api/purchases/${created.body.id}`);
@@ -354,7 +355,7 @@ describe("compras: solicitação, aprovação, pedido e recebimento", () => {
       },
     );
     expect(partial.status).toBe(201);
-    expect(partial.body.receipt.code).toBe("REC-2026-000001");
+    expect(partial.body.receipt.code).toBe(`REC-${appYear()}-000001`);
     expect(await statusOf(request)).toBe("partially_received");
     expect(await stockMilli(aguaId, structure.warehouseId)).toBe(28_000);
 
@@ -692,7 +693,7 @@ describe("compras: solicitação, aprovação, pedido e recebimento", () => {
     );
     expect(pendingOnly.body.items.map((r) => r.id)).toEqual([pending]);
 
-    const byText = await buyer.api.get<{ items: RequestListItem[] }>("/api/purchases?search=SC-2026");
+    const byText = await buyer.api.get<{ items: RequestListItem[] }>(`/api/purchases?search=SC-${appYear()}`);
     expect(byText.body.items.length).toBe(3);
 
     const byRequester = await buyer.api.get<{ total: number }>(`/api/purchases?requesterId=${buyer.id}`);
@@ -850,7 +851,7 @@ describe("compras: solicitação, aprovação, pedido e recebimento", () => {
       ],
     });
     expect(quoteA.status).toBe(201);
-    expect(quoteA.body.code).toBe("COT-2026-000001");
+    expect(quoteA.body.code).toBe(`COT-${appYear()}-000001`);
 
     const quoteB = await buyer.api.post<{ id: string }>(`/api/purchases/${requestId}/quotes`, {
       supplierId: secondSupplier.body.id,

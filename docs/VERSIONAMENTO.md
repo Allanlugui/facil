@@ -470,3 +470,13 @@ A sexagésima sexta entrega foi publicada na versão **0.34.0**, em 31/12/2026 (
 - `src/client/pages/support.tsx`: aba "Suporte Facil" só admin, resumo Abertos/Em atendimento/Pendentes, lista com protocolo, Histórico de arquivados; thread reaproveitando chat existente.
 - Fuso: `buildCode` e `parseConsumptionRange` usam `America/Sao_Paulo`.
 - Testes: nova `tests/45-platform-support-fase2.spec.ts`; suíte completa verde (47 arquivos / 327 testes). Playwright local com 2 Workers e evidências em `D:\backups\verificacao-fase2-comunicacao\`. Funcionalidade nova: sobe o **minor**. Painel Plataforma 1.4.0 publicado em seguida.
+
+A sexagésima sétima entrega foi publicada na versão **0.35.0**, em 01/01/2027 (ajustes pós-teste da Fase 2 aprovados pelo titular):
+**Atualização automática no Painel, anexo pela equipe, encerramento pelo admin cliente e e-mails por movimentação com config própria da plataforma (minor)**.
+- `migrations/0043_platform_support_cancel.sql`: `cancel_reason`, `cancelled_by`, `cancelled_at` + índice.
+- `src/worker/routes/support.ts`: `POST /requests/:id/cancel` (só platform, admin da empresa; justificativa opcional antes da 1ª resposta e obrigatória ≥10 depois; closed/resolved/archived; auditoria dupla; e-mail à equipe); outbox/retry do tenant ignoram kinds `platform_*`.
+- `src/worker/platform-support-mail.ts` + `src/worker/mailer.ts`: kinds `platform_operator_notify`/`platform_customer_notify`, corpo curto com protocolo/empresa/link sem copiar mensagem do cliente; seleção de config por kind (`cmp_platform` settings ou env `PLATFORM_MAIL_*` do Worker); env/segredo documentados no README.
+- `src/worker/routes/platform-support.ts`: `POST /requests/:id/attachments` (anexo público pela equipe, R2 do tenant, validação atual), PATCH limpa `cancel_*` ao reabrir e notifica transições visíveis.
+- `src/client/lib/chat.tsx` + `src/client/pages/support.tsx`: banner "reconectando" com carência de 4s/visível; botão "Encerrar atendimento" com diálogo e motivo obrigatório após início da conversa; detalhe encerrado somente leitura.
+- Painel 1.5.0: polling visível (fila 15s, detalhe 12s, overview 30s), anexo no composer público, banner de cancelado pelo cliente.
+- Testes: nova `tests/46-platform-support-ajustes.spec.ts`; suíte Facil verde (48 arquivos / 334 testes); Painel 8 arquivos / 58 testes; Playwright local 12/12 evidências em `D:\backups\verificacao-fase2-ajustes\`. Funcionalidade nova: sobe o **minor**.

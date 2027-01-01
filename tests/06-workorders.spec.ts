@@ -13,6 +13,7 @@ import {
   queryOne,
   type Actor,
   type Structure,
+  appYear,
 } from "./helpers";
 
 /**
@@ -62,7 +63,7 @@ describe("ordens de serviço: fluxo, material e conclusão", () => {
       plannedAt: "2026-10-21T09:00:00.000Z",
     });
     expect(created.status).toBe(201);
-    expect(created.body.code).toBe("OS-2026-000001");
+    expect(created.body.code).toBe(`OS-${appYear()}-000001`);
 
     const detail = await admin.api.get<WorkOrderDetail>(`/api/workorders/${created.body.id}`);
     expect(detail.status).toBe(200);

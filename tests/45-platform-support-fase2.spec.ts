@@ -342,7 +342,7 @@ describe("45: Fase 2 â€” Comunicacao equipe <-> clientes (Suporte Facil)", 
     expect(tenantDetail.status).toBe(200);
     expect(tenantDetail.body.messages.some((m) => m.body.includes("NOTA INTERNA"))).toBe(false);
     const outboxAfterNote = await countRows(
-      "SELECT COUNT(*) AS total FROM email_outbox WHERE related_id = ? AND kind = 'support_message'",
+      "SELECT COUNT(*) AS total FROM email_outbox WHERE related_id = ? AND kind = 'platform_customer_notify'",
       [created.id],
     );
     expect(outboxAfterNote).toBe(0);
@@ -354,13 +354,16 @@ describe("45: Fase 2 â€” Comunicacao equipe <-> clientes (Suporte Facil)", 
     });
     expect(reply.status).toBe(201);
 
-    const outbox = await queryAll<{ to_email: string; body: string }>(
-      "SELECT to_email, body FROM email_outbox WHERE related_id = ? AND kind = 'support_message'",
+    const outbox = await queryAll<{ to_email: string; body: string; subject: string }>(
+      "SELECT to_email, body, subject FROM email_outbox WHERE related_id = ? AND kind = 'platform_customer_notify'",
       [created.id],
     );
     expect(outbox.length).toBe(1);
     expect(outbox[0]?.to_email).toBe(admin.email);
-    expect(outbox[0]?.body).toContain("Resposta publica ao administrador da empresa.");
+    expect(outbox[0]?.subject).toContain(created.protocol as string);
+    expect(outbox[0]?.body).toContain(created.protocol as string);
+    // Corpo curto por evento: não copia a mensagem (nem a nota interna).
+    expect(outbox[0]?.body).not.toContain("Resposta publica ao administrador da empresa.");
     expect(outbox[0]?.body).not.toContain("NOTA INTERNA");
 
     const row = await queryOne<{ first_response_at: string | null; platform_status: string }>(
@@ -777,7 +780,8 @@ describe("45: Fase 2 â€” Comunicacao equipe <-> clientes (Suporte Facil)", 
     expect(mail?.subject).toContain(req.protocol as string);
     expect(mail?.body).toContain(req.protocol as string);
     expect(mail?.body.toLowerCase()).toContain("protocolo");
-    expect(mail?.kind).toBe("support_message");
+    expect(mail?.kind).toBe("platform_customer_notify");
+    expect(mail?.body).not.toContain("Resposta com protocolo.");
 
     const audit = await queryOne<{ after_json: string }>(
       "SELECT after_json FROM audit_log WHERE company_id = 'cmp_platform' AND action = 'platform.support.reply' AND entity_id = ?",

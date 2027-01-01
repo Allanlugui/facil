@@ -14,7 +14,18 @@ import {
   mimeAllowed,
   normalizeMimeType,
 } from "../files";
-import { readMailConfig, mailConfigured, queueEmail, deliverOutbox, type QueuedEmailStatement } from "../mailer";
+import {
+  readMailConfig,
+  mailConfigured,
+  queueEmail,
+  deliverOutbox,
+  isPlatformMailKind,
+  type QueuedEmailStatement,
+} from "../mailer";
+import {
+  companyDisplayName,
+  queuePlatformOperatorEvent,
+} from "../platform-support-mail";
 import { notificationStatements, usersWithPermission } from "../notify";
 import { getSetting } from "./settings";
 import { readCaptchaConfig, isCaptchaRequired, verifyCaptchaToken } from "../captcha";
@@ -53,13 +64,11 @@ const router = new Hono<AppEnv>();
 
 const MANAGE = PERMISSIONS.SUPPORT_MANAGE;
 
-/**
- * Kind dedicado das notificacoes por e-mail AOS OPERADORES DA PLATAFORMA
- * (abertura/mensagem do cliente). Fica fora da aba E-mails e do retry do
- * tenant (`GET /outbox` e `POST /outbox/:id/retry`), mas continua enfileirado
- * e entregavel no `email_outbox` (empresa = tenant, destinatario = operador).
+/*
+ * E-mails do canal plataforma usam kinds `platform_*` (ver
+ * `platform-support-mail.ts` e `mailer.ts`): a entrega usa a configuracao de
+ * e-mail de `cmp_platform` e o tenant nao os ve na aba E-mails nem no retry.
  */
-const PLATFORM_OPERATOR_MAIL_KIND = "platform_operator_notify";
 
 /* -------------------------------------------------------------------------- */
 /* Tempo real (Durable Object por atendimento)                                */
@@ -167,6 +176,9 @@ function mapRequest(row: Record<string, unknown>, position: number | null) {
     slaDueResolutionAt: row.sla_due_resolution_at ? String(row.sla_due_resolution_at) : null,
     waitingStartedAt: row.waiting_started_at ? String(row.waiting_started_at) : null,
     waitingSeconds: Number(row.waiting_seconds ?? 0),
+    cancelReason: row.cancel_reason ? String(row.cancel_reason) : null,
+    cancelledAt: row.cancelled_at ? String(row.cancelled_at) : null,
+    cancelledBy: row.cancelled_by ? String(row.cancelled_by) : null,
     requesterName: String(row.requester_name),
     requesterEmail: String(row.requester_email),
     requesterSector: row.requester_sector ? String(row.requester_sector) : null,
@@ -242,20 +254,7 @@ function assertRequestAccess(user: AuthUser, row: Record<string, unknown>): void
   throw forbidden("Você só pode acessar os seus próprios pedidos de suporte.");
 }
 
-/** Operadores da plataforma aptos a responder (owner/admin/support, ativos). */
-async function platformOperatorEmails(db: D1Database): Promise<string[]> {
-  const rows = await allRows<{ email: string }>(
-    db,
-    `SELECT DISTINCT u.email
-       FROM users u
-       JOIN roles r ON r.id = u.role_id
-      WHERE u.company_id = ? AND u.is_platform_admin = 1 AND u.is_active = 1
-        AND r.code IN ('platform_owner', 'platform_admin', 'platform_support')
-      ORDER BY u.email`,
-    [PLATFORM_COMPANY_ID],
-  );
-  return rows.map((row) => row.email);
-}
+/* Operadores da plataforma: `platformOperatorEmailsFor` em platform-support-mail.ts. */
 
 /* -------------------------------------------------------------------------- */
 /* Anexos da conversa (R2 + metadados no D1)                                  */
@@ -274,7 +273,7 @@ export interface AttachmentLimits {
   maxBytesPerMessage: number;
 }
 
-async function attachmentLimits(db: D1Database, companyId: string, anonymous: boolean): Promise<AttachmentLimits> {
+export async function attachmentLimits(db: D1Database, companyId: string, anonymous: boolean): Promise<AttachmentLimits> {
   const configured = Number(await getSetting(db, companyId, "attachments.max_bytes", DEFAULT_MAX_BYTES));
   const maxBytesPerFile = anonymous ? Math.min(configured, PUBLIC_MAX_BYTES_PER_FILE) : configured;
   return {
@@ -291,16 +290,18 @@ const messageSchema = z.object({
   body: z.string().trim().min(1, "Escreva uma mensagem.").max(2000),
 });
 
-interface MessageInput {
+export interface MessageInput {
   text: string;
   files: File[];
+  /** Campo opcional do multipart (usado pela rota de anexo da plataforma). */
+  visibility?: string;
 }
 
 /**
  * Aceita `application/json` (campo `body`, como antes) ou
  * `multipart/form-data` (campo `body` opcional + `files` repetido).
  */
-async function parseMessageInput(c: AppContext, limits: AttachmentLimits): Promise<MessageInput> {
+export async function parseMessageInput(c: AppContext, limits: AttachmentLimits): Promise<MessageInput> {
   const contentType = c.req.header("content-type") ?? "";
   if (contentType.includes("multipart/form-data")) {
     // Recusa antes de materializar o FormData: multipart tem overhead de
@@ -319,13 +320,13 @@ async function parseMessageInput(c: AppContext, limits: AttachmentLimits): Promi
     if (text.length > 2000) throw badRequest("A mensagem pode ter no máximo 2000 caracteres.");
     const files = form.getAll("files").filter((entry): entry is File => entry instanceof File);
     if (text.length === 0 && files.length === 0) throw badRequest("Escreva uma mensagem ou anexe um arquivo.");
-    return { text, files };
+    return { text, files, visibility: String(form.get("visibility") ?? "") };
   }
   const body = await parseBody(c, messageSchema);
   return { text: body.body, files: [] };
 }
 
-async function validateAttachments(
+export async function validateAttachments(
   db: D1Database,
   companyId: string,
   requestId: string,
@@ -414,7 +415,7 @@ function attachmentsBucket(env: Env): R2Bucket {
   return bucket;
 }
 
-function optionalBucket(env: Env): R2Bucket | undefined {
+export function optionalBucket(env: Env): R2Bucket | undefined {
   return (env as { ATTACHMENTS?: R2Bucket }).ATTACHMENTS;
 }
 
@@ -422,7 +423,7 @@ function optionalBucket(env: Env): R2Bucket | undefined {
  * Envia os binários ao R2 e devolve os INSERTs (entram no MESMO batch da
  * mensagem) + as chaves gravadas, para limpeza se o batch falhar.
  */
-async function storeAttachments(
+export async function storeAttachments(
   env: Env,
   companyId: string,
   messageId: string,
@@ -936,7 +937,7 @@ router.post("/requests", async (c) => {
     ...mailStaff.map((mail) => mail.statement),
   ]);
 
-  await deliverOutbox(c.env.DB, companyId, [mailRequester.id, ...mailStaff.map((mail) => mail.id)]);
+  await deliverOutbox(c.env.DB, companyId, [mailRequester.id, ...mailStaff.map((mail) => mail.id)], c.env);
 
   const position = await queuePosition(c.env.DB, companyId, ts, id);
   return c.json({ id, code, token, status: "queued", position }, 201);
@@ -1001,28 +1002,17 @@ router.post("/platform-requests", requireAuth, async (c) => {
   const tokenHash = await sha256Hex(randomToken(32));
   const origin = new URL(c.req.url).origin;
   const info = clientInfo(c);
-  const operatorEmails = await platformOperatorEmails(c.env.DB);
-
-  const mailOperators: QueuedEmailStatement[] = operatorEmails.map((email) =>
-    queueEmail(c.env.DB, companyId, {
-      to: email,
-      subject: `[Suporte Facil ${code} · ${protocol}] Novo chamado — ${category} (${priority.toUpperCase()})`,
-      body: [
-        `Novo chamado da plataforma ${code}.`,
-        `Protocolo: ${protocol}`,
-        ``,
-        `Empresa: ${companyId}`,
-        `Solicitante (admin): ${user.name} <${user.email}>`,
-        `Categoria: ${category}`,
-        `Prioridade: ${priority.toUpperCase()}`,
-        `Assunto: ${body.subject}`,
-        ``,
-        `Atenda no Painel (Comunicação): ${origin}/comunicacao/${id}`,
-      ].join("\n"),
-      kind: PLATFORM_OPERATOR_MAIL_KIND,
-      relatedId: id,
-    }),
+  const companyName = await companyDisplayName(c.env.DB, companyId);
+  const operatorMail = await queuePlatformOperatorEvent(
+    c.env.DB,
+    { tenantCompanyId: companyId, requestId: id, code, protocol, companyName, origin },
+    {
+      assigneeId: null,
+      subjectTail: `Novo chamado — ${category} (${priority.toUpperCase()})`,
+      line: `Novo chamado aberto pelo administrador ${user.name} (${user.email}). Categoria ${category}, prioridade ${priority.toUpperCase()}.`,
+    },
   );
+  const mailOperators = operatorMail.statements;
 
   await c.env.DB.batch([
     tenantInsertStatement(c.env.DB, companyId, "support_requests", {
@@ -1085,10 +1075,10 @@ router.post("/platform-requests", requireAuth, async (c) => {
       ip: info.ip,
       userAgent: info.userAgent,
     }),
-    ...mailOperators.map((mail) => mail.statement),
+    ...mailOperators,
   ]);
 
-  await deliverOutbox(c.env.DB, companyId, mailOperators.map((mail) => mail.id));
+  await deliverOutbox(c.env.DB, companyId, operatorMail.ids, c.env);
 
   return c.json(
     { id, code, protocol, platformStatus: "new", priority, category, audience: "platform" },
@@ -1268,7 +1258,7 @@ router.post("/track/:token/messages", async (c) => {
     throw error;
   }
 
-  await deliverOutbox(c.env.DB, companyId, mailStaff.map((mail) => mail.id));
+  await deliverOutbox(c.env.DB, companyId, mailStaff.map((mail) => mail.id), c.env);
   await broadcastRoom(c.env, requestId, {
     type: "message",
     requestId,
@@ -1285,7 +1275,8 @@ router.post("/track/:token/messages", async (c) => {
 /* -------------------------------------------------------------------------- */
 
 const QUEUE_SELECT = `
-  SELECT s.id, s.code, s.protocol, s.archived_at, s.kind, s.status, s.audience, s.subject, s.priority, s.category,
+  SELECT s.id, s.code, s.protocol, s.archived_at, s.cancel_reason, s.cancelled_at, s.cancelled_by,
+         s.kind, s.status, s.audience, s.subject, s.priority, s.category,
          s.platform_status, s.assignee_id, s.first_response_at,
          s.sla_due_first_response_at, s.sla_due_resolution_at,
          s.waiting_started_at, s.waiting_seconds,
@@ -1483,6 +1474,128 @@ router.post("/requests/:id/typing", requireAuth, async (c) => {
   return c.body(null, 204);
 });
 
+/* -------------------------------------------------------------------------- */
+/* Encerramento/cancelamento pelo administrador da empresa cliente            */
+/* -------------------------------------------------------------------------- */
+
+const cancelRequestBody = z.object({
+  reason: z.string().trim().max(500, "O motivo deve ter no máximo 500 caracteres.").optional().nullable(),
+});
+
+/**
+ * Encerra o próprio chamado da plataforma (aba Suporte Facil).
+ * Só `audience='platform'` (ticket interno → 404), só admin da empresa do
+ * chamado. Sem resposta pública da plataforma (`first_response_at` nulo) a
+ * justificativa é opcional; com a conversa já iniciada exige 10+ caracteres.
+ */
+router.post("/requests/:id/cancel", requireAuth, async (c) => {
+  const user = currentUser(c);
+  const companyId = tenantId(c);
+  const id = c.req.param("id");
+  const row = await loadRequest(c.env.DB, companyId, id);
+  if (!isPlatformAudience(row)) throw notFound("Chamado não encontrado.");
+  assertRequestAccess(user, row);
+  if (
+    row.archived_at ||
+    ["resolved", "closed"].includes(String(row.platform_status ?? "")) ||
+    String(row.status) === "resolved"
+  ) {
+    throw conflict("Este chamado já foi encerrado.");
+  }
+
+  const body = await parseBody(c, cancelRequestBody);
+  const rawReason = (body.reason ?? "").trim();
+  const hadResponse = Boolean(row.first_response_at);
+  if (hadResponse && rawReason.length < 10) {
+    throw badRequest(
+      "A conversa já começou — conte o motivo (mínimo 10 caracteres) para a fila.",
+      { reasonRequired: true, minLength: 10 },
+    );
+  }
+  const reason = rawReason.length > 0 ? rawReason : null;
+
+  const ts = nowIso();
+  const origin = new URL(c.req.url).origin;
+  const info = clientInfo(c);
+  const companyName = await companyDisplayName(c.env.DB, companyId);
+  const operatorMail = await queuePlatformOperatorEvent(
+    c.env.DB,
+    {
+      tenantCompanyId: companyId,
+      requestId: id,
+      code: String(row.code),
+      protocol: row.protocol ? String(row.protocol) : null,
+      companyName,
+      origin,
+    },
+    {
+      assigneeId: row.assignee_id ? String(row.assignee_id) : null,
+      subjectTail: "Chamado encerrado pelo cliente",
+      line:
+        `O administrador ${user.name} encerrou o chamado pelo Suporte Facil.` +
+        (reason ? ` Motivo informado: ${reason}` : " Sem justificativa (antes do primeiro atendimento)."),
+    },
+  );
+
+  await c.env.DB.batch([
+    updateStatement(
+      c.env.DB,
+      "support_requests",
+      id,
+      {
+        platform_status: "closed",
+        status: "resolved",
+        archived_at: ts,
+        resolved_at: ts,
+        resolved_by: user.id,
+        cancel_reason: reason,
+        cancelled_by: user.id,
+        cancelled_at: ts,
+        waiting_started_at: null,
+        updated_at: ts,
+      },
+      companyId,
+    ),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "support",
+      action: "support.request.cancel",
+      entityType: "support_request",
+      entityId: id,
+      after: {
+        code: row.code,
+        protocol: row.protocol,
+        platformStatus: "closed",
+        reason,
+      },
+      reason,
+      ...info,
+    }),
+    auditStatement(c.env.DB, {
+      companyId: PLATFORM_COMPANY_ID,
+      actor: { id: user.id, name: user.name },
+      module: "platform",
+      action: "platform.support.closed_by_client",
+      entityType: "support_request",
+      entityId: id,
+      after: {
+        code: row.code,
+        protocol: row.protocol,
+        companyId,
+        platformStatus: "closed",
+      },
+      reason,
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+    ...operatorMail.statements,
+  ]);
+
+  await deliverOutbox(c.env.DB, companyId, operatorMail.ids, c.env);
+
+  return c.json({ ok: true, platformStatus: "closed", cancelledAt: ts, cancelReason: reason });
+});
+
 router.post("/requests/:id/messages", requireAuth, async (c) => {
   const user = currentUser(c);
   const companyId = tenantId(c);
@@ -1510,30 +1623,35 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
   const emailText = input.text || "(sem texto — confira os anexos no atendimento)";
 
   const mailStatements: QueuedEmailStatement[] = [];
+  const operatorMailStatements: D1PreparedStatement[] = [];
+  const operatorMailIds: string[] = [];
   const notifyUserIds: string[] = [];
   let platformUpdate: Record<string, unknown> | null = null;
 
   if (platform) {
-    const emails = await platformOperatorEmails(c.env.DB);
-    mailStatements.push(
-      ...emails.map((email) =>
-        queueEmail(c.env.DB, companyId, {
-          to: email,
-          subject: `[Suporte Facil ${String(row.code)} · ${String(row.protocol ?? "")}] Nova mensagem de ${user.name}`,
-          body: [
-            `Mensagem de ${user.name} (${user.email}) no chamado ${String(row.code)}:`,
-            `Protocolo: ${String(row.protocol ?? "")}`,
-            ``,
-            emailText,
-            ...attachmentEmailLines(input.files),
-            ``,
-            `Responda no Painel (Comunicação): ${origin}/comunicacao/${id}`,
-          ].join("\n"),
-          kind: PLATFORM_OPERATOR_MAIL_KIND,
-          relatedId: id,
-        }),
-      ),
+    // Notifica o responsável (quando houver) ou todos os operadores aptos, com
+    // corpo curto: sem copiar a mensagem do cliente; protocolo/empresa/link.
+    const companyName = await companyDisplayName(c.env.DB, companyId);
+    const operatorMail = await queuePlatformOperatorEvent(
+      c.env.DB,
+      {
+        tenantCompanyId: companyId,
+        requestId: id,
+        code: String(row.code),
+        protocol: row.protocol ? String(row.protocol) : null,
+        companyName,
+        origin,
+      },
+      {
+        assigneeId: row.assignee_id ? String(row.assignee_id) : null,
+        subjectTail: "Nova mensagem do cliente",
+        line:
+          `O administrador ${user.name} enviou uma nova mensagem pública` +
+          `${input.files.length > 0 ? ` com ${input.files.length} anexo(s)` : ""}.`,
+      },
     );
+    operatorMailStatements.push(...operatorMail.statements);
+    operatorMailIds.push(...operatorMail.ids);
     // Resposta do cliente encerra a espera: acumula a pausa e estende os prazos.
     if (String(row.platform_status ?? "") === "waiting_customer") {
       const resumed = applyStatusToSla(
@@ -1649,6 +1767,7 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
         ...info,
       }),
       ...mailStatements.map((mail) => mail.statement),
+      ...operatorMailStatements,
       ...stored.statements,
     ]);
   } catch (error) {
@@ -1656,7 +1775,12 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
     throw error;
   }
 
-  await deliverOutbox(c.env.DB, companyId, mailStatements.map((mail) => mail.id));
+  await deliverOutbox(
+    c.env.DB,
+    companyId,
+    [...mailStatements.map((mail) => mail.id), ...operatorMailIds],
+    c.env,
+  );
   await broadcastRoom(c.env, id, {
     type: "message",
     requestId: id,
@@ -1787,7 +1911,7 @@ router.patch("/requests/:id", requirePermission(MANAGE), async (c) => {
     mail.statement,
   ]);
 
-  await deliverOutbox(c.env.DB, companyId, [mail.id]);
+  await deliverOutbox(c.env.DB, companyId, [mail.id], c.env);
 
   return c.json({ ok: true, status: body.status });
 });
@@ -1802,9 +1926,9 @@ router.get("/outbox", requirePermission(MANAGE), async (c) => {
     c.env.DB,
     `SELECT id, to_email, subject, kind, related_id, status, error, created_at, sent_at
        FROM email_outbox
-      WHERE company_id = ? AND kind <> ?
+      WHERE company_id = ? AND substr(kind, 1, 9) <> 'platform_'
       ORDER BY created_at DESC LIMIT 100`,
-    [companyId, PLATFORM_OPERATOR_MAIL_KIND],
+    [companyId],
   );
   const config = await readMailConfig(c.env.DB, companyId);
   return c.json({
@@ -1837,13 +1961,13 @@ router.post("/outbox/:id/retry", requirePermission(MANAGE), async (c) => {
     `SELECT id, status, kind FROM email_outbox WHERE id = ? AND company_id = ?`,
     [id, companyId],
   );
-  // Notificações aos operadores da plataforma não pertencem ao tenant.
-  if (!existing || existing.kind === PLATFORM_OPERATOR_MAIL_KIND) {
+  // E-mails do canal da plataforma (kinds `platform_*`) não pertencem ao tenant.
+  if (!existing || isPlatformMailKind(existing.kind)) {
     throw notFound("E-mail não encontrado.");
   }
   if (existing.status === "sent") throw conflict("Este e-mail já foi enviado.");
 
-  const result = await deliverOutbox(c.env.DB, companyId, [id]);
+  const result = await deliverOutbox(c.env.DB, companyId, [id], c.env);
 
   await auditStatement(c.env.DB, {
     actor: { id: user.id, name: user.name },

@@ -1,5 +1,6 @@
 import { allRows, insertStatement, oneRow } from "./db";
 import { smtpDeliver, socketConnect } from "./smtp";
+import { PLATFORM_COMPANY_ID } from "./tenant";
 import { nowIso, uuid } from "./util";
 
 /**
@@ -42,6 +43,23 @@ export interface QueuedEmailStatement {
   statement: D1PreparedStatement;
 }
 
+/**
+ * Kinds do canal "Suporte Facil" (plataforma) usam o prefixo `platform_`.
+ * Regras derivadas: (1) a entrega usa a configuracao `mail.*` da empresa
+ * `cmp_platform` (nunca a configuracao do tenant); (2) a caixa de saida e o
+ * retry do tenant ignoram esses kinds.
+ */
+export const PLATFORM_MAIL_KIND_PREFIX = "platform_";
+
+export function isPlatformMailKind(kind: string): boolean {
+  return kind.startsWith(PLATFORM_MAIL_KIND_PREFIX);
+}
+
+/** Empresa cuja configuracao de e-mail entrega o kind (plataforma ou tenant). */
+export function mailConfigCompanyForKind(kind: string, tenantCompanyId: string): string {
+  return isPlatformMailKind(kind) ? PLATFORM_COMPANY_ID : tenantCompanyId;
+}
+
 export function queueEmail(db: D1Database, companyId: string, email: QueuedEmail): QueuedEmailStatement {
   const id = uuid();
   return {
@@ -75,6 +93,72 @@ export interface MailConfig {
   gmailAppPassword: string;
   /** Nome de exibição do remetente no relay (nome da empresa). */
   senderName: string;
+  /** Overrides opcionais do provedor `gmail` (env da plataforma). */
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpUser?: string;
+}
+
+/**
+ * Env/segredo do Worker do Facil para o canal de e-mail da PLATAFORMA
+ * (kinds `platform_*`). Usado somente quando `settings` de `cmp_platform`
+ * estiver incompleta/desabilitada. Nomes documentados no README; segredos
+ * (API key, senha SMTP, segredo do relay) nunca vao para codigo/git/settings.
+ */
+export interface PlatformMailEnv {
+  PLATFORM_MAIL_ENABLED?: string;
+  PLATFORM_MAIL_PROVIDER?: string;
+  PLATFORM_MAIL_API_KEY?: string;
+  PLATFORM_MAIL_FROM?: string;
+  PLATFORM_MAIL_FROM_NAME?: string;
+  PLATFORM_MAIL_RELAY_URL?: string;
+  PLATFORM_MAIL_RELAY_SECRET?: string;
+  PLATFORM_MAIL_SMTP_USER?: string;
+  PLATFORM_MAIL_SMTP_PASS?: string;
+  PLATFORM_MAIL_SMTP_HOST?: string;
+  PLATFORM_MAIL_SMTP_PORT?: string;
+}
+
+function envValue(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** Lê uma variável do env do Worker (aceita o objeto Env inteiro sem tipagem acoplada). */
+function readEnvVar(env: unknown, key: keyof PlatformMailEnv): string {
+  if (!env || typeof env !== "object") return "";
+  return envValue((env as Record<string, unknown>)[key]);
+}
+
+/** Config de e-mail da plataforma montada a partir do env do Worker. */
+export function readPlatformMailConfigFromEnv(env?: unknown): MailConfig {
+  const portRaw = readEnvVar(env, "PLATFORM_MAIL_SMTP_PORT");
+  const port = /^\d+$/.test(portRaw) ? Number(portRaw) : undefined;
+  const smtpUser = readEnvVar(env, "PLATFORM_MAIL_SMTP_USER");
+  const smtpHost = readEnvVar(env, "PLATFORM_MAIL_SMTP_HOST");
+  return {
+    enabled: readEnvVar(env, "PLATFORM_MAIL_ENABLED").toLowerCase() === "true",
+    provider: readEnvVar(env, "PLATFORM_MAIL_PROVIDER").toLowerCase() || "none",
+    apiKey: readEnvVar(env, "PLATFORM_MAIL_API_KEY"),
+    from: readEnvVar(env, "PLATFORM_MAIL_FROM"),
+    relayUrl: readEnvVar(env, "PLATFORM_MAIL_RELAY_URL"),
+    relaySecret: readEnvVar(env, "PLATFORM_MAIL_RELAY_SECRET"),
+    gmailAppPassword: readEnvVar(env, "PLATFORM_MAIL_SMTP_PASS"),
+    senderName: readEnvVar(env, "PLATFORM_MAIL_FROM_NAME") || "Facil",
+    ...(smtpHost ? { smtpHost } : {}),
+    ...(smtpUser ? { smtpUser } : {}),
+    ...(port ? { smtpPort: port } : {}),
+  };
+}
+
+/**
+ * Config de entrega dos kinds `platform_*`: prefere `mail.*` de
+ * `cmp_platform` (settings) quando completa/habilitada; caso contrario usa o
+ * env/segredo `PLATFORM_MAIL_*` do Worker.
+ */
+export async function readPlatformMailConfig(db: D1Database, env?: unknown): Promise<MailConfig> {
+  const fromSettings = await readMailConfig(db, PLATFORM_COMPANY_ID);
+  if (mailConfigured(fromSettings)) return fromSettings;
+  return readPlatformMailConfigFromEnv(env);
 }
 
 /** `true` quando ha provedor pronto para enviar (nunca expoe a chave). */
@@ -123,26 +207,51 @@ export async function deliverOutbox(
   db: D1Database,
   companyId: string,
   ids: string[],
+  env?: unknown,
 ): Promise<DeliveryResult> {
   if (ids.length === 0) return { attempted: 0, sent: 0, failed: 0, skipped: false, error: null };
 
-  const config = await readMailConfig(db, companyId);
-  if (!mailConfigured(config)) {
-    return { attempted: 0, sent: 0, failed: 0, skipped: true, error: null };
-  }
+  // Configuração escolhida por kind: canal da plataforma usa cmp_platform
+  // (settings completos ou, se faltarem, env `PLATFORM_MAIL_*` do Worker) e
+  // não depende do `mail.*` do tenant; o restante segue a config da empresa.
+  const configCache = new Map<string, MailConfig>();
+  const configFor = async (kind: string): Promise<MailConfig> => {
+    const key = mailConfigCompanyForKind(kind, companyId);
+    const cached = configCache.get(key);
+    if (cached) return cached;
+    const loaded =
+      key === PLATFORM_COMPANY_ID
+        ? await readPlatformMailConfig(db, env)
+        : await readMailConfig(db, key);
+    configCache.set(key, loaded);
+    return loaded;
+  };
 
   let attempted = 0;
   let sent = 0;
   let failed = 0;
+  let skippedAny = false;
   let lastError: string | null = null;
 
   for (const id of ids) {
-    const row = await oneRow<{ id: string; to_email: string; subject: string; body: string; status: string }>(
+    const row = await oneRow<{
+      id: string;
+      to_email: string;
+      subject: string;
+      body: string;
+      status: string;
+      kind: string;
+    }>(
       db,
-      `SELECT id, to_email, subject, body, status FROM email_outbox WHERE id = ? AND company_id = ?`,
+      `SELECT id, to_email, subject, body, status, kind FROM email_outbox WHERE id = ? AND company_id = ?`,
       [id, companyId],
     );
     if (!row || row.status === "sent") continue;
+    const config = await configFor(row.kind);
+    if (!mailConfigured(config)) {
+      skippedAny = true;
+      continue;
+    }
     attempted += 1;
     try {
       await sendWithProvider(config, { to: row.to_email, subject: row.subject, body: row.body });
@@ -162,7 +271,7 @@ export async function deliverOutbox(
     }
   }
 
-  return { attempted, sent, failed, skipped: false, error: lastError };
+  return { attempted, sent, failed, skipped: attempted === 0 && skippedAny, error: lastError };
 }
 
 async function sendWithProvider(config: MailConfig, email: { to: string; subject: string; body: string }): Promise<void> {
@@ -197,9 +306,9 @@ async function sendWithProvider(config: MailConfig, email: { to: string; subject
 
   if (config.provider === "gmail") {
     await smtpDeliver(socketConnect, {
-      host: "smtp.gmail.com",
-      port: 465,
-      user: config.from,
+      host: config.smtpHost || "smtp.gmail.com",
+      port: config.smtpPort || 465,
+      user: config.smtpUser || config.from,
       password: config.gmailAppPassword,
       from: config.from,
       to: email.to,
