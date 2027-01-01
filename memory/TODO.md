@@ -78,6 +78,11 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       Painel 1.5.0**: refresh ao vivo no Painel, anexo enviado pelo Painel,
       Encerrar/Cancelar do cliente com justificativa, e-mails por movimentação via
       canal da plataforma (migration 0043, tag `v0.35.0`)
+- [ ] **Correções do chat do Painel (apontadas pelo titular em 01/01/2027, preview antes de
+      publicar):** conversa com o mesmo visual da área de suporte do Facil (bolhas/composer fixo),
+      **abrir anexo funcionando** (link hoje aponta `/api/platform/...` no domínio do Painel → 404;
+      corrigir via BFF `/api/panel/...`), botão de enviar anexo visível/encontrável, e tempo real
+      robusto (mensagem do cliente aparece no Painel aberto sem F5, inclusive ao voltar à aba)
 - [ ] **Titular: cadastrar o envio da plataforma no Worker `facil`** (Cloudflare →
       Settings → Variables and Secrets): `PLATFORM_MAIL_ENABLED=true`,
       `PLATFORM_MAIL_PROVIDER=gmail`, `PLATFORM_MAIL_FROM`/`PLATFORM_MAIL_SMTP_USER`
