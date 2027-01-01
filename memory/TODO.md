@@ -88,6 +88,12 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       `PLATFORM_MAIL_PROVIDER=gmail`, `PLATFORM_MAIL_FROM`/`PLATFORM_MAIL_SMTP_USER`
       (conta Gmail) e segredo `PLATFORM_MAIL_SMTP_PASS` (senha de app) — sem isso os
       avisos `platform_*` ficam `pending` (invisíveis ao tenant)
+- [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
+      avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
+      (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
+      Resend/Brevo/SES já suportado pelo override `PLATFORM_MAIL_*`), assunto/corpo enxutos com
+      o mínimo de links (domínio `workers.dev` provavelmente pesa), e headers adequados;
+      decisão de domínio/provedor do titular pendente
 - [ ] **Validar em produção (titular):** login no Painel com o mesmo autenticador (valida
       Fase 1 + 1.4.0) → como admin da CorpServices abrir 1 chamado de teste em
       Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no
