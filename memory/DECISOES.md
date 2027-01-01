@@ -2519,3 +2519,13 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   visibilitychange -> refetch em focus + loop estavel + no-store. Rollback: Facil
   86386f46 (0.35.0) + Painel 586fdd2 (1.5.0). Pendente: teste ao vivo do titular
   (mensagem sem F5 ao voltar a aba + anexo abrindo) e o dominio gratis eu.org em paralelo.
+
+- **Adendo 01/01/2027 - e-mails da plataforma: manter o Gmail por enquanto:** apos avaliar
+  as alternativas gratuitas (dominio gratis eu.org com aprovacao manual longa; FreeDNS +
+  Brevo free instantaneos), o titular decidiu **manter como esta por enquanto**: o Gmail
+  otimizado ja configurado no Worker acil (conteudo enxuto publicado na 0.35.1) segue
+  como canal dos avisos platform_*; nenhuma conta nova e criada e nenhuma variavel e
+  trocada agora. Os runbooks (docs/email-freedns-brevo-gratis.md e
+  docs/email-dominio-gratuito-eu-org.md) ficam registrados para retomada somente por
+  ordem nova do titular. Risco residual aceito por enquanto: parte dos avisos pode cair
+  em spam ate um dominio autenticado entrar.

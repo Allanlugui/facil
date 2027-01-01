@@ -102,10 +102,12 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       **titular exige 100% gratuito e achou o prazo do eu.org inviável** (aprovação manual
       longa) — alternativa imediata em avaliação: Gmail otimizado como ponte + subdomínio
       instantâneo FreeDNS (afraid.org, TXT/CNAME) com Brevo free em paralelo para teste de
-      entrega; DuckDNS eliminada (um TXT só, sem CNAME para DKIM). **Titular escolheu
-      testar FreeDNS+Brevo grátis em 01/01/2027** (runbook em
-      `docs/email-freedns-brevo-gratis.md`; contas afraid/Brevo são dele; eu preparo os
-      registros a partir dos valores públicos do painel do Brevo)
+      entrega; DuckDNS eliminada (um TXT só, sem CNAME para DKIM). **Decisão do titular em
+      01/01/2027: manter como está por enquanto** — Gmail otimizado (conteúdo enxuto já
+      publicado na 0.35.1) segue como canal; FreeDNS+Brevo e eu.org ficam registrados
+      nos runbooks (`docs/email-freedns-brevo-gratis.md`,
+      `docs/email-dominio-gratuito-eu-org.md`) **sem criar contas nem trocar nada agora**;
+      retomar só por ordem nova do titular
 - [ ] **Validar em produção (titular):** login no Painel com o mesmo autenticador (valida
       Fase 1 + 1.4.0) → como admin da CorpServices abrir 1 chamado de teste em
       Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no
