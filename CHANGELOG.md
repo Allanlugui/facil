@@ -3,6 +3,17 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.34.0] - 2026-12-31
+
+**Fase 2 (D-104): Central de Comunicação equipe ↔ clientes — canal "Suporte Facil" (cliente → plataforma) sobre o suporte existente, com protocolo único, SLA, pasta Arquivados e resposta/nota interna no Painel (publicada em 31/12/2026 após aprovação do titular)**
+
+- **Migrations aditivas `0041_platform_support_fase2.sql` + `0042_platform_support_protocol_archive.sql`:** em `support_requests` entram `subject`, `audience` (`company|platform`), `priority` (`p0..p3`), `category` (taxonomia controlada), `assignee_id`, `platform_status`, `first_response_at`, `sla_due_first_response_at`, `sla_due_resolution_at`, `waiting_started_at`, `waiting_seconds`, `protocol` (`FAC-<ano>-<seq6>`, índice único parcial) e `archived_at`; em `support_messages`, `visibility` (`public|internal`). Linhas antigas viram `company`; status legado sincronizado.
+- **Abertura (`POST /api/support/platform-requests`):** só administrador da empresa (`roleCode='admin'`; 403 para demais papéis, 401 anônimo); identidade da sessão; limite 5 abertos; prioridade por categoria (INC-01/SEG-01 P0; ACE-01/02/03 P1; resto P2); protocolo global via contador em `cmp_platform`; SLA em minutos úteis (seg–sex 08:00–18:00 America/Sao_Paulo, pausa em `waiting_customer`); operadores da plataforma notificados por `email_outbox` com kind dedicado `platform_operator_notify` (fora da aba E-mails/retry do tenant).
+- **Facil `/ajuda`:** aba extra "Suporte Facil" só para admin (resumo Abertos/Em atendimento/Pendentes, lista com protocolo, Histórico de arquivados somente leitura, criação de chamado e conversa reaproveitando `ChatThread`/`MessageComposer`/tempo real). Fila interna (`/api/support/queue`) exclui `audience='platform'`; `/api/support/my` separa ativos × `?archived=1` (só admin); token público `/track/*` responde 404 para chamados da plataforma; notas internas nunca chegam ao tenant (API, anexos, e-mail ou broadcast).
+- **Painel (`/api/platform/support/*` + `/comunicacao`):** fila por situação (Abertos/Pendentes/Em atendimento/Arquivados) com contagens, busca por código/protocolo/assunto/solicitante, detalhe com conversa pública × nota interna, templates, status/prioridade/categoria/responsável, "Assumir chamado", SLA, anexos com download seguro e ações rápidas reutilizando os endpoints existentes; `resolved/closed` grava `archived_at` (reabrir limpa); arquivado bloqueia resposta pública e mantém nota interna; busca global acha por protocolo; seção "Chamados da plataforma" na 360° e KPIs no overview.
+- **Fuso/ano:** `buildCode` e `parseConsumptionRange` passam a usar o ano/mês de `America/Sao_Paulo` (evita virada adiantada de código e da janela padrão do relatório de consumo nas últimas horas de 31/12 no Brasil).
+- **Testes:** nova `tests/45-platform-support-fase2.spec.ts` (16 casos: papéis, fila, isolação, protocolo global entre 2 empresas, arquivamento/reabertura, SLA com fim de semana, anexos cross-empresa, outbox do tenant, migration/backfill, overview/busca). Suíte completa verde (`npm run check`: 47 arquivos / 327 testes). Painel Plataforma 1.4.0 publicado em seguida. Funcionalidade nova: sobe o **minor**.
+
 ## [0.33.1] - 2026-12-31
 
 **D-103 (urgente): link genérico do Facil nunca mostra marca de cliente antes do login; link personalizado `/acesso/<slug>` abre com a identidade do cliente (patch, publicada em 31/12/2026)**

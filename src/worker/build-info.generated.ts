@@ -4,14 +4,14 @@
  */
 export const BUILD_INFO = {
   "project": "Facil — Plataforma de Gestão de Facilities",
-  "version": "0.33.1",
+  "version": "0.34.0",
   "author": "Allan Luiz Silveira Lima",
   "alias": "Allanlugui",
   "company": "CorpServices Group",
-  "signedAt": "2026-12-31T12:44:02-03:00",
-  "treeHash": "0041203cd0609cd109822f8259c045426afe65e4709a68fa49ffb31edf541b3b",
-  "fileCount": 286,
+  "signedAt": "2026-12-31T23:17:58-03:00",
+  "treeHash": "911e675d095f442ea056c75638bc108eba61fed7df12e6ed5b813260d518c7b7",
+  "fileCount": 292,
   "algorithm": "Ed25519",
   "keyFingerprint": "65:BE:89:FA:CE:0D:D3:B7:B2:AF:9C:C4:46:A2:01:96:AB:D2:34:48:9C:51:FC:CB:7E:81:F3:47:B2:43:98:50",
-  "signature": "FM4OkxtTJh4QaTD6c3KSIx8tqsKO4OAAXwBDTDZ/55k1ULc4a85US1I/b0nxkbRP3E/hltX94UClQQ7v3JyNCA=="
+  "signature": "K2bz0ttBOUvER/JN+GdGsb9RMYu/j98IO10lOc02kpPJp4yBx572onpwAk0UKqAJ1et+K3qWOUCxhmgleFy8Dg=="
 } as const;

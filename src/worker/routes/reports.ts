@@ -6,7 +6,7 @@ import { currentUser, requireAuth, requirePermission } from "../auth";
 import { allRows, oneRow } from "../db";
 import { badRequest, forbidden } from "../errors";
 import { tenantId } from "../tenant";
-import { normalizeRangeBound } from "../util";
+import { isoDateInTimeZone, normalizeRangeBound } from "../util";
 
 const router = new Hono<AppEnv>();
 router.use("*", requireAuth);
@@ -63,9 +63,12 @@ function assertLocationAllowed(locationId: string | null | undefined, scope: str
  * que e o horizonte operacional de quem confere consumo.
  */
 function parseConsumptionRange(url: URL): Range {
-  const now = new Date();
-  const monthStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1);
-  const monthEnd = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 0);
+  // Mês corrente no fuso da aplicação (America/Sao_Paulo): janela padrão vai
+  // do 1º dia do mês anterior ao último dia do mês seguinte. Usar UTC adianta
+  // o mês nas últimas horas do dia 31 no Brasil.
+  const [appYear, appMonth] = isoDateInTimeZone(new Date()).split("-").map(Number);
+  const monthStart = Date.UTC(appYear ?? 1970, (appMonth ?? 1) - 2, 1);
+  const monthEnd = Date.UTC(appYear ?? 1970, (appMonth ?? 1) + 1, 0);
   const defaultFrom = new Date(monthStart).toISOString().slice(0, 10);
   const defaultTo = new Date(monthEnd).toISOString().slice(0, 10);
 

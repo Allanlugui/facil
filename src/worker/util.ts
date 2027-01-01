@@ -126,8 +126,16 @@ export async function nextCounter(db: D1Database, companyId: string, name: strin
   return row.value;
 }
 
-/** Código legível e sequencial: TCK-2026-000042 */
-export function buildCode(prefix: string, value: number, year = new Date().getUTCFullYear()): string {
+/**
+ * Código legível e sequencial: TCK-2026-000042.
+ * O ano sai do fuso da aplicação (America/Sao_Paulo), não do UTC: às 21h–24h
+ * de 31/12 em Brasília o UTC já virou o ano e o código não deve adiantar.
+ */
+export function buildCode(
+  prefix: string,
+  value: number,
+  year = Number(isoDateInTimeZone(new Date()).slice(0, 4)),
+): string {
   return `${prefix}-${year}-${String(value).padStart(6, "0")}`;
 }
 

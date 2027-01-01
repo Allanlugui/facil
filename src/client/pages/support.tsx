@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { PERMISSIONS } from "@shared/permissions";
 import { apiDelete, apiErrorMessage, apiGet, apiPatch, apiPost, apiUploadProgress } from "../lib/api";
+import {
+  SUPPORT_PLATFORM_CATEGORIES,
+  SUPPORT_PLATFORM_CATEGORY_LABEL,
+  SUPPORT_PLATFORM_STATUS_LABEL,
+  SUPPORT_PRIORITY_LABEL,
+} from "@shared/support-platform";
 import { formatDateTime } from "../lib/format";
 import { useAsync } from "../lib/hooks";
 import { useSession } from "../lib/session";
@@ -98,11 +104,14 @@ const OUTBOX_STATUS: Record<string, { label: string; tone: "amber" | "green" | "
   failed: { label: "Falhou", tone: "red" },
 };
 
-type HelpTab = "ajuda" | "pedidos" | "fila" | "conteudo" | "emails";
+type HelpTab = "ajuda" | "pedidos" | "plataforma" | "fila" | "conteudo" | "emails";
 
 export function HelpPage() {
   const { can, user } = useSession();
   const staff = can(PERMISSIONS.SUPPORT_MANAGE);
+  // Canal "Suporte Facil": a aba aparece só para o administrador da empresa;
+  // o servidor é a autoridade (403 para qualquer outro papel).
+  const companyAdmin = user?.roleCode === "admin";
   const [tab, setTab] = useState<HelpTab>("ajuda");
   const [asking, setAsking] = useState(false);
   const [myRefresh, setMyRefresh] = useState(0);
@@ -111,6 +120,9 @@ export function HelpPage() {
     { value: "ajuda", label: "Central de ajuda" },
     { value: "pedidos", label: "Meus pedidos" },
   ];
+  if (companyAdmin) {
+    tabs.push({ value: "plataforma", label: "Suporte Facil" });
+  }
   if (staff) {
     tabs.push(
       { value: "fila", label: "Fila de atendimento" },
@@ -133,6 +145,7 @@ export function HelpPage() {
 
       {tab === "ajuda" ? <ArticlesSection /> : null}
       {tab === "pedidos" ? <MyRequestsSection refreshKey={myRefresh} onCreate={() => setAsking(true)} /> : null}
+      {tab === "plataforma" && companyAdmin ? <PlatformRequestsSection refreshKey={myRefresh} /> : null}
       {tab === "fila" && staff ? <QueueSection /> : null}
       {tab === "conteudo" && staff ? <ArticlesAdminSection /> : null}
       {tab === "emails" && staff ? <OutboxSection /> : null}
@@ -248,6 +261,299 @@ function MyRequestsSection({ refreshKey, onCreate }: { refreshKey: number; onCre
         />
       }
     />
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* Suporte Facil — canal com a equipe da plataforma (somente admin)           */
+/* -------------------------------------------------------------------------- */
+
+const PLATFORM_STATUS_TONE: Record<string, "amber" | "blue" | "slate" | "green"> = {
+  new: "amber",
+  in_progress: "blue",
+  waiting_customer: "amber",
+  waiting_internal: "slate",
+  resolved: "green",
+  closed: "slate",
+};
+
+function PlatformStatusBadge({ status }: { status: string | null | undefined }) {
+  const key = status ?? "new";
+  return (
+    <Badge tone={PLATFORM_STATUS_TONE[key] ?? "slate"}>
+      {SUPPORT_PLATFORM_STATUS_LABEL[key as keyof typeof SUPPORT_PLATFORM_STATUS_LABEL] ?? key}
+    </Badge>
+  );
+}
+
+function PlatformRequestsSection({ refreshKey }: { refreshKey: number }) {
+  const navigate = useNavigate();
+  const [creating, setCreating] = useState(false);
+  const [listMode, setListMode] = useState<"active" | "history">("active");
+  const [localRefresh, setLocalRefresh] = useState(0);
+  const activeState = useAsync(() => apiGet<{ items: QueueItem[] }>("/api/support/my"), [
+    refreshKey,
+    localRefresh,
+  ]);
+  const historyState = useAsync(
+    () => apiGet<{ items: QueueItem[] }>("/api/support/my", { archived: 1 }),
+    [listMode, localRefresh],
+  );
+
+  const platformItems = (activeState.data?.items ?? []).filter((item) => item.audience === "platform");
+  const historyItems = historyState.data?.items ?? [];
+  const countOpen = platformItems.filter((item) => item.platformStatus === "new").length;
+  const countInProgress = platformItems.filter((item) => item.platformStatus === "in_progress").length;
+  const countPending = platformItems.filter(
+    (item) => item.platformStatus === "waiting_customer" || item.platformStatus === "waiting_internal",
+  ).length;
+
+  if (activeState.loading && !activeState.data) return <LoadingBlock />;
+  if (activeState.error) {
+    return (
+      <Alert tone="red" title="Não foi possível carregar os chamados da plataforma">
+        <div className="flex flex-col gap-2">
+          <span>{activeState.error}</span>
+          <div>
+            <Button variant="secondary" size="sm" onClick={activeState.reload}>
+              Tentar de novo
+            </Button>
+          </div>
+        </div>
+      </Alert>
+    );
+  }
+
+  const rows = listMode === "history" ? historyItems : platformItems;
+  const loadingHistory = listMode === "history" && historyState.loading && !historyState.data;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-slate-600">
+          Canal direto com a equipe Facil (plataforma). A equipe responde por aqui — você acompanha a
+          conversa nesta aba.
+        </p>
+        <Button onClick={() => setCreating(true)}>Novo chamado para a plataforma</Button>
+      </div>
+
+      <section
+        aria-label="Resumo por situação"
+        className="grid gap-3 rounded-xl border border-slate-200 bg-surface p-4 text-sm shadow-sm sm:grid-cols-3"
+      >
+        <div>
+          <p className="text-xs uppercase tracking-wide text-slate-500">Abertos</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums text-slate-800">{countOpen}</p>
+        </div>
+        <div>
+          <p className="text-xs uppercase tracking-wide text-slate-500">Em atendimento</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums text-slate-800">{countInProgress}</p>
+        </div>
+        <div>
+          <p className="text-xs uppercase tracking-wide text-slate-500">Pendentes</p>
+          <p className="mt-0.5 text-lg font-semibold tabular-nums text-slate-800">{countPending}</p>
+        </div>
+      </section>
+
+      <Tabs
+        tabs={[
+          { value: "active" as const, label: "Ativos" },
+          { value: "history" as const, label: "Histórico", count: historyItems.length },
+        ]}
+        value={listMode}
+        onChange={setListMode}
+      />
+
+      {loadingHistory ? (
+        <LoadingBlock />
+      ) : listMode === "history" && historyState.error ? (
+        <Alert tone="red" title="Não foi possível carregar o histórico">
+          <div className="flex flex-col gap-2">
+            <span>{historyState.error}</span>
+            <div>
+              <Button variant="secondary" size="sm" onClick={historyState.reload}>
+                Tentar de novo
+              </Button>
+            </div>
+          </div>
+        </Alert>
+      ) : (
+        <Table
+          columns={[
+            {
+              key: "protocol",
+              header: "Protocolo",
+              cell: (row) => (
+                <span className="font-medium tabular-nums text-slate-800">{row.protocol ?? "—"}</span>
+              ),
+            },
+            {
+              key: "code",
+              header: "Código",
+              cell: (row) => <span className="tabular-nums text-slate-600">{row.code}</span>,
+              hideOnMobile: true,
+            },
+            {
+              key: "subject",
+              header: "Assunto",
+              cell: (row) => <span className="font-medium text-slate-800">{row.subject ?? "—"}</span>,
+            },
+            {
+              key: "status",
+              header: "Status",
+              cell: (row) => <PlatformStatusBadge status={row.platformStatus} />,
+            },
+            {
+              key: "priority",
+              header: "Prioridade",
+              cell: (row) => (
+                <Badge tone={row.priority === "p0" || row.priority === "p1" ? "red" : "slate"}>
+                  {SUPPORT_PRIORITY_LABEL[(row.priority ?? "p2") as keyof typeof SUPPORT_PRIORITY_LABEL] ??
+                    row.priority ??
+                    "p2"}
+                </Badge>
+              ),
+              hideOnMobile: true,
+            },
+            {
+              key: "updated",
+              header: listMode === "history" ? "Finalizado em" : "Atualizado",
+              cell: (row) =>
+                formatDateTime(
+                  listMode === "history" ? (row.archivedAt ?? row.updatedAt) : (row.lastMessageAt ?? row.updatedAt),
+                ),
+              hideOnMobile: true,
+            },
+            {
+              key: "open",
+              header: "",
+              align: "right",
+              cell: (row) => (
+                <Link to={`/ajuda/${row.id}`} className="font-medium text-brand-700 hover:underline">
+                  {listMode === "history" ? "Ver" : "Abrir"}
+                </Link>
+              ),
+            },
+          ]}
+          rows={rows}
+          keyOf={(row) => row.id}
+          onRowClick={(row) => navigate(`/ajuda/${row.id}`)}
+          empty={
+            listMode === "history" ? (
+              <EmptyState
+                title="Nenhum chamado finalizado"
+                description="Chamados resolvidos ou fechados pela equipe Facil aparecem aqui, somente para leitura."
+              />
+            ) : (
+              <EmptyState
+                title="Nenhum chamado para a plataforma"
+                description="Precisa falar com a equipe Facil? Abra um chamado e acompanhe a resposta por aqui."
+                action={<Button onClick={() => setCreating(true)}>Novo chamado para a plataforma</Button>}
+              />
+            )
+          }
+        />
+      )}
+
+      {creating ? (
+        <PlatformRequestDialog
+          onClose={() => setCreating(false)}
+          onCreated={() => {
+            setCreating(false);
+            setLocalRefresh((key) => key + 1);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function PlatformRequestDialog({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: () => void;
+}) {
+  const toast = useToast();
+  const [category, setCategory] = useState("USO-01");
+  const [subject, setSubject] = useState("");
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      await apiPost("/api/support/platform-requests", { category, subject, reason });
+      toast.success("Chamado aberto para a equipe Facil.");
+      onCreated();
+    } catch (cause) {
+      setError(apiErrorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      wide
+      title="Novo chamado para a plataforma"
+      description="A equipe Facil responde por aqui, nesta conversa. Você recebe um e-mail a cada resposta."
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="platform-request-form" loading={saving}>
+            Abrir chamado
+          </Button>
+        </>
+      }
+    >
+      <form id="platform-request-form" onSubmit={submit} className="space-y-4">
+        {error ? <Alert tone="red">{error}</Alert> : null}
+        <Field label="Categoria" required htmlFor="platform-category">
+          <Select
+            id="platform-category"
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+          >
+            {SUPPORT_PLATFORM_CATEGORIES.map((code) => (
+              <option key={code} value={code}>
+                {code} — {SUPPORT_PLATFORM_CATEGORY_LABEL[code]}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <Field label="Assunto" required htmlFor="platform-subject">
+          <Input
+            id="platform-subject"
+            value={subject}
+            onChange={(event) => setSubject(event.target.value)}
+            minLength={3}
+            maxLength={160}
+            required
+            autoFocus
+          />
+        </Field>
+        <Field label="Descrição" required htmlFor="platform-reason">
+          <Textarea
+            id="platform-reason"
+            rows={6}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            minLength={10}
+            maxLength={2000}
+            required
+          />
+        </Field>
+      </form>
+    </Dialog>
   );
 }
 
@@ -844,12 +1150,15 @@ interface ThreadResponse {
 export function SupportThreadPage() {
   const { id = "" } = useParams();
   const { can, user } = useSession();
-  const staff = can(PERMISSIONS.SUPPORT_MANAGE);
   const toast = useToast();
   const [changingStatus, setChangingStatus] = useState(false);
   const [confirmResolve, setConfirmResolve] = useState(false);
 
   const state = useAsync(() => apiGet<ThreadResponse>(`/api/support/requests/${id}`), [id]);
+  // No canal da plataforma o admin da empresa fala como SOLICITANTE (não vê
+  // controles de staff nem e-mails internos); o servidor já filtra mensagens.
+  const platformChannel = state.data?.request.audience === "platform";
+  const staff = can(PERMISSIONS.SUPPORT_MANAGE) && !platformChannel;
 
   // O WebSocket entrega a mensagem na hora; o polling fica como rede de
   // segurança para quando a conexão cair (celular, troca de rede, hibernação).
@@ -941,10 +1250,23 @@ export function SupportThreadPage() {
       <PageHeader
         title={`Atendimento ${request.code}`}
         description={
-          <>
-            <StatusBadge status={request.status} />
-            <Badge tone="slate">{KIND_LABEL[request.kind] ?? request.kind}</Badge>
-          </>
+          platformChannel ? (
+            <>
+              {request.protocol ? <Badge tone="brand">{request.protocol}</Badge> : null}
+              <PlatformStatusBadge status={request.platformStatus} />
+              <Badge tone="slate">
+                {SUPPORT_PRIORITY_LABEL[(request.priority ?? "p2") as keyof typeof SUPPORT_PRIORITY_LABEL] ??
+                  request.priority ??
+                  "p2"}
+              </Badge>
+              {request.category ? <Badge tone="slate">{request.category}</Badge> : null}
+            </>
+          ) : (
+            <>
+              <StatusBadge status={request.status} />
+              <Badge tone="slate">{KIND_LABEL[request.kind] ?? request.kind}</Badge>
+            </>
+          )
         }
         backTo="/ajuda"
         backLabel="Voltar ao suporte"
@@ -985,7 +1307,13 @@ export function SupportThreadPage() {
         <div>
           <p className="text-xs uppercase tracking-wide text-slate-500">Aberto em</p>
           <p className="mt-0.5 text-slate-700">{formatDateTime(request.createdAt)}</p>
-          {request.status === "queued" && request.position ? (
+          {platformChannel && request.subject ? (
+            <p className="text-xs text-slate-500">Assunto: {request.subject}</p>
+          ) : null}
+          {platformChannel && request.protocol ? (
+            <p className="text-xs text-slate-500">Protocolo: {request.protocol}</p>
+          ) : null}
+          {request.status === "queued" && request.position && !platformChannel ? (
             <p className="text-xs text-slate-500">
               Posição na fila: <strong className="tabular-nums">{request.position}º</strong>
             </p>
@@ -1003,7 +1331,13 @@ export function SupportThreadPage() {
             staff ? message.authorType === "staff" : message.authorType === "requester"
           }
           onRemoveAttachment={staff ? removeAttachment : undefined}
-          title={staff ? "Conversa com o solicitante" : "Conversa com o suporte"}
+          title={
+            platformChannel
+              ? "Conversa com a equipe Facil"
+              : staff
+                ? "Conversa com o solicitante"
+                : "Conversa com o suporte"
+          }
           typingName={realtime.typingName}
           connected={realtime.connected}
           emptyText={

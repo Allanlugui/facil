@@ -51,8 +51,17 @@ export interface PublicArticle {
 export interface SupportRequestSummary {
   id: string;
   code: string;
+  /** Protocolo público único (FAC-ano-seq), só para o canal da plataforma. */
+  protocol?: string | null;
+  archivedAt?: string | null;
   kind: string;
   status: string;
+  /** `company` = suporte interno; `platform` = Suporte Facil (equipe da plataforma). */
+  audience?: string;
+  subject?: string | null;
+  priority?: string;
+  category?: string | null;
+  platformStatus?: string | null;
   requesterName: string;
   requesterEmail: string;
   requesterSector: string | null;

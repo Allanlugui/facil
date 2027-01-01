@@ -18,8 +18,15 @@ import { readMailConfig, mailConfigured, queueEmail, deliverOutbox, type QueuedE
 import { notificationStatements, usersWithPermission } from "../notify";
 import { getSetting } from "./settings";
 import { readCaptchaConfig, isCaptchaRequired, verifyCaptchaToken } from "../captcha";
-import { DEFAULT_COMPANY_ID, tenantId, tenantInsertStatement } from "../tenant";
+import { DEFAULT_COMPANY_ID, PLATFORM_COMPANY_ID, tenantId, tenantInsertStatement } from "../tenant";
 import { buildCode, nextCounter, nowIso, randomToken, sha256Hex, uuid } from "../util";
+import {
+  SUPPORT_PLATFORM_CATEGORIES,
+  buildSupportProtocol,
+  priorityForCategory,
+  type SupportPlatformCategory,
+} from "@shared/support-platform";
+import { applyStatusToSla, computeSlaDue } from "../support-sla";
 
 /**
  * Central de suporte.
@@ -45,6 +52,14 @@ import { buildCode, nextCounter, nowIso, randomToken, sha256Hex, uuid } from "..
 const router = new Hono<AppEnv>();
 
 const MANAGE = PERMISSIONS.SUPPORT_MANAGE;
+
+/**
+ * Kind dedicado das notificacoes por e-mail AOS OPERADORES DA PLATAFORMA
+ * (abertura/mensagem do cliente). Fica fora da aba E-mails e do retry do
+ * tenant (`GET /outbox` e `POST /outbox/:id/retry`), mas continua enfileirado
+ * e entregavel no `email_outbox` (empresa = tenant, destinatario = operador).
+ */
+const PLATFORM_OPERATOR_MAIL_KIND = "platform_operator_notify";
 
 /* -------------------------------------------------------------------------- */
 /* Tempo real (Durable Object por atendimento)                                */
@@ -137,8 +152,21 @@ function mapRequest(row: Record<string, unknown>, position: number | null) {
   return {
     id: String(row.id),
     code: String(row.code),
+    protocol: row.protocol ? String(row.protocol) : null,
+    archivedAt: row.archived_at ? String(row.archived_at) : null,
     kind: String(row.kind),
     status: String(row.status),
+    audience: row.audience ? String(row.audience) : "company",
+    subject: row.subject ? String(row.subject) : null,
+    priority: row.priority ? String(row.priority) : "p2",
+    category: row.category ? String(row.category) : null,
+    platformStatus: row.platform_status ? String(row.platform_status) : null,
+    assigneeId: row.assignee_id ? String(row.assignee_id) : null,
+    firstResponseAt: row.first_response_at ? String(row.first_response_at) : null,
+    slaDueFirstResponseAt: row.sla_due_first_response_at ? String(row.sla_due_first_response_at) : null,
+    slaDueResolutionAt: row.sla_due_resolution_at ? String(row.sla_due_resolution_at) : null,
+    waitingStartedAt: row.waiting_started_at ? String(row.waiting_started_at) : null,
+    waitingSeconds: Number(row.waiting_seconds ?? 0),
     requesterName: String(row.requester_name),
     requesterEmail: String(row.requester_email),
     requesterSector: row.requester_sector ? String(row.requester_sector) : null,
@@ -189,10 +217,44 @@ function isStaff(user: AuthUser): boolean {
   return user.permissions.has(MANAGE);
 }
 
+function isCompanyAdmin(user: AuthUser): boolean {
+  return user.roleCode === "admin";
+}
+
+function isPlatformAudience(row: Record<string, unknown>): boolean {
+  return String(row.audience ?? "company") === "platform";
+}
+
+/**
+ * Acesso ao atendimento pelo lado do tenant:
+ *  - canal `platform` (Suporte Facil): SOMENTE administrador da empresa do
+ *    chamado (todos os admins veem os da empresa); support.manage não-admin
+ *    recebe 403 (o suporte interno não enxerga o canal da plataforma);
+ *  - canal `company`: staff com support.manage ou o próprio solicitante.
+ */
 function assertRequestAccess(user: AuthUser, row: Record<string, unknown>): void {
+  if (isPlatformAudience(row)) {
+    if (isCompanyAdmin(user)) return;
+    throw forbidden("Este chamado da plataforma é visível apenas para administradores da empresa.");
+  }
   if (isStaff(user)) return;
   if (row.user_id && String(row.user_id) === user.id) return;
   throw forbidden("Você só pode acessar os seus próprios pedidos de suporte.");
+}
+
+/** Operadores da plataforma aptos a responder (owner/admin/support, ativos). */
+async function platformOperatorEmails(db: D1Database): Promise<string[]> {
+  const rows = await allRows<{ email: string }>(
+    db,
+    `SELECT DISTINCT u.email
+       FROM users u
+       JOIN roles r ON r.id = u.role_id
+      WHERE u.company_id = ? AND u.is_platform_admin = 1 AND u.is_active = 1
+        AND r.code IN ('platform_owner', 'platform_admin', 'platform_support')
+      ORDER BY u.email`,
+    [PLATFORM_COMPANY_ID],
+  );
+  return rows.map((row) => row.email);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -429,6 +491,7 @@ async function messageAttachments(
   db: D1Database,
   companyId: string,
   requestId: string,
+  publicOnly = false,
 ): Promise<Map<string, MessageAttachmentRow[]>> {
   const rows = await allRows<MessageAttachmentRow>(
     db,
@@ -436,6 +499,7 @@ async function messageAttachments(
        FROM attachments a
        JOIN support_messages m ON m.id = a.entity_id
       WHERE a.entity_type = 'support_message' AND m.request_id = ? AND a.company_id = ? AND a.deleted_at IS NULL
+        ${publicOnly ? "AND m.visibility <> 'internal'" : ""}
       ORDER BY a.created_at`,
     [requestId, companyId],
   );
@@ -473,12 +537,14 @@ async function loadSupportAttachment(db: D1Database, companyId: string, id: stri
 }
 
 async function messageRequestId(db: D1Database, messageId: string): Promise<string> {
-  const row = await oneRow<{ request_id: string }>(
+  const row = await oneRow<{ request_id: string; visibility?: string }>(
     db,
-    `SELECT request_id FROM support_messages WHERE id = ?`,
+    `SELECT request_id, visibility FROM support_messages WHERE id = ?`,
     [messageId],
   );
   if (!row) throw notFound("Anexo não encontrado.");
+  // Anexo de nota interna nunca é acessível pelo lado do tenant (404 sem confirmar existência).
+  if (String(row.visibility ?? "public") === "internal") throw notFound("Anexo não encontrado.");
   return row.request_id;
 }
 
@@ -877,6 +943,160 @@ router.post("/requests", async (c) => {
 });
 
 /* -------------------------------------------------------------------------- */
+/* Suporte Facil (plataforma) — abertura pelo admin da empresa cliente        */
+/* -------------------------------------------------------------------------- */
+
+const platformRequestSchema = z.object({
+  category: z.enum(SUPPORT_PLATFORM_CATEGORIES),
+  subject: z.string().trim().min(3, "Informe o assunto (mínimo 3 caracteres).").max(160),
+  reason: z.string().trim().min(10, "Descreva o problema com pelo menos 10 caracteres.").max(2000),
+});
+
+/** Máximo de chamados de plataforma abertos por solicitante (admin). */
+const MAX_OPEN_PLATFORM_PER_REQUESTER = 5;
+
+/**
+ * Abre um chamado "Suporte Facil" (canal cliente ↔ equipe da plataforma).
+ *
+ * Só administrador da empresa (`users.role_code = 'admin'`); a identidade
+ * (nome/e-mail/empresa) vem SEMPRE da sessão. Não notifica o suporte interno
+ * da empresa: avisa os operadores da plataforma via `email_outbox` (empresa =
+ * a do tenant) e audita na empresa e em `cmp_platform` (sem o conteúdo da
+ * mensagem).
+ */
+router.post("/platform-requests", requireAuth, async (c) => {
+  const user = currentUser(c);
+  if (!isCompanyAdmin(user)) {
+    throw forbidden("Apenas o administrador da empresa pode abrir chamados para a plataforma.");
+  }
+  const companyId = tenantId(c);
+  const body = await parseBody(c, platformRequestSchema);
+  const category = body.category as SupportPlatformCategory;
+
+  const open = await countRows(
+    c.env.DB,
+    `SELECT COUNT(*) FROM support_requests
+      WHERE company_id = ? AND audience = 'platform' AND user_id = ?
+        AND status IN ('queued','in_progress')`,
+    [companyId, user.id],
+  );
+  if (open >= MAX_OPEN_PLATFORM_PER_REQUESTER) {
+    throw conflict(
+      "Você já tem 5 chamados abertos para a plataforma. Acompanhe as respostas antes de abrir outro.",
+    );
+  }
+
+  const id = uuid();
+  const ts = nowIso();
+  const code = buildCode("SUP", await nextCounter(c.env.DB, companyId, "support"));
+  // Protocolo publico unico GLOBAL (contador da empresa cmp_platform).
+  const protocol = buildSupportProtocol(
+    await nextCounter(c.env.DB, PLATFORM_COMPANY_ID, "support_protocol"),
+  );
+  const priority = priorityForCategory(category);
+  const sla = computeSlaDue(ts, priority, 0);
+  // Token de acompanhamento público não serve para `audience='platform'`;
+  // ainda assim a coluna é NOT NULL UNIQUE, então gravamos um hash aleatório
+  // que nunca é revelado.
+  const tokenHash = await sha256Hex(randomToken(32));
+  const origin = new URL(c.req.url).origin;
+  const info = clientInfo(c);
+  const operatorEmails = await platformOperatorEmails(c.env.DB);
+
+  const mailOperators: QueuedEmailStatement[] = operatorEmails.map((email) =>
+    queueEmail(c.env.DB, companyId, {
+      to: email,
+      subject: `[Suporte Facil ${code} · ${protocol}] Novo chamado — ${category} (${priority.toUpperCase()})`,
+      body: [
+        `Novo chamado da plataforma ${code}.`,
+        `Protocolo: ${protocol}`,
+        ``,
+        `Empresa: ${companyId}`,
+        `Solicitante (admin): ${user.name} <${user.email}>`,
+        `Categoria: ${category}`,
+        `Prioridade: ${priority.toUpperCase()}`,
+        `Assunto: ${body.subject}`,
+        ``,
+        `Atenda no Painel (Comunicação): ${origin}/comunicacao/${id}`,
+      ].join("\n"),
+      kind: PLATFORM_OPERATOR_MAIL_KIND,
+      relatedId: id,
+    }),
+  );
+
+  await c.env.DB.batch([
+    tenantInsertStatement(c.env.DB, companyId, "support_requests", {
+      id,
+      code,
+      protocol,
+      kind: "help",
+      status: "queued",
+      audience: "platform",
+      subject: body.subject,
+      priority,
+      category,
+      platform_status: "new",
+      assignee_id: null,
+      requester_name: user.name,
+      requester_email: user.email,
+      requester_sector: null,
+      requester_registration: null,
+      reason: body.reason,
+      user_id: user.id,
+      token_hash: tokenHash,
+      created_at: ts,
+      updated_at: ts,
+      resolved_at: null,
+      resolved_by: null,
+      first_response_at: null,
+      sla_due_first_response_at: sla.firstResponseDueAt,
+      sla_due_resolution_at: sla.resolutionDueAt,
+      waiting_started_at: null,
+      waiting_seconds: 0,
+      archived_at: null,
+    }),
+    insertStatement(c.env.DB, "support_messages", {
+      id: uuid(),
+      request_id: id,
+      author_type: "requester",
+      author_name: user.name,
+      user_id: user.id,
+      body: body.reason,
+      visibility: "public",
+      created_at: ts,
+    }),
+    auditStatement(c.env.DB, {
+      actor: { id: user.id, name: user.name },
+      module: "support",
+      action: "support.request.create",
+      entityType: "support_request",
+      entityId: id,
+      after: { code, protocol, kind: "help", audience: "platform", category, priority, subject: body.subject },
+      ...info,
+    }),
+    auditStatement(c.env.DB, {
+      companyId: PLATFORM_COMPANY_ID,
+      actor: { id: user.id, name: user.name },
+      module: "platform",
+      action: "platform.support.opened",
+      entityType: "support_request",
+      entityId: id,
+      after: { code, protocol, companyId, category, priority, subject: body.subject },
+      ip: info.ip,
+      userAgent: info.userAgent,
+    }),
+    ...mailOperators.map((mail) => mail.statement),
+  ]);
+
+  await deliverOutbox(c.env.DB, companyId, mailOperators.map((mail) => mail.id));
+
+  return c.json(
+    { id, code, protocol, platformStatus: "new", priority, category, audience: "platform" },
+    201,
+  );
+});
+
+/* -------------------------------------------------------------------------- */
 /* Acompanhamento publico (token)                                             */
 /* -------------------------------------------------------------------------- */
 
@@ -887,6 +1107,11 @@ async function requestByToken(db: D1Database, token: string): Promise<Record<str
     [await sha256Hex(token)],
   );
   if (!row) throw notFound("Acompanhamento não encontrado. Confira o link recebido.");
+  // Chamados da plataforma são só por sessão autenticada: o token de
+  // acompanhamento público não vale para eles (404, sem confirmar existência).
+  if (isPlatformAudience(row)) {
+    throw notFound("Acompanhamento não encontrado. Confira o link recebido.");
+  }
   return row;
 }
 
@@ -898,10 +1123,10 @@ router.get("/track/:token", async (c) => {
   const messages = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, author_type, author_name, body, created_at
-       FROM support_messages WHERE request_id = ? ORDER BY created_at`,
+       FROM support_messages WHERE request_id = ? AND visibility <> 'internal' ORDER BY created_at`,
     [String(row.id)],
   );
-  const attachments = await messageAttachments(c.env.DB, companyId, String(row.id));
+  const attachments = await messageAttachments(c.env.DB, companyId, String(row.id), true);
   const position =
     String(row.status) === "queued"
       ? await queuePosition(c.env.DB, companyId, String(row.created_at), String(row.id))
@@ -1060,7 +1285,11 @@ router.post("/track/:token/messages", async (c) => {
 /* -------------------------------------------------------------------------- */
 
 const QUEUE_SELECT = `
-  SELECT s.id, s.code, s.kind, s.status, s.requester_name, s.requester_email,
+  SELECT s.id, s.code, s.protocol, s.archived_at, s.kind, s.status, s.audience, s.subject, s.priority, s.category,
+         s.platform_status, s.assignee_id, s.first_response_at,
+         s.sla_due_first_response_at, s.sla_due_resolution_at,
+         s.waiting_started_at, s.waiting_seconds,
+         s.requester_name, s.requester_email,
          s.requester_sector, s.requester_registration, s.reason, s.user_id,
          s.created_at, s.updated_at, s.resolved_at,
          (SELECT COUNT(*) FROM support_messages m WHERE m.request_id = s.id) AS message_count,
@@ -1080,12 +1309,34 @@ function mapQueueItem(row: Record<string, unknown>) {
 
 router.get("/my", requireAuth, async (c) => {
   const user = currentUser(c);
-  const rows = await allRows<Record<string, unknown>>(
-    c.env.DB,
-    `${QUEUE_SELECT} WHERE s.user_id = ? AND s.company_id = ? ORDER BY s.created_at DESC LIMIT 100`,
-    [user.id, user.companyId],
-  );
-  return c.json({ items: rows.map(mapQueueItem) });
+  const archivedOnly = new URL(c.req.url).searchParams.get("archived") === "1";
+  if (archivedOnly && !isCompanyAdmin(user)) {
+    throw forbidden("O histórico de chamados da plataforma é visível apenas para administradores da empresa.");
+  }
+  // Admin da empresa vê os chamados `platform` ATIVOS da empresa (canal
+  // compartilhado entre admins); `?archived=1` devolve o histórico de
+  // finalizados/arquivados (somente leitura). Usuário comum só vê os próprios
+  // pedidos internos e nunca os de plataforma.
+  const seesPlatform = isCompanyAdmin(user) ? 1 : 0;
+  const rows = archivedOnly
+    ? await allRows<Record<string, unknown>>(
+        c.env.DB,
+        `${QUEUE_SELECT}
+          WHERE s.company_id = ? AND s.audience = 'platform' AND s.archived_at IS NOT NULL
+          ORDER BY s.archived_at DESC, s.created_at DESC LIMIT 100`,
+        [user.companyId],
+      )
+    : await allRows<Record<string, unknown>>(
+        c.env.DB,
+        `${QUEUE_SELECT}
+          WHERE s.company_id = ?
+            AND (s.audience <> 'platform' OR s.archived_at IS NULL)
+            AND (s.user_id = ?
+                 OR (s.audience = 'platform' AND ? = 1))
+          ORDER BY s.created_at DESC LIMIT 100`,
+        [user.companyId, user.id, seesPlatform],
+      );
+  return c.json({ items: rows.map(mapQueueItem), archived: archivedOnly });
 });
 
 router.get("/queue", requirePermission(MANAGE), async (c) => {
@@ -1096,7 +1347,8 @@ router.get("/queue", requirePermission(MANAGE), async (c) => {
     pageSize: Number(url.searchParams.get("pageSize") ?? 25),
   });
 
-  const clauses: string[] = ["s.company_id = ?"];
+  // Fila interna da empresa: NUNCA inclui o canal da plataforma.
+  const clauses: string[] = ["s.company_id = ?", "s.audience = 'company'"];
   const params: (string | number)[] = [companyId];
 
   const status = url.searchParams.get("status")?.trim();
@@ -1133,7 +1385,8 @@ router.get("/queue", requirePermission(MANAGE), async (c) => {
 
   const facetRows = await allRows<{ status: string; total: number }>(
     c.env.DB,
-    `SELECT status, COUNT(*) AS total FROM support_requests WHERE company_id = ? GROUP BY status`,
+    `SELECT status, COUNT(*) AS total FROM support_requests
+      WHERE company_id = ? AND audience = 'company' GROUP BY status`,
     [companyId],
   );
   const counts: Record<string, number> = { queued: 0, in_progress: 0, resolved: 0 };
@@ -1155,13 +1408,14 @@ router.get("/requests/:id", requireAuth, async (c) => {
   const row = await loadRequest(c.env.DB, companyId, id);
   assertRequestAccess(user, row);
 
+  // Notas internas (visibility='internal') nunca chegam ao tenant.
   const messages = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, author_type, author_name, body, created_at
-       FROM support_messages WHERE request_id = ? ORDER BY created_at`,
+       FROM support_messages WHERE request_id = ? AND visibility <> 'internal' ORDER BY created_at`,
     [id],
   );
-  const attachments = await messageAttachments(c.env.DB, companyId, id);
+  const attachments = await messageAttachments(c.env.DB, companyId, id, true);
   const attachmentUrl = (attachmentId: string) => `/api/support/attachments/${attachmentId}`;
 
   const position =
@@ -1169,7 +1423,7 @@ router.get("/requests/:id", requireAuth, async (c) => {
       ? await queuePosition(c.env.DB, companyId, String(row.created_at), String(row.id))
       : null;
 
-  const emails = isStaff(user)
+  const emails = isStaff(user) && !isPlatformAudience(row)
     ? await allRows<Record<string, unknown>>(
         c.env.DB,
         `SELECT id, to_email, subject, status, error, created_at, sent_at
@@ -1205,7 +1459,9 @@ router.get("/requests/:id/socket", requireAuth, async (c) => {
   const id = c.req.param("id");
   const row = await loadRequest(c.env.DB, tenantId(c), id);
   assertRequestAccess(user, row);
-  return upgradeRoom(c, id, isStaff(user) ? "staff" : "requester");
+  // No canal da plataforma o admin do cliente fala como solicitante.
+  const role = !isPlatformAudience(row) && isStaff(user) ? "staff" : "requester";
+  return upgradeRoom(c, id, role);
 });
 
 router.post("/requests/:id/typing", requireAuth, async (c) => {
@@ -1218,7 +1474,7 @@ router.post("/requests/:id/typing", requireAuth, async (c) => {
     await broadcastRoom(c.env, id, {
       type: "typing",
       requestId: id,
-      authorType: isStaff(user) ? "staff" : "requester",
+      authorType: !isPlatformAudience(row) && isStaff(user) ? "staff" : "requester",
       authorName: user.name,
       clientId: body.clientId ?? null,
       at: nowIso(),
@@ -1242,7 +1498,10 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
   const input = await parseMessageInput(c, limits);
   await validateAttachments(c.env.DB, companyId, id, input.files, false);
 
-  const fromStaff = isStaff(user);
+  const platform = isPlatformAudience(row);
+  // No canal da plataforma o admin do cliente escreve como SOLICITANTE
+  // (mesmo tendo support.manage); o suporte interno da empresa não participa.
+  const fromStaff = !platform && isStaff(user);
   const authorType = fromStaff ? "staff" : "requester";
   const messageId = uuid();
   const ts = nowIso();
@@ -1252,8 +1511,52 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
 
   const mailStatements: QueuedEmailStatement[] = [];
   const notifyUserIds: string[] = [];
+  let platformUpdate: Record<string, unknown> | null = null;
 
-  if (fromStaff) {
+  if (platform) {
+    const emails = await platformOperatorEmails(c.env.DB);
+    mailStatements.push(
+      ...emails.map((email) =>
+        queueEmail(c.env.DB, companyId, {
+          to: email,
+          subject: `[Suporte Facil ${String(row.code)} · ${String(row.protocol ?? "")}] Nova mensagem de ${user.name}`,
+          body: [
+            `Mensagem de ${user.name} (${user.email}) no chamado ${String(row.code)}:`,
+            `Protocolo: ${String(row.protocol ?? "")}`,
+            ``,
+            emailText,
+            ...attachmentEmailLines(input.files),
+            ``,
+            `Responda no Painel (Comunicação): ${origin}/comunicacao/${id}`,
+          ].join("\n"),
+          kind: PLATFORM_OPERATOR_MAIL_KIND,
+          relatedId: id,
+        }),
+      ),
+    );
+    // Resposta do cliente encerra a espera: acumula a pausa e estende os prazos.
+    if (String(row.platform_status ?? "") === "waiting_customer") {
+      const resumed = applyStatusToSla(
+        {
+          platformStatus: "waiting_customer",
+          waitingStartedAt: row.waiting_started_at ? String(row.waiting_started_at) : null,
+          waitingSeconds: Number(row.waiting_seconds ?? 0),
+          slaDueFirstResponseAt: row.sla_due_first_response_at ? String(row.sla_due_first_response_at) : null,
+          slaDueResolutionAt: row.sla_due_resolution_at ? String(row.sla_due_resolution_at) : null,
+        },
+        "in_progress",
+        ts,
+      );
+      platformUpdate = {
+        platform_status: resumed.platformStatus,
+        status: "in_progress",
+        waiting_started_at: resumed.waitingStartedAt,
+        waiting_seconds: resumed.waitingSeconds,
+        sla_due_first_response_at: resumed.slaDueFirstResponseAt,
+        sla_due_resolution_at: resumed.slaDueResolutionAt,
+      };
+    }
+  } else if (fromStaff) {
     if (row.user_id) notifyUserIds.push(String(row.user_id));
     mailStatements.push(
       queueEmail(c.env.DB, companyId, {
@@ -1317,11 +1620,14 @@ router.post("/requests/:id/messages", requireAuth, async (c) => {
         author_name: user.name,
         user_id: user.id,
         body: input.text,
+        visibility: "public",
         created_at: ts,
       }),
-      c.env.DB
-        .prepare(`UPDATE support_requests SET updated_at = ? WHERE id = ? AND company_id = ?`)
-        .bind(ts, id, companyId),
+      platformUpdate
+        ? updateStatement(c.env.DB, "support_requests", id, { ...platformUpdate, updated_at: ts }, companyId)
+        : c.env.DB
+            .prepare(`UPDATE support_requests SET updated_at = ? WHERE id = ? AND company_id = ?`)
+            .bind(ts, id, companyId),
       ...notificationStatements(c.env.DB, notifyUserIds, {
         type: "support_message",
         title: `Nova mensagem no atendimento ${String(row.code)}`,
@@ -1392,6 +1698,8 @@ router.delete("/attachments/:id", requirePermission(MANAGE), async (c) => {
   const companyId = tenantId(c);
   const id = c.req.param("id");
   const row = await loadSupportAttachment(c.env.DB, companyId, id);
+  // Anexo de nota interna não existe para o lado do tenant.
+  await messageRequestId(c.env.DB, row.entity_id);
 
   if (row.r2_key) {
     try {
@@ -1423,6 +1731,9 @@ router.patch("/requests/:id", requirePermission(MANAGE), async (c) => {
   const id = c.req.param("id");
   const body = await parseBody(c, z.object({ status: z.enum(["queued", "in_progress", "resolved"]) }));
   const row = await loadRequest(c.env.DB, companyId, id);
+  if (isPlatformAudience(row)) {
+    throw forbidden("Chamados da plataforma são atualizados pela equipe Facil no Painel.");
+  }
 
   const previous = String(row.status);
   if (previous === body.status) return c.json({ ok: true, status: body.status });
@@ -1490,8 +1801,10 @@ router.get("/outbox", requirePermission(MANAGE), async (c) => {
   const rows = await allRows<Record<string, unknown>>(
     c.env.DB,
     `SELECT id, to_email, subject, kind, related_id, status, error, created_at, sent_at
-       FROM email_outbox WHERE company_id = ? ORDER BY created_at DESC LIMIT 100`,
-    [companyId],
+       FROM email_outbox
+      WHERE company_id = ? AND kind <> ?
+      ORDER BY created_at DESC LIMIT 100`,
+    [companyId, PLATFORM_OPERATOR_MAIL_KIND],
   );
   const config = await readMailConfig(c.env.DB, companyId);
   return c.json({
@@ -1519,12 +1832,15 @@ router.post("/outbox/:id/retry", requirePermission(MANAGE), async (c) => {
   const user = currentUser(c);
   const companyId = tenantId(c);
   const id = c.req.param("id");
-  const existing = await oneRow<{ id: string; status: string }>(
+  const existing = await oneRow<{ id: string; status: string; kind: string }>(
     c.env.DB,
-    `SELECT id, status FROM email_outbox WHERE id = ? AND company_id = ?`,
+    `SELECT id, status, kind FROM email_outbox WHERE id = ? AND company_id = ?`,
     [id, companyId],
   );
-  if (!existing) throw notFound("E-mail não encontrado.");
+  // Notificações aos operadores da plataforma não pertencem ao tenant.
+  if (!existing || existing.kind === PLATFORM_OPERATOR_MAIL_KIND) {
+    throw notFound("E-mail não encontrado.");
+  }
   if (existing.status === "sent") throw conflict("Este e-mail já foi enviado.");
 
   const result = await deliverOutbox(c.env.DB, companyId, [id]);

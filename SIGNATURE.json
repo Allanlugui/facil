@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.33.1",
+    "version": "0.34.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2026-12-31T12:44:02-03:00",
-    "treeHash": "0041203cd0609cd109822f8259c045426afe65e4709a68fa49ffb31edf541b3b",
-    "fileCount": 286
+    "signedAt": "2026-12-31T23:17:58-03:00",
+    "treeHash": "911e675d095f442ea056c75638bc108eba61fed7df12e6ed5b813260d518c7b7",
+    "fileCount": 292
   },
-  "signature": "FM4OkxtTJh4QaTD6c3KSIx8tqsKO4OAAXwBDTDZ/55k1ULc4a85US1I/b0nxkbRP3E/hltX94UClQQ7v3JyNCA==",
+  "signature": "K2bz0ttBOUvER/JN+GdGsb9RMYu/j98IO10lOc02kpPJp4yBx572onpwAk0UKqAJ1et+K3qWOUCxhmgleFy8Dg==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "ea0154181a561e1921344e7f5769aad899f1aec6ee316a986dc2386384d1a2bf",
-      "bytes": 126167
+      "sha256": "70d16e3918e2e422dc10e9b11130d6791631f598bf0fa41cb3c034f00ed98871",
+      "bytes": 129364
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "2d05afeb7d9f168a61eef7d86ceb453099a2abf84b32822caf86322245118968",
-      "bytes": 34085
+      "sha256": "59ef61073aaf1cba288564b9c64a083eb100a210a2bd90f83eadff0882ec2deb",
+      "bytes": 34845
     },
     {
       "path": "branding/README.md",
@@ -154,8 +154,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "2dc282fe79901e3ccd290bc96aa4c21fa8894d759ccb97ff8e670e68f7dfd946",
-      "bytes": 51841
+      "sha256": "347b12167ea37f5b605aae679c4b29ef8bbf9fd4b365d3ccf0fe96337b09a073",
+      "bytes": 53927
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -378,13 +378,23 @@
       "bytes": 2108
     },
     {
+      "path": "migrations/0041_platform_support_fase2.sql",
+      "sha256": "3b136dd545a1c26497c8e40673ed89baae17fc288dc25487e28839d95b448272",
+      "bytes": 2747
+    },
+    {
+      "path": "migrations/0042_platform_support_protocol_archive.sql",
+      "sha256": "c59946a3ac5c32b297b1d8623ff77563d472f9fbdb1a33ca30e1558cbb65934f",
+      "bytes": 1244
+    },
+    {
       "path": "package-lock.json",
-      "sha256": "30f8e88bc738f50241a161292f8b3c037b8c37d7a78dd7a9cc1b4779064cb9d1",
+      "sha256": "1eb1d41a0a966a068a09dc34f192641178e8701e412635b9fa81bd10bb562501",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "6c747a9892dd5d3ea0d611945035fdb1d4bc0d52ad3ac6ddce0ae68a3b1bc450",
+      "sha256": "234d53df8ae8f1196c6a7311671c7ff86453a07c03aecf01782d1585c2654fe5",
       "bytes": 1927
     },
     {
@@ -709,13 +719,13 @@
     },
     {
       "path": "src/client/pages/support-public.tsx",
-      "sha256": "bc8cd8b1138757dc8597ef8fcd8fc45681105ed584bd37bc330df0599fb07d00",
-      "bytes": 21481
+      "sha256": "ba2303cffe21c75079b6ab272916cc839db1b89da3a030120ca587797327d04a",
+      "bytes": 21841
     },
     {
       "path": "src/client/pages/support.tsx",
-      "sha256": "072063ae37a0fae07fbf20e241906a16f0d0c5f42983f34931ceb535ef97e926",
-      "bytes": 37729
+      "sha256": "33c8c84e0460624d9e5594346b929ec739340339a69486df23dc738aee06e1ea",
+      "bytes": 49876
     },
     {
       "path": "src/client/pages/tickets.tsx",
@@ -846,6 +856,11 @@
       "path": "src/shared/permissions.ts",
       "sha256": "3da43b0bb2c04c8908c19d063805ade492dbb203e3aec93e457e6597916b827e",
       "bytes": 11314
+    },
+    {
+      "path": "src/shared/support-platform.ts",
+      "sha256": "628f55b62bc13f58bb436124daa00094551d27a066b0d344debf48a4f9449263",
+      "bytes": 5997
     },
     {
       "path": "src/shared/themes.ts",
@@ -1068,9 +1083,14 @@
       "bytes": 3681
     },
     {
+      "path": "src/worker/routes/platform-support.ts",
+      "sha256": "b7d4dccd018e70323490e21940309f6278ae1daf645780d68cd8f6df5841f8b9",
+      "bytes": 31283
+    },
+    {
       "path": "src/worker/routes/platform.ts",
-      "sha256": "4cf85a3c72b3861d3dba22827ddc83a6f45972420bc54e9bb687a48e33d188bb",
-      "bytes": 47819
+      "sha256": "0062526980330f22aca4da613e6370e97adae6218ab5d3ab49f34702108035cc",
+      "bytes": 50061
     },
     {
       "path": "src/worker/routes/purchases.ts",
@@ -1079,8 +1099,8 @@
     },
     {
       "path": "src/worker/routes/reports.ts",
-      "sha256": "537c92e60c2fa57c1c8c428c49dd5555c71220f08f3338a3470531f87e4ae545",
-      "bytes": 61288
+      "sha256": "57448a859f8ad4e7726938c5538b412b69f599dd81ac703a26fec3865bce74bc",
+      "bytes": 61568
     },
     {
       "path": "src/worker/routes/sec.ts",
@@ -1104,8 +1124,8 @@
     },
     {
       "path": "src/worker/routes/support.ts",
-      "sha256": "679bbbfdf594ba2296d5098c129944feb3779ceda4df32ae149c9c1579f863f2",
-      "bytes": 56200
+      "sha256": "4ef64913e4f8e46e905e61ea399bc7046dc3396166c3d5571716a003ecca1151",
+      "bytes": 69651
     },
     {
       "path": "src/worker/routes/tickets.ts",
@@ -1153,6 +1173,11 @@
       "bytes": 2633
     },
     {
+      "path": "src/worker/support-sla.ts",
+      "sha256": "591c167ca2bcdede75b438bbdfe8beba552f79255a1b36a394f929b0ff0c333c",
+      "bytes": 5903
+    },
+    {
       "path": "src/worker/tenant.ts",
       "sha256": "72a22fbb805e72af19366d336559f89cc457ff69154005a98657e3d0213a7e08",
       "bytes": 2124
@@ -1164,8 +1189,8 @@
     },
     {
       "path": "src/worker/util.ts",
-      "sha256": "6e6e8c5159ebd12e63ff8b5cfe6d1124bc60181da8a42264ce992fc96c8776ee",
-      "bytes": 8681
+      "sha256": "6d650af90d19f2ebd8c1361943f6c8e1eca84ed43addefc3aa7fc8a3784c65c6",
+      "bytes": 8880
     },
     {
       "path": "src/worker/zip.ts",
@@ -1401,6 +1426,11 @@
       "path": "tests/44-anonymous-branding.spec.ts",
       "sha256": "60197e2d7d24190756911ff12976cfa8cb342d9d7656f067a17a37ed2a5ef368",
       "bytes": 18509
+    },
+    {
+      "path": "tests/45-platform-support-fase2.spec.ts",
+      "sha256": "9304295f03cd8426ae071653ee24e4ea8e51201c6c211e81def8a5859d523db0",
+      "bytes": 39596
     },
     {
       "path": "tests/helpers.ts",

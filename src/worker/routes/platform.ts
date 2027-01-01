@@ -33,9 +33,14 @@ import { listCompanies, provisionCompany } from "../provisioning";
 import { DEFAULT_COMPANY_ID, PLATFORM_COMPANY_ID } from "../tenant";
 import { hashPassword, nowIso, randomToken, uuid } from "../util";
 import { LOGIN_MAX_FAILURES, LOGIN_WINDOW_MINUTES } from "./auth";
+import platformSupportRoutes from "./platform-support";
 
 const router = new Hono<AppEnv>();
 router.use("*", requirePlatformAdmin);
+
+// Central de Comunicação (Fase 2): fila/detalhe/resposta dos chamados da
+// plataforma. Herda o `requirePlatformAdmin` acima.
+router.route("/support", platformSupportRoutes);
 
 /* -------------------------------------------------------------------------- */
 /* Esquemas                                                                   */
@@ -916,7 +921,8 @@ router.get("/security/find-admin", async (c) => {
  */
 router.get("/overview", async (c) => {
   const since30d = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const [companies, users, storage, blocked] = await Promise.all([
+  const now = nowIso();
+  const [companies, users, storage, blocked, supportOpen, supportOverdue] = await Promise.all([
     oneRow<{ total: number; active: number; suspended: number; recent: number }>(
       c.env.DB,
       `SELECT COUNT(*) AS total,
@@ -939,6 +945,21 @@ router.get("/overview", async (c) => {
       [],
     ),
     computeBlockedGroups(c.env.DB),
+    oneRow<{ total: number }>(
+      c.env.DB,
+      `SELECT COUNT(*) AS total FROM support_requests
+        WHERE audience = 'platform'
+          AND platform_status IN ('new','in_progress','waiting_customer','waiting_internal')`,
+      [],
+    ),
+    oneRow<{ total: number }>(
+      c.env.DB,
+      `SELECT COUNT(*) AS total FROM support_requests
+        WHERE audience = 'platform' AND first_response_at IS NULL
+          AND platform_status NOT IN ('resolved','closed')
+          AND sla_due_first_response_at IS NOT NULL AND sla_due_first_response_at < ?`,
+      [now],
+    ),
   ]);
 
   return c.json({
@@ -950,6 +971,8 @@ router.get("/overview", async (c) => {
     usersActive: users?.active ?? 0,
     blockedNow: blocked.length,
     storageBytesTotal: storage?.bytes ?? 0,
+    supportOpen: supportOpen?.total ?? 0,
+    supportOverdueFirstResponse: supportOverdue?.total ?? 0,
   });
 });
 
@@ -965,7 +988,7 @@ router.get("/search", async (c) => {
   const term = raw.toLowerCase();
   const escaped = term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 
-  const [companies, users] = await Promise.all([
+  const [companies, users, supportRequests] = await Promise.all([
     allRows<{
       id: string;
       slug: string;
@@ -1008,6 +1031,30 @@ router.get("/search", async (c) => {
         LIMIT 15`,
       [PLATFORM_COMPANY_ID, escaped, escaped],
     ),
+    // Código `SUP-...` de chamado da plataforma (metadados; nunca o conteúdo).
+    allRows<{
+      id: string;
+      code: string;
+      protocol: string | null;
+      archived_at: string | null;
+      subject: string | null;
+      platform_status: string | null;
+      priority: string;
+      company_id: string;
+      company_name: string | null;
+    }>(
+      c.env.DB,
+      `SELECT s.id, s.code, s.protocol, s.archived_at, s.subject, s.platform_status,
+              s.priority, s.company_id, c.trade_name AS company_name
+         FROM support_requests s
+         LEFT JOIN companies c ON c.id = s.company_id
+        WHERE s.audience = 'platform'
+          AND (LOWER(s.code) LIKE '%' || ? || '%' ESCAPE '\\'
+               OR LOWER(COALESCE(s.protocol, '')) LIKE '%' || ? || '%' ESCAPE '\\')
+        ORDER BY s.updated_at DESC
+        LIMIT 10`,
+      [escaped, escaped],
+    ),
   ]);
 
   return c.json({
@@ -1027,6 +1074,17 @@ router.get("/search", async (c) => {
       companySlug: row.company_slug ?? "",
       roleCode: row.role_code ?? null,
       isActive: row.is_active === 1,
+    })),
+    support: supportRequests.map((row) => ({
+      id: row.id,
+      code: row.code,
+      protocol: row.protocol,
+      archivedAt: row.archived_at,
+      subject: row.subject ?? "",
+      platformStatus: row.platform_status ?? "new",
+      priority: row.priority,
+      companyId: row.company_id,
+      companyName: row.company_name ?? row.company_id,
     })),
   });
 });
