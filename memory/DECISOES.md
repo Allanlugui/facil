@@ -2459,3 +2459,12 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   de chamados (inclusive arquivados) visivel ao cliente no Facil. Junto da correcao ja apontada
   (metadados de notificacao a operadores fora da aba E-mails do tenant). Nada publica antes
   desses ajustes + nova avaliacao do titular.
+
+- **Adendo 31/12/2026 - publicacao da Fase 2 aprovada pelo titular:** apos avaliar o preview
+  ajustado (situacoes Abertos/Pendentes/Em atendimento/Finalizados, pasta Arquivados,
+  protocolo unico FAC-<ano>-<seq>, outbox de operadores filtrado), o titular escolheu
+  "Publicar Fase 2". Release alvo: Facil 0.34.0 (migrations 0041/0042, tag v0.34.0) +
+  Painel 1.4.0, com backup do D1 antes das migrations remotas e verificacao em producao;
+  rollback conhecido = Facil ef2612aa (0.33.1) + Painel f4f03b98 (1.3.0). A validacao final
+  e do titular em producao (admin da CorpServices abre chamado pela aba Suporte Facil;
+  equipe responde no Painel) junto do login da Fase 1 ainda pendente.

@@ -77,7 +77,8 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       `D:\backups\verificacao-fase2-comunicacao\`) → **titular avaliar antes de publicar**
       (ajustes aplicados e conferidos em 31/12: outbox filtrado; fila por situação
       Abertos/Pendentes/Em atendimento/Finalizados; pasta Arquivados ao finalizar;
-      protocolo único `FAC-AAAA-NNNNNN` visível e consultável — aguardando decisão de publicar).
+      protocolo único `FAC-AAAA-NNNNNN` visível e consultável — **publicação APROVADA
+      pelo titular em 31/12/2026**, release em execução).
       Regra do titular: só **administrador do cliente** abre chamado para a plataforma
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
