@@ -2490,3 +2490,13 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   Facil para os kinds platform_* (titular cadastra a senha de app do Gmail no dashboard,
   sem expor em chat/git), com os nomes exatos reportados pelo dev; ate la, os avisos
   ficam pendentes na fila (invisiveis ao tenant) e o restante da Fase 2 funciona normal.
+
+- **Adendo 01/01/2027 - ajustes pos-teste publicados:** Facil 0.35.0 ( 49f55a, tag
+  v0.35.0, deploy 86386f46, tree 66cf035c...) + Painel 1.5.0 (cdf1ed local,
+  deploy 586fdd2); migration 0043 aplicada com backup previo em
+  D:\backups\facil-pre-0.35.0-20270101\ (330.923 bytes, SHA-256 140c059d...).
+  Envio da plataforma por override env PLATFORM_MAIL_* no Worker do Facil (precedencia:
+  mail.* completo de cmp_platform vence; senao env) - titular cadastra os valores
+  no dashboard Cloudflare (senha de app so como segredo do Worker). Producao reconferida
+  pelo primario (versao/tree, health 1.5.0, sondas 401, ls-remote). Rollback: Facil
+  d94592fb (0.34.0) + Painel 4300e230 (1.4.0).

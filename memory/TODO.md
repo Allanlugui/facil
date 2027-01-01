@@ -74,15 +74,15 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
 - [x] **Fase 2 — Comunicação equipe↔clientes PUBLICADA em 31/12/2026 — Facil 0.34.0 +
       Painel 1.4.0** (migrations 0041/0042 aplicadas, backup pré-migration registrado,
       tag `v0.34.0`; situação/Arquivados/protocolo FAC no ar; D-104)
-- [ ] **Ajustes pós-teste real da Fase 2 (pedidos 31/12/2026):** fila/detalhe do Painel com
-      refresh ao vivo (sem F5), **enviar anexo pelo Painel**, botão do cliente
-      **Encerrar/Cancelar** (sem justificativa antes do atendimento; com justificativa
-      depois que a conversa começou), e **e-mail a cada movimentação** nos dois sentidos
-      pelo canal da plataforma — **preview pronto em 01/01/2027 e conferido pelo primário
-      (prints na pasta verificacao-fase2-ajustes); publicação APROVADA pelo titular em
-      01/01/2027**. Envio da plataforma: `cmp_platform` sem nenhuma chave `mail.*` hoje —
-      o publish inclui override por segredo do Worker do Facil (titular cadastra no
-      dashboard; sem isso os avisos `platform_*` ficam pendentes, invisíveis ao tenant)
+- [x] **Ajustes pós-teste real da Fase 2 PUBLICADOS em 01/01/2027 — Facil 0.35.0 +
+      Painel 1.5.0**: refresh ao vivo no Painel, anexo enviado pelo Painel,
+      Encerrar/Cancelar do cliente com justificativa, e-mails por movimentação via
+      canal da plataforma (migration 0043, tag `v0.35.0`)
+- [ ] **Titular: cadastrar o envio da plataforma no Worker `facil`** (Cloudflare →
+      Settings → Variables and Secrets): `PLATFORM_MAIL_ENABLED=true`,
+      `PLATFORM_MAIL_PROVIDER=gmail`, `PLATFORM_MAIL_FROM`/`PLATFORM_MAIL_SMTP_USER`
+      (conta Gmail) e segredo `PLATFORM_MAIL_SMTP_PASS` (senha de app) — sem isso os
+      avisos `platform_*` ficam `pending` (invisíveis ao tenant)
 - [ ] **Validar em produção (titular):** login no Painel com o mesmo autenticador (valida
       Fase 1 + 1.4.0) → como admin da CorpServices abrir 1 chamado de teste em
       Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no
