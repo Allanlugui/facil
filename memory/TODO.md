@@ -93,7 +93,9 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
       Resend/Brevo/SES já suportado pelo override `PLATFORM_MAIL_*`), assunto/corpo enxutos com
       o mínimo de links (domínio `workers.dev` provavelmente pesa), e headers adequados;
-      decisão de domínio/provedor do titular pendente
+      titular cogita servidor próprio/self-hosted em vez de Resend/Brevo e questiona custo —
+      esclarecido que provedor não hospeda o domínio (só envia com DNS autenticado);
+      decisão final pendente entre domínio autenticado em provedor vs. SMTP self-hosted
 - [ ] **Validar em produção (titular):** login no Painel com o mesmo autenticador (valida
       Fase 1 + 1.4.0) → como admin da CorpServices abrir 1 chamado de teste em
       Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no
