@@ -83,9 +83,10 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       **abrir anexo funcionando** (link hoje aponta `/api/platform/...` no domínio do Painel → 404;
       corrigir via BFF `/api/panel/...`), botão de enviar anexo visível/encontrável, e tempo real
       robusto (mensagem do cliente aparece no Painel aberto sem F5, inclusive ao voltar à aba)
-      — **preview conferido pelo primário em 01/01/2027 (prints na pasta
-      verificacao-fase2-chatfix); publicação APROVADA pelo titular em 01/01/2027
-      (Facil 0.35.1 + Painel 1.6.0, sem migration), release em execução**
+      — **PUBLICADA em 01/01/2027 (Facil 0.35.1 + Painel 1.6.0, sem migration)**
+- [ ] **Testar ao vivo (titular):** Painel aberto no chamado → enviar mensagem como admin
+      no Facil → deve aparecer no Painel sem F5 (≤20s ou ao voltar o foco à aba) →
+      clicar num anexo do cliente (deve abrir/baixar, nunca `Rota não encontrada`)
 - [ ] **Titular: cadastrar o envio da plataforma no Worker `facil`** (Cloudflare →
       Settings → Variables and Secrets): `PLATFORM_MAIL_ENABLED=true`,
       `PLATFORM_MAIL_PROVIDER=gmail`, `PLATFORM_MAIL_FROM`/`PLATFORM_MAIL_SMTP_USER`

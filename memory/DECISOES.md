@@ -2509,3 +2509,13 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   e-mails + testes; sem migration, 0043 ja esta em producao) + Painel 1.6.0 (chat
   SupportChat, URL BFF de anexo, polling robusto). Rollback: Facil 86386f46 (0.35.0) +
   Painel 586fdd2 (1.5.0).
+
+- **Adendo 01/01/2027 - correcao do chat publicada (0.35.1/1.6.0):** apos avaliacao do
+  preview, o titular aprovou publicar. Facil df2e489/tag 0.35.1 (deploy 93841215,
+  tree 336a4f8c..., 296 arquivos; sem migration nova, topo do D1 = 0043) + Painel
+  4e6284 local (deploy 77be6db, health 1.6.0). Causas corrigidas: URL de anexo do
+  payload do Facil usada na origem do Painel (404) -> BFF unico; conversa em articles com
+  composer no fluxo -> bolhas padrao Facil com composer fixo; polling so por
+  visibilitychange -> refetch em focus + loop estavel + no-store. Rollback: Facil
+  86386f46 (0.35.0) + Painel 586fdd2 (1.5.0). Pendente: teste ao vivo do titular
+  (mensagem sem F5 ao voltar a aba + anexo abrindo) e o dominio gratis eu.org em paralelo.
