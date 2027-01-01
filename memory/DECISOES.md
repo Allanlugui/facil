@@ -2468,3 +2468,15 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   rollback conhecido = Facil ef2612aa (0.33.1) + Painel f4f03b98 (1.3.0). A validacao final
   e do titular em producao (admin da CorpServices abre chamado pela aba Suporte Facil;
   equipe responde no Painel) junto do login da Fase 1 ainda pendente.
+
+- **Encerramento 31/12/2026 - Fase 2 publicada (Facil 0.34.0 + Painel 1.4.0):** apos avaliacao
+  do preview ajustado, o titular aprovou a publicacao. Release: Facil commit/tag 3e45026/
+  0.34.0 (deploy d94592fb, tree assinado 911e675d...) e Painel commit local  37a312
+  (deploy 4300e230, health 1.4.0); backup do D1 pre-migration em
+  D:\backups\facil-pre-0.34.0-20261231\ (308.227 bytes, SHA-256 43fc2237...fdd2);
+  migrations 0041/0042 aplicadas no remoto com indice unico parcial de protocolo e
+  rchived_at; zero linhas platform criadas pelo deploy. Ajuste tecnico incluido no commit:
+  uildCode/parseConsumptionRange em America/Sao_Paulo (virada UTC->BRT). Producao
+  reconferida pelo primario (versoes, tree, sondas anonimas 401, ls-remote). Rollback:
+  Facil ef2612aa + Painel 4f03b98 (schema aditivo compativel). Pendente: validacao real
+  do titular (login no Painel pos-Fase 1 + primeiro chamado real de admin da CorpServices).

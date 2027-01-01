@@ -71,14 +71,14 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
 - [ ] **Validar no PC (titular):** Ctrl+F5 no Painel → login com senha + **mesmo autenticador de
       hoje** → conferir Visão Geral (KPIs), Empresas → Ver 360° (CorpServices), menu Equipe
       (sua conta como Titular/Owner), Ctrl+K, e tentar Eliminar na empresa ativa (deve bloquear)
-- [ ] **Fase 2 — Comunicação equipe↔clientes (solicitada 31/12/2026, D-104):** pesquisa de
-      cenários/ferramentas **concluída 31/12** (25 cenários P0–P3 + ferramentas por cenário) →
-      **preview local pronto em 31/12, NÃO publicado** (prints em
-      `D:\backups\verificacao-fase2-comunicacao\`) → **titular avaliar antes de publicar**
-      (ajustes aplicados e conferidos em 31/12: outbox filtrado; fila por situação
-      Abertos/Pendentes/Em atendimento/Finalizados; pasta Arquivados ao finalizar;
-      protocolo único `FAC-AAAA-NNNNNN` visível e consultável — **publicação APROVADA
-      pelo titular em 31/12/2026**, release em execução).
+- [x] **Fase 2 — Comunicação equipe↔clientes PUBLICADA em 31/12/2026 — Facil 0.34.0 +
+      Painel 1.4.0** (migrations 0041/0042 aplicadas, backup pré-migration registrado,
+      tag `v0.34.0`; situação/Arquivados/protocolo FAC no ar; D-104)
+- [ ] **Validar em produção (titular):** login no Painel com o mesmo autenticador (valida
+      Fase 1 + 1.4.0) → como admin da CorpServices abrir 1 chamado de teste em
+      Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no
+      Painel em Comunicação (pública chega ao Facil; nota interna não) → finalizar e
+      conferir na pasta Arquivados + histórico do cliente
       Regra do titular: só **administrador do cliente** abre chamado para a plataforma
 - [ ] Fases aprovadas implementadas em ordem, cada uma publicada/verificada (regra de publicação)
 
