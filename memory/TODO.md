@@ -99,10 +99,10 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       o mínimo de links (domínio `workers.dev` provavelmente pesa), e headers adequados;
       titular cogita servidor próprio/self-hosted em vez de Resend/Brevo e questiona custo —
       esclarecido que provedor não hospeda o domínio (só envia com DNS autenticado);
-      **titular exige 100% gratuito** e escolheu pedir o **subdomínio grátis eu.org**
-      (runbook pronto em `docs/email-dominio-gratuito-eu-org.md`: zona HE grátis →
-      formulário nic.eu.org dele → provedor free autenticado no subdomínio de avisos;
-      aprovação manual pode levar dias/meses, Gmail otimizado é a ponte)
+      **titular exige 100% gratuito e achou o prazo do eu.org inviável** (aprovação manual
+      longa) — alternativa imediata em avaliação: Gmail otimizado como ponte + subdomínio
+      instantâneo FreeDNS (afraid.org, TXT/CNAME) com Brevo free em paralelo para teste de
+      entrega; DuckDNS eliminada (um TXT só, sem CNAME para DKIM)
 - [ ] **Validar em produção (titular):** login no Painel com o mesmo autenticador (valida
       Fase 1 + 1.4.0) → como admin da CorpServices abrir 1 chamado de teste em
       Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no
