@@ -2500,3 +2500,12 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   no dashboard Cloudflare (senha de app so como segredo do Worker). Producao reconferida
   pelo primario (versao/tree, health 1.5.0, sondas 401, ls-remote). Rollback: Facil
   d94592fb (0.34.0) + Painel 4300e230 (1.4.0).
+
+- **Adendo 01/01/2027 - correcao do chat do Painel aprovada para publicar:** apos avaliar o
+  preview (conversa em bolhas no padrao do Facil com composer fixo, anexo abrindo via BFF
+  /api/panel/support/... em vez do path do Facil no dominio errado, refetch imediato ao
+  focar/voltar a aba alem do polling, e conteudo dos e-mails platform_* enxuto com 1 link),
+  o titular escolheu "Publicar correcao". Release alvo: Facil 0.35.1 (so conteudo dos
+  e-mails + testes; sem migration, 0043 ja esta em producao) + Painel 1.6.0 (chat
+  SupportChat, URL BFF de anexo, polling robusto). Rollback: Facil 86386f46 (0.35.0) +
+  Painel 586fdd2 (1.5.0).

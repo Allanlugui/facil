@@ -84,7 +84,8 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       corrigir via BFF `/api/panel/...`), botão de enviar anexo visível/encontrável, e tempo real
       robusto (mensagem do cliente aparece no Painel aberto sem F5, inclusive ao voltar à aba)
       — **preview conferido pelo primário em 01/01/2027 (prints na pasta
-      verificacao-fase2-chatfix), aguardando decisão de publicar**
+      verificacao-fase2-chatfix); publicação APROVADA pelo titular em 01/01/2027
+      (Facil 0.35.1 + Painel 1.6.0, sem migration), release em execução**
 - [ ] **Titular: cadastrar o envio da plataforma no Worker `facil`** (Cloudflare →
       Settings → Variables and Secrets): `PLATFORM_MAIL_ENABLED=true`,
       `PLATFORM_MAIL_PROVIDER=gmail`, `PLATFORM_MAIL_FROM`/`PLATFORM_MAIL_SMTP_USER`
