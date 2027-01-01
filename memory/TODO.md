@@ -79,9 +79,10 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       **Encerrar/Cancelar** (sem justificativa antes do atendimento; com justificativa
       depois que a conversa começou), e **e-mail a cada movimentação** nos dois sentidos
       pelo canal da plataforma — **preview pronto em 01/01/2027 e conferido pelo primário
-      (prints na pasta verificacao-fase2-ajustes); aguardando decisão de publicar.
-      Antes do deploy: configurar o remetente de e-mail da plataforma (`cmp_platform`
-      sem nenhuma chave `mail.*` hoje — avisos ficariam pendentes)**
+      (prints na pasta verificacao-fase2-ajustes); publicação APROVADA pelo titular em
+      01/01/2027**. Envio da plataforma: `cmp_platform` sem nenhuma chave `mail.*` hoje —
+      o publish inclui override por segredo do Worker do Facil (titular cadastra no
+      dashboard; sem isso os avisos `platform_*` ficam pendentes, invisíveis ao tenant)
 - [ ] **Validar em produção (titular):** login no Painel com o mesmo autenticador (valida
       Fase 1 + 1.4.0) → como admin da CorpServices abrir 1 chamado de teste em
       Facil → Suporte → aba Suporte Facil (recebe protocolo `FAC-...`) → responder no

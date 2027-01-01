@@ -2480,3 +2480,13 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   reconferida pelo primario (versoes, tree, sondas anonimas 401, ls-remote). Rollback:
   Facil ef2612aa + Painel 4f03b98 (schema aditivo compativel). Pendente: validacao real
   do titular (login no Painel pos-Fase 1 + primeiro chamado real de admin da CorpServices).
+
+- **Adendo 01/01/2027 - ajustes pos-teste aprovados para publicar:** o titular escolheu
+  "Publicar ajustes" apos avaliar o preview (tempo real no Painel, anexo enviado pelo
+  Painel, cancelar/encerrar do cliente com justificativa apos o atendimento, e-mails por
+  movimentacao). Release alvo: Facil 0.35.0 (migration 0043, tag v0.35.0) + Painel 1.5.0,
+  com backup do D1 pre-migration. Envio da plataforma: cmp_platform nao tem chaves
+  mail.* em producao; o publish inclui override por variaveis/segredo do Worker do
+  Facil para os kinds platform_* (titular cadastra a senha de app do Gmail no dashboard,
+  sem expor em chat/git), com os nomes exatos reportados pelo dev; ate la, os avisos
+  ficam pendentes na fila (invisiveis ao tenant) e o restante da Fase 2 funciona normal.
