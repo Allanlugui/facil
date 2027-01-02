@@ -6,15 +6,15 @@
   "payload": {
     "schema": "facil.signature.v1",
     "project": "Facil — Plataforma de Gestão de Facilities",
-    "version": "0.35.1",
+    "version": "0.36.0",
     "author": "Allan Luiz Silveira Lima",
     "alias": "Allanlugui",
     "company": "CorpServices Group",
-    "signedAt": "2027-01-01T13:08:41-03:00",
-    "treeHash": "336a4f8c95b62288ab452218a7338feb4be9b47829f40d24e4eff0fc5d95ed04",
-    "fileCount": 296
+    "signedAt": "2027-01-01T22:16:20-03:00",
+    "treeHash": "babe4f90854af5636e8995f7303a06a68312412b4e730b395001ba68e3759604",
+    "fileCount": 300
   },
-  "signature": "vTkm5JiFNHzRjeeJRj6NEjuDhl8O55vnQZoo2Emunk/gJOzC04s+LhWgW5heTldNDCNnRbT5eN8Q5DLCROYsDA==",
+  "signature": "kyvEBbFX+si3SuaGxAucB0051YG729ethCkm6Jk1QDds4Xlkzd2u1HyNEYz5MimF/bJx3Sfd0Sh7YoLqsGkuBQ==",
   "verify": "node scripts/verify-release.mjs",
   "files": [
     {
@@ -49,8 +49,8 @@
     },
     {
       "path": "CHANGELOG.md",
-      "sha256": "721340d9b267d9c3b5d0d391d893e552ebddbe660467d8ce6fddcb89c67e6daa",
-      "bytes": 133930
+      "sha256": "a0a904e7937a3f4d8b05b2140d368edeecdd8f28e163ffee463ef854aecf251c",
+      "bytes": 136043
     },
     {
       "path": "LICENSE",
@@ -59,8 +59,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "73772c44afb7beb8ba0223628e788cc19bfb608a10fb3eddf022e4d4c54e5f1e",
-      "bytes": 37807
+      "sha256": "98a13a809ad9f4eae26aaac171a840cdae8fa1ff24c65955b5675ac8dcfb0705",
+      "bytes": 38337
     },
     {
       "path": "branding/README.md",
@@ -154,8 +154,8 @@
     },
     {
       "path": "docs/VERSIONAMENTO.md",
-      "sha256": "1cd5eaa1b2e4746955420e3ba9b20e9864ae6e4ea1f05ace33db5b81b84624be",
-      "bytes": 56860
+      "sha256": "97688c0ff3750859111da9e3907882e81af1990054cf899e14980912528734d3",
+      "bytes": 58511
     },
     {
       "path": "docs/anexos-suporte.md",
@@ -166,6 +166,11 @@
       "path": "docs/email-dominio-gratuito-eu-org.md",
       "sha256": "ae209c5e9c13b6c070a732745416286746a237fd104d4146d72a0065186e618e",
       "bytes": 4908
+    },
+    {
+      "path": "docs/email-freedns-brevo-gratis.md",
+      "sha256": "0acf1f5455c77fd551ee14c7e680f7cafe57fe94004dcf4587bd2c5993bff072",
+      "bytes": 4666
     },
     {
       "path": "docs/email-gmail-senha-app.md",
@@ -399,12 +404,12 @@
     },
     {
       "path": "package-lock.json",
-      "sha256": "66cf02d03cb27a645371dc31e0df76c06f3a394c1b8c73812f512e3e2a42c263",
+      "sha256": "6299221b1175b8105de431ee43f5822eca22cb37dc0489c1b750d08f89932602",
       "bytes": 195174
     },
     {
       "path": "package.json",
-      "sha256": "7eef56451a3bdfa586a32ac06252a8341c73b5b17875d1c77fd2d36092a9ccf6",
+      "sha256": "0bbcad32ca6265158ae95265dbcf26aeb3c25426d09b455e6ef7397fa085b256",
       "bytes": 1927
     },
     {
@@ -959,8 +964,8 @@
     },
     {
       "path": "src/worker/mailer.ts",
-      "sha256": "d42b747e66504f8653f0896b00777356166a1e8f123f4971304727d73a9e4b2f",
-      "bytes": 12844
+      "sha256": "91db8124a22247e0607d86f0c3c6a1cacf784d59dd84b8a9687c7382d50a4971",
+      "bytes": 15457
     },
     {
       "path": "src/worker/materials.ts",
@@ -1098,14 +1103,24 @@
       "bytes": 3681
     },
     {
+      "path": "src/worker/routes/platform-mail-settings.ts",
+      "sha256": "9a198e6e453431a1a5e3b2b9c2b9eeab2476bf49e3208790ef5e3f45b38e7a40",
+      "bytes": 7884
+    },
+    {
+      "path": "src/worker/routes/platform-me.ts",
+      "sha256": "96248105b98ada2a572eced30ac0bb2ec1127c0d23d3feac10e2429d11af9e4d",
+      "bytes": 3429
+    },
+    {
       "path": "src/worker/routes/platform-support.ts",
       "sha256": "b3d9dfaf8c84deb6cce791b77c84f3f457b65ee3fb167516be470d301257a3da",
       "bytes": 38199
     },
     {
       "path": "src/worker/routes/platform.ts",
-      "sha256": "0062526980330f22aca4da613e6370e97adae6218ab5d3ab49f34702108035cc",
-      "bytes": 50061
+      "sha256": "a6aaedb374d09d640e3348b2050b7119603da043a0dbad390f6f5f83979a37cb",
+      "bytes": 50410
     },
     {
       "path": "src/worker/routes/purchases.ts",
@@ -1451,6 +1466,11 @@
       "path": "tests/46-platform-support-ajustes.spec.ts",
       "sha256": "da5b82bc86dc7657ae9c28313b6de82f03268c9c0b686e653c93145e2d130ee7",
       "bytes": 31492
+    },
+    {
+      "path": "tests/47-platform-settings-and-password.spec.ts",
+      "sha256": "88105e6003f03626d56c3041673dc9ad1a50788c1a65df9fdc377bcf3da1f15a",
+      "bytes": 11234
     },
     {
       "path": "tests/helpers.ts",

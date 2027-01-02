@@ -3,6 +3,16 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.36.0] - 2027-01-01
+
+**Configurações do Painel da Plataforma: e-mail da plataforma e troca da própria senha do operador (publicada em 01/01/2027 após aprovação do titular; sem migration)**
+
+- **`src/worker/routes/platform-mail-settings.ts` (novo):** `GET /api/platform/mail-settings` (owner/admin; resumo efetivo sem segredos com `enabled`, `provider`, `from`, `fromName`, `smtpUser`, `smtpHost`, `smtpPort` e booleanos `passwordConfigured`/`apiKeyConfigured`) e `PATCH` (só Owner; grava `mail.enabled`, `mail.provider`, `mail.from`, `mail.from_name`, `mail.smtp_user`, `mail.smtp_host`, `mail.smtp_port`, `mail.gmail_app_password` e `mail.api_key` de `cmp_platform` na tabela `settings`; campo de segredo em branco mantém o segredo atual; resposta e auditoria `platform.mail_settings.updated` em `cmp_platform` sem valores secretos).
+- **`src/worker/routes/platform-me.ts` (novo):** `POST /api/platform/me/change-password` (operador da plataforma logado) valida a senha atual contra o hash (errada → 401), aplica a política de senha do login (mínimo 10, diferente da atual, não derivada do e-mail), atualiza o hash, revoga as OUTRAS sessões do Facil do operador, audita `me.change_password` em `cmp_platform` sem senhas.
+- **`src/worker/routes/platform.ts`:** monta `/mail-settings` e `/me` sob o `requirePlatformAdmin` existente.
+- **`src/worker/mailer.ts`:** `readMailConfig` e `readPlatformMailConfig` passam a ler `mail.from_name`, `mail.smtp_user`, `mail.smtp_host` e `mail.smtp_port`; em `cmp_platform` as chaves de `settings` têm prioridade campo a campo sobre o env `PLATFORM_MAIL_*` (sem settings, o env é usado integralmente).
+- **Testes:** nova `tests/47-platform-settings-and-password.spec.ts` (4 casos: GET sem segredos e gates por papel; PATCH Owner grava e preserva segredo em branco com auditoria sem valores; PATCH admin/support/reader 403; troca de senha com senha atual errada 401, revogação das outras sessões e auditoria sem senhas). Suíte Facil verde (49 arquivos / 338 testes). Painel Plataforma 1.7.0 publicado em seguida. Funcionalidade nova: sobe o **minor**.
+
 ## [0.35.1] - 2027-01-01
 
 **Correção de conteúdo dos e-mails do canal `platform_*` (entregabilidade): assuntos enxutos e corpo curto com no máximo um link (publicada em 01/01/2027 após aprovação do titular; sem migration)**

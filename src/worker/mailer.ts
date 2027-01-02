@@ -150,15 +150,68 @@ export function readPlatformMailConfigFromEnv(env?: unknown): MailConfig {
   };
 }
 
+/** Chaves de `settings` de `cmp_platform` que configuram o e-mail da plataforma. */
+export const PLATFORM_MAIL_SETTING_KEYS = [
+  "mail.enabled",
+  "mail.provider",
+  "mail.api_key",
+  "mail.from",
+  "mail.from_name",
+  "mail.relay_url",
+  "mail.relay_secret",
+  "mail.gmail_app_password",
+  "mail.smtp_user",
+  "mail.smtp_host",
+  "mail.smtp_port",
+  "company.name",
+] as const;
+
 /**
- * Config de entrega dos kinds `platform_*`: prefere `mail.*` de
- * `cmp_platform` (settings) quando completa/habilitada; caso contrario usa o
- * env/segredo `PLATFORM_MAIL_*` do Worker.
+ * Config de entrega dos kinds `platform_*`: `mail.*` de `cmp_platform`
+ * (settings) tem prioridade campo a campo sobre o env/segredo
+ * `PLATFORM_MAIL_*` do Worker; chaves ausentes em `settings` continuam vindo
+ * do env. Sem nenhuma linha em settings, o env é usado integralmente.
  */
 export async function readPlatformMailConfig(db: D1Database, env?: unknown): Promise<MailConfig> {
-  const fromSettings = await readMailConfig(db, PLATFORM_COMPANY_ID);
-  if (mailConfigured(fromSettings)) return fromSettings;
-  return readPlatformMailConfigFromEnv(env);
+  const envConfig = readPlatformMailConfigFromEnv(env);
+  const placeholders = PLATFORM_MAIL_SETTING_KEYS.map(() => "?").join(",");
+  const rows = await allRows<{ key: string; value: string }>(
+    db,
+    `SELECT key, value FROM settings WHERE company_id = ? AND key IN (${placeholders})`,
+    [PLATFORM_COMPANY_ID, ...PLATFORM_MAIL_SETTING_KEYS],
+  );
+  if (rows.length === 0) return envConfig;
+  const map = new Map(rows.map((row) => [String(row.key), String(row.value ?? "")]));
+  const pick = (key: string, fallback: string): string =>
+    map.has(key) ? (map.get(key) ?? "").trim() : fallback;
+
+  const enabled = map.has("mail.enabled")
+    ? (map.get("mail.enabled") ?? "").trim().toLowerCase() === "true"
+    : envConfig.enabled;
+  const provider = (pick("mail.provider", envConfig.provider) || "none").toLowerCase();
+  const fromName = pick("mail.from_name", "");
+  const senderName = fromName || pick("company.name", envConfig.senderName) || "Facil";
+  const smtpUser = pick("mail.smtp_user", envConfig.smtpUser ?? "");
+  const smtpHost = pick("mail.smtp_host", envConfig.smtpHost ?? "");
+  const portRaw = pick(
+    "mail.smtp_port",
+    envConfig.smtpPort !== undefined ? String(envConfig.smtpPort) : "",
+  );
+  const port = /^\d+$/.test(portRaw) ? Number(portRaw) : undefined;
+
+  return {
+    enabled,
+    provider,
+    apiKey: pick("mail.api_key", envConfig.apiKey),
+    from: pick("mail.from", envConfig.from),
+    relayUrl: pick("mail.relay_url", envConfig.relayUrl),
+    relaySecret: pick("mail.relay_secret", envConfig.relaySecret),
+    gmailAppPassword: pick("mail.gmail_app_password", envConfig.gmailAppPassword),
+    senderName,
+    ...(smtpHost ? { smtpHost } : {}),
+    ...(smtpUser ? { smtpUser } : {}),
+    ...(port ? { smtpPort: port } : {}),
+  };
 }
 
 /** `true` quando ha provedor pronto para enviar (nunca expoe a chave). */
@@ -174,10 +227,16 @@ export async function readMailConfig(db: D1Database, companyId: string): Promise
     db,
     `SELECT key, value FROM settings
       WHERE company_id = ? AND key IN ('mail.enabled','mail.provider','mail.api_key','mail.from',
-                    'mail.relay_url','mail.relay_secret','mail.gmail_app_password','company.name')`,
+                    'mail.relay_url','mail.relay_secret','mail.gmail_app_password','mail.from_name',
+                    'mail.smtp_user','mail.smtp_host','mail.smtp_port','company.name')`,
     [companyId],
   );
   const map = new Map(rows.map((row) => [row.key, row.value]));
+  const fromName = (map.get("mail.from_name") ?? "").trim();
+  const smtpUser = (map.get("mail.smtp_user") ?? "").trim();
+  const smtpHost = (map.get("mail.smtp_host") ?? "").trim();
+  const portRaw = (map.get("mail.smtp_port") ?? "").trim();
+  const port = /^\d+$/.test(portRaw) ? Number(portRaw) : undefined;
   return {
     enabled: map.get("mail.enabled") === "true",
     provider: (map.get("mail.provider") ?? "none").trim(),
@@ -186,7 +245,10 @@ export async function readMailConfig(db: D1Database, companyId: string): Promise
     relayUrl: (map.get("mail.relay_url") ?? "").trim(),
     relaySecret: (map.get("mail.relay_secret") ?? "").trim(),
     gmailAppPassword: (map.get("mail.gmail_app_password") ?? "").trim(),
-    senderName: (map.get("company.name") ?? "").trim(),
+    senderName: fromName || (map.get("company.name") ?? "").trim(),
+    ...(smtpHost ? { smtpHost } : {}),
+    ...(smtpUser ? { smtpUser } : {}),
+    ...(port ? { smtpPort: port } : {}),
   };
 }
 

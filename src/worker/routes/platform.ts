@@ -34,6 +34,8 @@ import { DEFAULT_COMPANY_ID, PLATFORM_COMPANY_ID } from "../tenant";
 import { hashPassword, nowIso, randomToken, uuid } from "../util";
 import { LOGIN_MAX_FAILURES, LOGIN_WINDOW_MINUTES } from "./auth";
 import platformSupportRoutes from "./platform-support";
+import platformMailSettingsRoutes from "./platform-mail-settings";
+import platformMeRoutes from "./platform-me";
 
 const router = new Hono<AppEnv>();
 router.use("*", requirePlatformAdmin);
@@ -41,6 +43,10 @@ router.use("*", requirePlatformAdmin);
 // Central de Comunicação (Fase 2): fila/detalhe/resposta dos chamados da
 // plataforma. Herda o `requirePlatformAdmin` acima.
 router.route("/support", platformSupportRoutes);
+// Configurações do e-mail da plataforma (settings de cmp_platform) e
+// autoatendimento do operador logado (troca da própria senha).
+router.route("/mail-settings", platformMailSettingsRoutes);
+router.route("/me", platformMeRoutes);
 
 /* -------------------------------------------------------------------------- */
 /* Esquemas                                                                   */
