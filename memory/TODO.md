@@ -132,7 +132,8 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       - Progresso 01/01/2027: login vazio, menu topo e Configurações validados pelo titular
         ("funcionou perfeitamente"); **único defeito: iniciais do avatar** — nome da conta
         "Allan Lima (Plataforma)" gerou "A(" na bolinha (inicial da palavra entre parênteses);
-        correção em preview (ignorar trecho entre parênteses nas iniciais)
+        correção conferida em preview em 01/01/2027 (bolinha AL no print), aguardando
+        decisão de publicar o patch do Painel
       - Progresso 31/12: login nos dois sistemas OK e chamado real criado com protocolo;
       **gap encontrado:** a fila do Painel não atualiza em tempo real (só aparece após
       refresh) — ajustes pedidos: refresh ao vivo da fila/detalhe, **enviar anexo pelo
