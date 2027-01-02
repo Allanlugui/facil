@@ -117,7 +117,10 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       de equipamentos industriais a computadores, teclados, mouses e headsets, qualquer
       ativo pode ter sua ficha técnica relevante por categoria. **Decisão do titular:
       juntar tudo antes** — o patch do avatar (Painel) segura no preview junto desta
-      feature; publica tudo junto após nova aprovação
+      feature; publica tudo junto após nova aprovação) — **preview conferido pelo primário
+      em 01/01/2027 (EAV+11 modelos, prints em `D:\backups\verificacao-ficha-tecnica\`),
+      produção segue 0.36.0/1.7.0, aguardando decisão de publicar o pacote junto
+      (Facil 0.37.0 migration 0044 + Painel 1.7.1 avatar)**
 - [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
       avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
