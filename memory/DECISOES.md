@@ -2562,3 +2562,9 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   mail-settings/me/change-password no Facil, segredos write-only). Nenhum dado real
   alterado no deploy (settings em defaults/env). Producao reconferida pelo primario.
   Rollback: Facil 93841215 (0.35.1) + Painel 77be6db (1.6.0).
+
+- **Adendo 02/01/2027 - pacote junto aprovado para publicar:** o titular escolheu
+  "Publicar pacote junto" apos conferir o preview (ficha tecnica por categoria no
+  Patrimonio + correcao das iniciais do avatar no Painel). Release alvo: Facil 0.37.0
+  (migration 0044 remota com backup previo, tag v0.37.0) + Painel 1.7.1 (so avatar).
+  Rollback: Facil 66797b80 (0.36.0) + Painel c6bc7f66 (1.7.0).
