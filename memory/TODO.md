@@ -112,7 +112,12 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       informações técnicas do equipamento conforme o tipo (ar-condicionado, bomba,
       bebedouro etc.) — desenho: campos técnicos definidos por categoria (modelos prontos +
       campos do admin do cliente), valores no cadastro do ativo com exibição/filtro;
-      clientes diversos (manutencoras, hotéis, pousadas) — preview antes de publicar
+      clientes diversos (manutencoras, hotéis, pousadas) — preview antes de publicar.
+      Escopo ampliado pelo titular em 01/01/2027: **sem se restringir a facilities** —
+      de equipamentos industriais a computadores, teclados, mouses e headsets, qualquer
+      ativo pode ter sua ficha técnica relevante por categoria. **Decisão do titular:
+      juntar tudo antes** — o patch do avatar (Painel) segura no preview junto desta
+      feature; publica tudo junto após nova aprovação
 - [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
       avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
