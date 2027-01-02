@@ -37,9 +37,11 @@ const PLATFORM_PASSWORD = "PlataformaAdmin#2026";
 const PLATFORM_USER_ID = "user_platform_test";
 const BASE_TS = "2026-01-01T00:00:00.000Z";
 
-/** Tabelas com company_id (43) — schema 0037/0038 (mesma lista da exportacao). */
+/** Tabelas com company_id (45) — schema 0037/0038/0044 (mesma lista da exportacao). */
 const COMPANY_TABLES = [
   "asset_categories",
+  "asset_spec_fields",
+  "asset_spec_values",
   "assets",
   "attachments",
   "audit_log",
@@ -143,7 +145,9 @@ const CLEAN_COMPANY_ORDER = [
   "security_measures",
   "support_requests",
   "support_articles",
+  "asset_spec_values",
   "assets",
+  "asset_spec_fields",
   "asset_categories",
   "purchase_receipts",
   "purchase_awards",
@@ -337,7 +341,7 @@ async function provisionCompany(
   };
 }
 
-/** Contagem real de todas as 43 + 16 + sessions de uma empresa. */
+/** Contagem real de todas as 45 + 16 + sessions de uma empresa. */
 async function countAllForCompany(companyId: string): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   for (const table of COMPANY_TABLES) {

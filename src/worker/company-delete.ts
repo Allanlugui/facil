@@ -83,9 +83,11 @@ const CHILD_DELETE_ORDER = [
 ] as const;
 
 /**
- * Ordem de exclusão das 43 tabelas com `company_id` (mesmo conjunto de
+ * Ordem de exclusão das 45 tabelas com `company_id` (mesmo conjunto de
  * `COMPANY_TABLES`), das folhas lógicas para as raízes — respeita todas as
- * FKs do schema (0037/0038) com `foreign_keys` ativo:
+ * FKs do schema (0037/0038/0044) com `foreign_keys` ativo:
+ *  - `asset_spec_values` antes de `assets` e `asset_spec_fields`; `asset_spec_fields`
+ *    antes de `asset_categories`;
  *  - `attachments`/`audit_log`/`notifications`/etc. antes de `users`;
  *  - `assets` antes de `asset_categories`/`locations`/`departments`/`suppliers`;
  *  - compras: `purchase_receipts` -> `purchase_awards` -> `purchase_orders` ->
@@ -114,7 +116,9 @@ const COMPANY_DELETE_ORDER = [
   "security_measures",
   "support_requests",
   "support_articles",
+  "asset_spec_values",
   "assets",
+  "asset_spec_fields",
   "asset_categories",
   "purchase_receipts",
   "purchase_awards",

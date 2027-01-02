@@ -3,6 +3,18 @@
 Todas as alterações relevantes do Facil são registradas aqui. O projeto segue o
 versionamento descrito em `docs/VERSIONAMENTO.md`.
 
+## [0.37.0] - 2027-01-02
+
+**Ficha técnica por categoria no Patrimônio — campos técnicos estruturados (facilities e TI), com modelos prontos e validação transacional (publicada em 02/01/2027 após aprovação do titular)**
+
+- **Migration aditiva `0044_asset_spec_fields.sql`:** `asset_spec_fields` (`id, company_id, category_id, key, label, type text|number|select|date, unit, required, options_json, sort_order, is_active, created_at/updated_at`, UNIQUE `(company_id, category_id, key)`) e `asset_spec_values` (`id, company_id, asset_id, field_id, value_text, value_number, value_date, updated_at`, UNIQUE `(asset_id, field_id)`), com FKs `ON DELETE CASCADE` e índices `(company_id, category_id, sort_order)`, `(company_id, asset_id)` e `(company_id, field_id)` (+ `idx_*_company_id`).
+- **Modelos prontos (`src/shared/assets.ts`):** `ASSET_SPEC_TEMPLATES` com ar-condicionado, bomba, bebedouro, refrigeração, elevador, gerador, computador, monitor, periféricos, impressora e energia-nobreak (keys snake_case ASCII, labels pt-BR, tipos/opções/unidades/obrigatórios).
+- **Endpoints (`src/worker/routes/asset-specs.ts` + helpers em `src/worker/asset-specs.ts`):** `GET /api/assets/categories/:id/spec-fields` (`assets.view`; `?includeInactive=1`), `POST` (`assets.manage`; `key` gerada por slug único), `PATCH /api/assets/spec-fields/:fieldId` (key/type imutáveis → 400; desativar preserva valores), `POST .../spec-fields/apply-template` (cria só chaves ausentes; idempotente; `{created, skipped}`); categoria/campo de outra empresa → 404.
+- **Cadastro do ativo (`src/worker/routes/assets.ts`):** `assetBody.specValues` validado na mesma transação (campo pertence à categoria/empresa; number finito, select ∈ options, date ISO válida, texto ≤500; obrigatórios ativos exigidos na criação e na edição mesclada; vazio/null remove a linha; troca de categoria limpa valores antigos). Respostas criar/editar/detalhe/lista incluem `specs` (ativos sempre; inativos só no detalhe com valor); auditoria create/update com mapa labels→valores; filtro de lista `specFieldId`+`specValue` (match exato por tipo; 400 para campo/valor inválido).
+- **Ciclo de vida da empresa:** `asset_spec_fields` e `asset_spec_values` incluídos em `COMPANY_TABLES` (exportação) e na ordem segura de exclusão (`asset_spec_values` → `assets` → `asset_spec_fields` → `asset_categories`).
+- **Interface (`src/client/components/asset-specs.tsx` + `src/client/pages/assets.tsx`):** ação "Campos técnicos" por categoria (criar/editar/desativar/aplicar modelo), select de modelo em "Nova categoria", seção dinâmica "Informações técnicas" no criar/editar (troca de categoria não carrega valores de outra), grade label→valor (+unidade) no detalhe e resumo das 3 primeiras specs ativas na lista.
+- **Testes:** nova `tests/48-asset-spec-fields.spec.ts` (7 casos: gates/CRUD/isolamento 404, modelos idempotentes em 2 empresas, obrigatoriedade sem linha parcial e validações, edição mesclada preservando campo desativado, filtro por spec, ativos de TI genéricos, exportação/eliminação com as tabelas novas) + listas de tabelas ajustadas em 29/31/33/34 e `resetDatabase`. Suíte Facil verde (50 arquivos / 345 testes). Painel Plataforma 1.7.1 (correção das iniciais do avatar) publicado em seguida. Funcionalidade nova: sobe o **minor**.
+
 ## [0.36.0] - 2027-01-01
 
 **Configurações do Painel da Plataforma: e-mail da plataforma e troca da própria senha do operador (publicada em 01/01/2027 após aprovação do titular; sem migration)**

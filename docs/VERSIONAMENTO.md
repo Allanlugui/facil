@@ -494,3 +494,13 @@ A sexagésima nona entrega foi publicada na versão **0.36.0**, em 01/01/2027 (a
 - `src/worker/routes/platform.ts`: monta `/mail-settings` e `/me`.
 - `src/worker/mailer.ts`: lê `mail.from_name`, `mail.smtp_user`, `mail.smtp_host`, `mail.smtp_port`; em `cmp_platform` as chaves de `settings` sobrepõem o env `PLATFORM_MAIL_*` campo a campo.
 - Testes: nova `tests/47-platform-settings-and-password.spec.ts` (4 casos); suíte Facil verde (49 arquivos / 338 testes). Painel Plataforma 1.7.0 publicado em seguida (topbar com menu do usuário, sidebar sem busca/rodapé, sem botões Atualizar, página Configurações e login sem placeholder de e-mail). Sem migration (migrations seguem até a 0043). Funcionalidade nova: sobe o **minor**.
+
+A septuagésima entrega foi publicada na versão **0.37.0**, em 02/01/2027 (ficha técnica por categoria no Patrimônio aprovada pelo titular após preview):
+**Campos técnicos estruturados por categoria do ativo, com modelos prontos para facilities e TI (minor, migration aditiva 0044)**.
+- `migrations/0044_asset_spec_fields.sql`: `asset_spec_fields` + `asset_spec_values` (UNIQUEs, FKs com cascade e índices por empresa/categoria/ativo/campo).
+- `src/shared/assets.ts`: 11 modelos (`ar-condicionado`, `bomba`, `bebedouro`, `refrigeracao`, `elevador`, `gerador`, `computador`, `monitor`, `perifericos`, `impressora`, `energia-nobreak`).
+- `src/worker/routes/asset-specs.ts` + `src/worker/asset-specs.ts`: CRUD de campos (view lê, manage escreve, 404 cross-tenant), apply-template idempotente, validação por tipo/opção/data/texto, merge na edição e valores históricos de campos desativados preservados.
+- `src/worker/routes/assets.ts`: `specValues` na transação de criar/editar (obrigatórios ativos; 400 sem linha parcial), `specs` nas respostas criar/editar/detalhe/lista, filtro `specFieldId`+`specValue`, auditoria com mapa labels→valores.
+- `src/worker/company-export.ts` + `company-delete.ts`: tabelas novas na exportação e na ordem de exclusão.
+- UI: `src/client/components/asset-specs.tsx` + `src/client/pages/assets.tsx` (Campos técnicos por categoria, modelos, seção dinâmica no formulário, grade no detalhe, resumo na lista).
+- Testes: nova `tests/48-asset-spec-fields.spec.ts` (7 casos); suíte Facil verde (50 arquivos / 345 testes). Painel Plataforma 1.7.1 publicado em seguida (iniciais do avatar ignoram parênteses: `Allan Lima (Plataforma)` → `AL`). Migration 0044 aplicada no D1 remoto; nenhum dado de teste criado em produção. Funcionalidade nova: sobe o **minor**.

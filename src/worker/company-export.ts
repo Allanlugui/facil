@@ -21,6 +21,8 @@ import { buildZip, type ZipEntry } from "./zip";
  */
 export const COMPANY_TABLES = [
   "asset_categories",
+  "asset_spec_fields",
+  "asset_spec_values",
   "assets",
   "attachments",
   "audit_log",

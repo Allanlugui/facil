@@ -13,9 +13,18 @@ import {
   type AssetCondition,
   type AssetCriticality,
   type AssetStatus,
+  ASSET_SPEC_TEMPLATES,
 } from "@shared/assets";
 import { PERMISSIONS } from "@shared/permissions";
 import { apiErrorMessage, apiGet, apiPatch, apiPost, fieldErrors } from "../lib/api";
+import {
+  AssetSpecFieldsInput,
+  AssetSpecsDetail,
+  SpecFieldsDialog,
+  specSummary,
+  type AssetSpecItem,
+  type SpecValuesMap,
+} from "../components/asset-specs";
 import {
   formatCurrencyFromCents,
   formatDate,
@@ -90,6 +99,8 @@ interface AssetRow {
   createdByName: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Ficha técnica por categoria (campos ativos sempre; inativos só no detalhe com valor). */
+  specs?: AssetSpecItem[];
 }
 
 interface MovementRow {
@@ -250,15 +261,23 @@ export function AssetsPage() {
     {
       key: "asset",
       header: "Ativo",
-      cell: (row) => (
-        <div className="min-w-0">
-          <p className="truncate font-medium text-slate-800">{row.name}</p>
-          <p className="truncate text-xs text-slate-500">
-            {row.code}
-            {row.tag ? ` · ${row.tag}` : ""} · {row.categoryName}
-          </p>
-        </div>
-      ),
+      cell: (row) => {
+        const specsShort = specSummary(row.specs);
+        return (
+          <div className="min-w-0">
+            <p className="truncate font-medium text-slate-800">{row.name}</p>
+            <p className="truncate text-xs text-slate-500">
+              {row.code}
+              {row.tag ? ` · ${row.tag}` : ""} · {row.categoryName}
+            </p>
+            {specsShort ? (
+              <p className="truncate text-xs text-slate-500" title={specsShort}>
+                {specsShort}
+              </p>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: "status",
@@ -625,6 +644,8 @@ export function AssetDetailPage() {
             ) : null}
           </Card>
 
+          <AssetSpecsDetail specs={asset.specs} />
+
           <Card title="Aquisição e garantia">
             <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
               <Info label="Data de aquisição" value={formatDate(asset.acquisitionDate)} />
@@ -857,6 +878,15 @@ function AssetForm({
   );
   const [description, setDescription] = useState(asset?.description ?? "");
   const [notes, setNotes] = useState(asset?.notes ?? "");
+  const [specValues, setSpecValues] = useState<SpecValuesMap>(() => {
+    const map: SpecValuesMap = {};
+    for (const spec of asset?.specs ?? []) {
+      if (spec.value !== null && spec.value !== undefined && String(spec.value).trim() !== "") {
+        map[spec.fieldId] = String(spec.value);
+      }
+    }
+    return map;
+  });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -885,6 +915,7 @@ function AssetForm({
       manufactureYear: manufactureYear.trim() ? Number(manufactureYear) : null,
       description: description.trim() || null,
       notes: notes.trim() || null,
+      specValues: Object.entries(specValues).map(([fieldId, value]) => ({ fieldId, value })),
     };
     if (!editing) {
       payload.locationId = locationId;
@@ -951,7 +982,11 @@ function AssetForm({
               <Select
                 id="assetCategory"
                 value={categoryId}
-                onChange={(event) => setCategoryId(event.target.value)}
+                onChange={(event) => {
+                  setCategoryId(event.target.value);
+                  // Troca de categoria: valores de outra categoria não viajam.
+                  setSpecValues({});
+                }}
               >
                 <option value="">Selecione...</option>
                 {(options?.categories ?? []).map((category) => (
@@ -1022,6 +1057,12 @@ function AssetForm({
             </Field>
           </div>
         </section>
+
+        <AssetSpecFieldsInput
+          categoryId={categoryId}
+          specValues={specValues}
+          onChange={setSpecValues}
+        />
 
         <section className="space-y-3">
           <h3 className="text-sm font-semibold text-slate-800">Local e responsabilidade</h3>
@@ -1479,6 +1520,7 @@ function CategoriesDialog({
   const navigate = useNavigate();
   const toast = useToast();
   const [editing, setEditing] = useState<CategoryRow | "new" | null>(null);
+  const [specCategory, setSpecCategory] = useState<CategoryRow | null>(null);
   const state = useAsync(
     () => apiGet<{ items: CategoryRow[] }>("/api/assets/categories?includeInactive=1"),
     [],
@@ -1533,6 +1575,9 @@ function CategoriesDialog({
       align: "right",
       cell: (row) => (
         <div className="flex items-center justify-end gap-1">
+          <Button variant="ghost" size="sm" onClick={() => setSpecCategory(row)}>
+            Campos técnicos
+          </Button>
           <Button variant="ghost" size="sm" onClick={() => setEditing(row)}>
             Editar
           </Button>
@@ -1589,6 +1634,13 @@ function CategoriesDialog({
           }}
         />
       ) : null}
+
+      {specCategory ? (
+        <SpecFieldsDialog
+          category={{ id: specCategory.id, name: specCategory.name }}
+          onClose={() => setSpecCategory(null)}
+        />
+      ) : null}
     </Dialog>
   );
 }
@@ -1608,6 +1660,7 @@ function CategoryFormDialog({
   const [description, setDescription] = useState(category?.description ?? "");
   const [sortOrder, setSortOrder] = useState(String(category?.sortOrder ?? 100));
   const [isActive, setIsActive] = useState(category?.isActive ?? true);
+  const [templateKey, setTemplateKey] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -1626,13 +1679,20 @@ function CategoryFormDialog({
         });
         toast.success("Categoria atualizada.");
       } else {
-        await apiPost("/api/assets/categories", {
+        const created = await apiPost<{ id: string; code: string }>("/api/assets/categories", {
           code,
           name,
           description: description.trim() || null,
           sortOrder: Number(sortOrder) || 0,
         });
-        toast.success("Categoria criada.");
+        if (templateKey) {
+          await apiPost(`/api/assets/categories/${created.id}/spec-fields/apply-template`, {
+            templateKey,
+          });
+          toast.success("Categoria criada com os campos técnicos do modelo.");
+        } else {
+          toast.success("Categoria criada.");
+        }
       }
       onSaved();
     } catch (cause) {
@@ -1703,6 +1763,26 @@ function CategoryFormDialog({
             onChange={(event) => setDescription(event.target.value)}
           />
         </Field>
+        {!category ? (
+          <Field
+            label="Modelo de campos técnicos (opcional)"
+            htmlFor="categorySpecTemplate"
+            hint="Após criar a categoria, os campos do modelo são aplicados automaticamente."
+          >
+            <Select
+              id="categorySpecTemplate"
+              value={templateKey}
+              onChange={(event) => setTemplateKey(event.target.value)}
+            >
+              <option value="">Nenhum modelo</option>
+              {ASSET_SPEC_TEMPLATES.map((template) => (
+                <option key={template.key} value={template.key}>
+                  {template.label} ({template.fields.length} campos)
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
         {category ? (
           <label className="flex items-center gap-2 text-sm">
             <input

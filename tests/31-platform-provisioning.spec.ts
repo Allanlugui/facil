@@ -589,8 +589,8 @@ describe("31: plataforma e provisionamento de empresas (Fase F3)", () => {
       scoped.push(name);
       expect(companyColumn.notnull, `${name}.company_id deve ser NOT NULL`).toBe(1);
     }
-    // F1 (42 tabelas) + settings = 43 tabelas de tenant com company_id.
-    expect(scoped.length).toBe(43);
+    // F1 (42 tabelas) + settings + asset_spec_fields/values (0044) = 45 tabelas de tenant com company_id.
+    expect(scoped.length).toBe(45);
 
     const userColumns = await queryAll<{ name: string; notnull: number; dflt_value: string | null }>(
       "PRAGMA table_info('users')",

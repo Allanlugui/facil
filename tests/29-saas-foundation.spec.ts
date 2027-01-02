@@ -25,6 +25,8 @@ const DEFAULT_COMPANY_ID = "cmp_corpservices";
 /** Tabelas de dados por empresa que recebem `company_id` (migration 0035). */
 const COMPANY_TABLES = [
   "asset_categories",
+  "asset_spec_fields",
+  "asset_spec_values",
   "assets",
   "attachments",
   "audit_log",

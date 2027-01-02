@@ -37,9 +37,11 @@ const PLATFORM_EMAIL = "plataforma@facil.test";
 const PLATFORM_PASSWORD = "PlataformaAdmin#2026";
 const PLATFORM_USER_ID = "user_platform_test";
 
-/** Tabelas com `company_id` (43) e filhas sem a coluna (16) — schema 0037/0038. */
+/** Tabelas com `company_id` (45) e filhas sem a coluna (16) — schema 0037/0038/0044. */
 const COMPANY_TABLES = [
   "asset_categories",
+  "asset_spec_fields",
+  "asset_spec_values",
   "assets",
   "attachments",
   "audit_log",
@@ -115,6 +117,8 @@ async function cleanupCompanyB(): Promise<void> {
     env.DB.prepare("DELETE FROM location_types WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM ticket_categories WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM product_categories WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM asset_spec_values WHERE company_id = ?").bind(COMPANY_B_ID),
+    env.DB.prepare("DELETE FROM asset_spec_fields WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM asset_categories WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM legal_bases WHERE company_id = ?").bind(COMPANY_B_ID),
     env.DB.prepare("DELETE FROM payment_methods WHERE company_id = ?").bind(COMPANY_B_ID),

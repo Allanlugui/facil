@@ -36,6 +36,20 @@ import { badRequest, conflict, forbidden, notFound, parseBody } from "../errors"
 import { searchTokens, sqlSearchExpression } from "../search";
 import { tenantId } from "../tenant";
 import { buildCode, nextCounter, nowIso, uuid } from "../util";
+import {
+  attachSpecsToList,
+  deleteAllSpecValuesStatement,
+  loadAssetSpecValueRows,
+  loadSpecFieldsForCategory,
+  loadSpecsForAsset,
+  parseSpecOptions,
+  prepareSpecChanges,
+  specAuditMap,
+  specChangeStatements,
+  type AssetSpecFieldRow,
+  type SpecInputItem,
+} from "../asset-specs";
+import assetSpecRoutes from "./asset-specs";
 
 /**
  * Patrimônio (ativos fixos).
@@ -53,6 +67,9 @@ import { buildCode, nextCounter, nowIso, uuid } from "../util";
 
 const router = new Hono<AppEnv>();
 router.use("*", requireAuth);
+// Campos técnicos por categoria (ficha técnica): /categories/:id/spec-fields
+// e /spec-fields/:fieldId — registrados antes das rotas /:id.
+router.route("/", assetSpecRoutes);
 
 /* -------------------------------------------------------------------------- */
 /* Esquemas                                                                   */
@@ -85,6 +102,16 @@ const assetBody = z.object({
   model: optionalText(120),
   manufactureYear: z.number().int().min(1900).max(2100).nullish(),
   notes: optionalText(2000),
+  /** Ficha técnica: valores por campo da categoria do ativo (vazio/null remove). */
+  specValues: z
+    .array(
+      z.object({
+        fieldId: idSchema,
+        value: z.union([z.string(), z.number(), z.null()]),
+      }),
+    )
+    .max(200)
+    .optional(),
 });
 
 /**
@@ -758,6 +785,47 @@ router.get("/", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
     where.add("a.criticality = ?", criticality);
   }
 
+  // Filtro pela ficha técnica: specFieldId + specValue (match exato no tipo).
+  const specFieldIdRaw = c.req.query("specFieldId")?.trim() ?? "";
+  const specValueRaw = c.req.query("specValue");
+  if (specFieldIdRaw || (specValueRaw !== undefined && specValueRaw.trim() !== "")) {
+    if (!specFieldIdRaw || specValueRaw === undefined || specValueRaw.trim() === "") {
+      throw badRequest("Informe specFieldId e specValue juntos para filtrar pela ficha técnica.");
+    }
+    const specField = await oneRow<AssetSpecFieldRow>(
+      c.env.DB,
+      `SELECT * FROM asset_spec_fields WHERE id = ? AND company_id = ?`,
+      [specFieldIdRaw, companyId],
+    );
+    if (!specField) throw badRequest("Campo técnico inválido para filtro.");
+    const specExists = (column: string): string =>
+      `EXISTS (SELECT 1 FROM asset_spec_values v WHERE v.company_id = a.company_id AND v.asset_id = a.id AND v.field_id = ? AND v.${column} = ?)`;
+    if (specField.type === "number") {
+      const parsed = Number(specValueRaw.trim());
+      if (!Number.isFinite(parsed)) {
+        throw badRequest("Valor de filtro inválido para o campo técnico.");
+      }
+      where.add(specExists("value_number"), specField.id, parsed);
+    } else if (specField.type === "date") {
+      const value = specValueRaw.trim();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+        throw badRequest("Valor de filtro inválido para o campo técnico (use AAAA-MM-DD).");
+      }
+      where.add(specExists("value_date"), specField.id, value);
+    } else if (specField.type === "select") {
+      const value = specValueRaw.trim();
+      const options = parseSpecOptions(specField.options_json) ?? [];
+      if (!options.includes(value)) {
+        throw badRequest("Valor de filtro inválido para o campo técnico.");
+      }
+      where.add(specExists("value_text"), specField.id, value);
+    } else {
+      const value = specValueRaw.trim();
+      if (value.length > 500) throw badRequest("Valor de filtro inválido para o campo técnico.");
+      where.add(specExists("value_text"), specField.id, value);
+    }
+  }
+
   const search = c.req.query("search")?.trim();
   if (search) {
     const terms = searchTokens(search);
@@ -789,9 +857,10 @@ router.get("/", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
       LIMIT ? OFFSET ?`,
     [...params, page.pageSize, offsetOf(page)],
   );
+  const rowsWithSpecs = await attachSpecsToList(c.env.DB, companyId, rows);
 
   return c.json({
-    items: rows.map(mapAsset),
+    items: rowsWithSpecs.map((row) => ({ ...mapAsset(row), specs: row.specs })),
     total,
     page: page.page,
     pageSize: page.pageSize,
@@ -815,8 +884,18 @@ router.get("/:id", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
     `${MOVEMENT_SELECT} WHERE m.asset_id = ? ORDER BY m.movement_date DESC, m.created_at DESC LIMIT 200`,
     [assetId],
   );
+  const specs = await loadSpecsForAsset(
+    c.env.DB,
+    companyId,
+    asset.id,
+    asset.category_id,
+    true,
+  );
 
-  return c.json({ asset: mapAsset(asset), movements: movements.map(mapMovement) });
+  return c.json({
+    asset: { ...mapAsset(asset), specs },
+    movements: movements.map(mapMovement),
+  });
 });
 
 router.get("/:id/movements", requirePermission(PERMISSIONS.ASSETS_VIEW), async (c) => {
@@ -872,6 +951,18 @@ router.post("/", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
     if (existing) throw conflict("Já existe um ativo com esta etiqueta.");
   }
 
+  const specFields = await loadSpecFieldsForCategory(c.env.DB, companyId, body.categoryId, true);
+  const specInput: SpecInputItem[] = (body.specValues ?? []).map((item) => ({
+    fieldId: item.fieldId,
+    value: item.value,
+  }));
+  const { changes: specChanges, mergedDisplay: specMerged } = prepareSpecChanges(
+    specFields,
+    [],
+    specInput,
+    { enforceRequired: true },
+  );
+
   const ts = nowIso();
   const assetId = uuid();
   const sequence = await nextCounter(c.env.DB, companyId, "asset");
@@ -924,7 +1015,16 @@ router.post("/", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
         reason: "Cadastro inicial do ativo",
         movementDate: body.acquisitionDate ?? ts,
       }),
-      auditAsset(c.env.DB, { id: user.id, name: user.name }, "create", assetId, null, data, c),
+      ...specChangeStatements(c.env.DB, companyId, assetId, specChanges, ts),
+      auditAsset(
+        c.env.DB,
+        { id: user.id, name: user.name },
+        "create",
+        assetId,
+        null,
+        { ...data, specs: specAuditMap(specFields, specMerged) },
+        c,
+      ),
     ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -932,7 +1032,8 @@ router.post("/", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
     throw error;
   }
 
-  return c.json({ id: assetId, code }, 201);
+  const specs = await loadSpecsForAsset(c.env.DB, companyId, assetId, body.categoryId, false);
+  return c.json({ id: assetId, code, specs }, 201);
 });
 
 router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => {
@@ -972,6 +1073,30 @@ router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => 
     }
   }
 
+  const targetCategoryId = body.categoryId ?? asset.category_id;
+  const categoryChanged = targetCategoryId !== asset.category_id;
+  const specFields = await loadSpecFieldsForCategory(c.env.DB, companyId, targetCategoryId, true);
+  const currentSpecValues = categoryChanged
+    ? []
+    : await loadAssetSpecValueRows(c.env.DB, companyId, assetId);
+  const specInput: SpecInputItem[] = (body.specValues ?? []).map((item) => ({
+    fieldId: item.fieldId,
+    value: item.value,
+  }));
+  const { changes: specChanges, mergedDisplay: specMerged } = prepareSpecChanges(
+    specFields,
+    currentSpecValues,
+    specInput,
+    { enforceRequired: body.specValues !== undefined || categoryChanged },
+  );
+
+  const beforeFields = await loadSpecFieldsForCategory(c.env.DB, companyId, asset.category_id, true);
+  const beforeValues = await loadAssetSpecValueRows(c.env.DB, companyId, assetId);
+  const beforeMerged = prepareSpecChanges(beforeFields, beforeValues, [], {
+    enforceRequired: false,
+  }).mergedDisplay;
+
+  const ts = nowIso();
   const updated = {
     ...(body.name !== undefined ? { name: body.name } : {}),
     ...(body.description !== undefined ? { description: body.description ?? null } : {}),
@@ -993,13 +1118,29 @@ router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => 
     ...(body.model !== undefined ? { model: body.model ?? null } : {}),
     ...(body.manufactureYear !== undefined ? { manufacture_year: body.manufactureYear ?? null } : {}),
     ...(body.notes !== undefined ? { notes: body.notes ?? null } : {}),
-    updated_at: nowIso(),
+    updated_at: ts,
   };
+
+  const specStatements = [
+    ...(categoryChanged
+      ? [deleteAllSpecValuesStatement(c.env.DB, companyId, assetId)]
+      : []),
+    ...specChangeStatements(c.env.DB, companyId, assetId, specChanges, ts),
+  ];
 
   try {
     await c.env.DB.batch([
       updateStatement(c.env.DB, "assets", assetId, updated, companyId),
-      auditAsset(c.env.DB, { id: user.id, name: user.name }, "update", assetId, asset, updated, c),
+      ...specStatements,
+      auditAsset(
+        c.env.DB,
+        { id: user.id, name: user.name },
+        "update",
+        assetId,
+        { ...asset, specs: specAuditMap(beforeFields, beforeMerged) },
+        { ...updated, specs: specAuditMap(specFields, specMerged) },
+        c,
+      ),
     ]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -1007,7 +1148,8 @@ router.patch("/:id", requirePermission(PERMISSIONS.ASSETS_MANAGE), async (c) => 
     throw error;
   }
 
-  return c.json({ ok: true });
+  const specs = await loadSpecsForAsset(c.env.DB, companyId, assetId, targetCategoryId, false);
+  return c.json({ ok: true, specs });
 });
 
 /* -------------------------------------------------------------------------- */
