@@ -92,6 +92,9 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       `PLATFORM_MAIL_PROVIDER=gmail`, `PLATFORM_MAIL_FROM`/`PLATFORM_MAIL_SMTP_USER`
       (conta Gmail) e segredo `PLATFORM_MAIL_SMTP_PASS` (senha de app) — sem isso os
       avisos `platform_*` ficam `pending` (invisíveis ao tenant)
+- [ ] **Identidade visual do Painel = Facil (pedido do titular em 01/01/2027):** mesmo logo
+      (sidebar/login), banner/lateral e tela de login do sistema, usando os assets default
+      do produto Facil (nunca marca de tenant) — preview avaliado antes de publicar
 - [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
       avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
