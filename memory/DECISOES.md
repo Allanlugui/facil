@@ -2550,3 +2550,15 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   Atualizar; pagina Configuracoes em 3 secoes com segredos write-only), o titular escolheu
   "Publicar ajustes". Release alvo: Facil 0.36.0 (endpoints mail-settings/me-change-password,
   sem migration) + Painel 1.7.0. Rollback: Facil 93841215 (0.35.1) + Painel 77be6db (1.6.0).
+
+- **Adendo 01/01/2027 - ajustes do Painel publicados (0.36.0/1.7.0):** apos avaliacao do
+  preview, o titular aprovou publicar. Facil 2801e05/tag 0.35.0 NAO - tag correta
+  0.36.0 (deploy 66797b80, tree abe4f90..., 300 arquivos; sem migration, topo
+  do D1 = 0043) + Painel d722a3a local (deploy c6bc7f66, health 1.7.0). Conteudo:
+  login sem placeholder de e-mail do titular (era fixo no codigo) e sem persistencia;
+  sidebar sem busca/rodape de usuario; menu do usuario no topo direito; sem botoes
+  Atualizar redundantes; pagina Configuracoes (conta/senha/autenticador, timeout de
+  sessao e allowlist/remetente via KV do Painel, e-mail da plataforma via endpoints
+  mail-settings/me/change-password no Facil, segredos write-only). Nenhum dado real
+  alterado no deploy (settings em defaults/env). Producao reconferida pelo primario.
+  Rollback: Facil 93841215 (0.35.1) + Painel 77be6db (1.6.0).

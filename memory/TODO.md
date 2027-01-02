@@ -92,7 +92,7 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       `PLATFORM_MAIL_PROVIDER=gmail`, `PLATFORM_MAIL_FROM`/`PLATFORM_MAIL_SMTP_USER`
       (conta Gmail) e segredo `PLATFORM_MAIL_SMTP_PASS` (senha de app) — sem isso os
       avisos `platform_*` ficam `pending` (invisíveis ao tenant)
-- [ ] **Identidade visual do Painel = Facil (pedido do titular em 01/01/2027):** mesmo logo
+- [x] **Identidade visual do Painel = Facil (pedido do titular em 01/01/2027):** mesmo logo
       (sidebar/login), banner/lateral e tela de login do sistema, usando os assets default
       do produto Facil (nunca marca de tenant) — **preview pronto em 01/01/2027 e conferido
       pelo primário (prints em `D:\backups\verificacao-identidade-painel\`); titular pediu
@@ -104,7 +104,10 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       remetentes/e-mail da plataforma) para ajustar pela interface, sem banco nem código)
       — **ajustes aplicados no preview em 01/01/2027 e conferidos pelo primário (prints em
       `D:\backups\verificacao-painel-ajustes\`); publicação APROVADA pelo titular em
-      01/01/2027 (Facil 0.36.0 + Painel 1.7.0, sem migration), release em execução**
+      01/01/2027 (Facil 0.36.0 + Painel 1.7.0, sem migration) — **PUBLICADA em 01/01/2027**
+- [ ] **Testar ao vivo (titular):** login do Painel abre **vazio** (sem seu e-mail impresso)
+      → menu do usuário no canto superior direito → Configurações: salvar um ajuste de
+      teste (ex.: timeout) e conferir; trocar a própria senha encerra a sessão (esperado)
 - [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
       avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
