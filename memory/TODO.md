@@ -96,8 +96,12 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       (sidebar/login), banner/lateral e tela de login do sistema, usando os assets default
       do produto Facil (nunca marca de tenant) — **preview pronto em 01/01/2027 e conferido
       pelo primário (prints em `D:\backups\verificacao-identidade-painel\`); titular pediu
-      **ajustar mais antes de publicar em 01/01/2027** (ajustes a detalhar por ele;
-      produção segue Painel 1.6.0)**
+      AJUSTAR MAIS antes de publicar em 01/01/2027 (ajustes detalhados: login abre SEM
+      e-mail pré-preenchido — app não persiste e-mail, travar com teste/print vazio;
+      remover busca do menu lateral e o bloco e-mail/Titular/Sair do rodapé da sidebar;
+      usuário no canto superior direito como no sistema; remover botão Atualizar sem
+      função clara; criar página **Configurações** do Painel (conta/sessão/allowlist/
+      remetentes/e-mail da plataforma) para ajustar pela interface, sem banco nem código)
 - [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
       avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
