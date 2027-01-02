@@ -2543,3 +2543,10 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   **Configuracoes** do Painel (minha conta/senha/autenticador, timeout de sessao,
   allowlist e remetente de recuperacao, e-mail da plataforma) para ajustar pela
   interface, sem banco/SQL nem edicao de arquivos.
+
+- **Adendo 01/01/2027 - ajustes do Painel aprovados para publicar:** apos avaliar o preview
+  (login abre vazio - placeholder fixo com o e-mail do titular removido; sidebar sem busca
+  e sem bloco de usuario no rodape; menu do usuario no canto superior direito; sem botao
+  Atualizar; pagina Configuracoes em 3 secoes com segredos write-only), o titular escolheu
+  "Publicar ajustes". Release alvo: Facil 0.36.0 (endpoints mail-settings/me-change-password,
+  sem migration) + Painel 1.7.0. Rollback: Facil 93841215 (0.35.1) + Painel 77be6db (1.6.0).
