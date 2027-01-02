@@ -95,8 +95,9 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
 - [ ] **Identidade visual do Painel = Facil (pedido do titular em 01/01/2027):** mesmo logo
       (sidebar/login), banner/lateral e tela de login do sistema, usando os assets default
       do produto Facil (nunca marca de tenant) — **preview pronto em 01/01/2027 e conferido
-      pelo primário (prints em `D:\backups\verificacao-identidade-painel\`), aguardando
-      decisão de publicar**
+      pelo primário (prints em `D:\backups\verificacao-identidade-painel\`); titular pediu
+      **ajustar mais antes de publicar em 01/01/2027** (ajustes a detalhar por ele;
+      produção segue Painel 1.6.0)**
 - [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
       avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
