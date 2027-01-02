@@ -2529,3 +2529,17 @@ O titular pediu a Fase 2 (comunicacao equipe de gestao <-> clientes) com regras 
   docs/email-dominio-gratuito-eu-org.md) ficam registrados para retomada somente por
   ordem nova do titular. Risco residual aceito por enquanto: parte dos avisos pode cair
   em spam ate um dominio autenticado entrar.
+
+- **Adendo 01/01/2027 - modelo do dev mantido:** comparados os modelos disponiveis no
+  provedor OpenCode/Zen (incl. opencode/deepseek-v4.1-flash-free a US$ 0, equivalente
+  ao atual), o titular escolheu **manter o modelo pago atual**
+  (opencode-go/deepseek-v4.1-flash#high em gents/dev.md) para a rodada de ajustes
+  do Painel. O free do Zen fica como reserva se houver limite/qualidade aceitaveis.
+- **Ajustes do Painel pedidos pelo titular (preview antes de publicar):** login nunca
+  pre-preenche o e-mail (app nao persiste; travar com teste de contexto limpo); remover a
+  busca do menu lateral (Ctrl+K segue so no teclado) e o bloco e-mail/Titular/Sair do
+  rodape da sidebar, com usuario no **canto superior direito** (avatar/nome/papel +
+  menu, padrao do sistema); remover o botao Atualizar sem funcao clara; e criar a pagina
+  **Configuracoes** do Painel (minha conta/senha/autenticador, timeout de sessao,
+  allowlist e remetente de recuperacao, e-mail da plataforma) para ajustar pela
+  interface, sem banco/SQL nem edicao de arquivos.
