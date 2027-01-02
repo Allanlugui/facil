@@ -108,6 +108,11 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
 - [ ] **Testar ao vivo (titular):** login do Painel abre **vazio** (sem seu e-mail impresso)
       → menu do usuário no canto superior direito → Configurações: salvar um ajuste de
       teste (ex.: timeout) e conferir; trocar a própria senha encerra a sessão (esperado)
+- [ ] **Ficha técnica por categoria no Patrimônio (pedida pelo titular em 01/01/2027):**
+      informações técnicas do equipamento conforme o tipo (ar-condicionado, bomba,
+      bebedouro etc.) — desenho: campos técnicos definidos por categoria (modelos prontos +
+      campos do admin do cliente), valores no cadastro do ativo com exibição/filtro;
+      clientes diversos (manutencoras, hotéis, pousadas) — preview antes de publicar
 - [ ] **Entregabilidade dos e-mails da plataforma (apontada pelo titular em 01/01/2027):**
       avisos `platform_*` estão caindo em **spam** (Outlook/Gmail) — corrigir remetente/autenticação
       (SPF/DKIM/DMARC alinhados, ideal subdomínio próprio em provedor transacional
@@ -132,8 +137,8 @@ da empresa cliente — o canal cliente→equipe da plataforma é módulo novo a 
       - Progresso 01/01/2027: login vazio, menu topo e Configurações validados pelo titular
         ("funcionou perfeitamente"); **único defeito: iniciais do avatar** — nome da conta
         "Allan Lima (Plataforma)" gerou "A(" na bolinha (inicial da palavra entre parênteses);
-        correção conferida em preview em 01/01/2027 (bolinha AL no print), aguardando
-        decisão de publicar o patch do Painel
+        correção conferida em preview em 01/01/2027 (bolinha AL no print); titular sinalizou
+        **mais um ajuste a detalhar** antes de publicar o patch do Painel
       - Progresso 31/12: login nos dois sistemas OK e chamado real criado com protocolo;
       **gap encontrado:** a fila do Painel não atualiza em tempo real (só aparece após
       refresh) — ajustes pedidos: refresh ao vivo da fila/detalhe, **enviar anexo pelo
